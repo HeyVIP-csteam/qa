@@ -1,0 +1,28 @@
+{
+  // Cloudflare Pages project: React front end + /api/* Pages Functions in ONE project.
+  // Free URL: https://icx-qa.pages.dev (the name is set when the project is created in the dashboard).
+  // A custom domain can be added or changed any time: Pages project > Custom domains.
+  // Billing safety: Workers FREE plan only. scripts/check-billing-safety.mjs blocks paid-only settings.
+  "name": "icx-qa",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "icx-qa",
+      // Replace with the Database ID shown in Cloudflare > D1 > icx-qa
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "icx-qa-files" }],
+  // Workers AI: translation only. Every call goes through apps/api/src/usage/ai.ts (UsageGuard).
+  "ai": { "binding": "AI" },
+  "vars": {
+    "APP_ENV": "production",
+    "ALLOWED_ORIGINS": ""
+  }
+  // Secrets (Pages project > Settings > Variables and Secrets, type "Secret"):
+  //   PASSWORD_PEPPER, CUSTOMER_ID_SALT
+}

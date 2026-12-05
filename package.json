@@ -1,0 +1,24 @@
+{
+  "name": "icx-qa",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ICX QA Intelligence System - Cloudflare free-tier QA monitoring platform",
+  "scripts": {
+    "check:billing": "node scripts/check-billing-safety.mjs",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "build": "pnpm -r --if-present build",
+    "ci": "pnpm check:billing && pnpm typecheck && pnpm test && pnpm build",
+    "dev:api": "pnpm --filter @icx/api dev",
+    "dev:web": "pnpm --filter @icx/web dev",
+    "db:migrate:local": "pnpm --filter @icx/api db:migrate:local",
+    "db:seed:local": "pnpm --filter @icx/api db:seed:local"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  },
+  "packageManager": "pnpm@10.28.0"
+}

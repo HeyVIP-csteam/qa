@@ -1,0 +1,19 @@
+{
+  "name": "@icx/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "D1 migrations and seed data. Migrations are applied with wrangler from apps/api (migrations_dir points here).",
+  "scripts": {
+    "seed:generate": "node scripts/generate-seed.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@icx/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2",
+    "@types/node": "^22.0.0"
+  }
+}
