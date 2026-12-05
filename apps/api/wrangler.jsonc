@@ -28,7 +28,7 @@
       "binding": "DB",
       "database_name": "icx-qa",
       // Replace after: wrangler d1 create icx-qa
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "351e9b98-3aff-464f-a4f6-aafee8adb5e4",
       "migrations_dir": "../../packages/db/migrations"
     }
   ],
