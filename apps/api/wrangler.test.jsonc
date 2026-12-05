@@ -1,0 +1,21 @@
+{
+  // Test-only configuration: same as wrangler.jsonc but WITHOUT the Workers AI binding,
+  // so automated tests can never call (or spend) real Workers AI. Tests inject a fake AI.
+  "name": "icx-qa-test",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "icx-qa-test",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "icx-qa-files-test" }],
+  "vars": {
+    "APP_ENV": "test",
+    "ALLOWED_ORIGINS": "http://localhost:5173"
+  }
+}
