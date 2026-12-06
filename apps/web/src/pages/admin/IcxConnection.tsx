@@ -526,7 +526,7 @@ function SettingsCard({ config, onSaved }: { config: ReaderConfig; onSaved: () =
           <span>
             <b>Read bot-only chats</b>
             <span className="block text-xs text-slate-500">
-              Chats that never reached an agent (only bot / workflow menus). Off = passed over: there is no agent to check, and they do not fill reports with "Unassigned".
+              Chats that never reached an agent (only bot / workflow menus). On = stored under "Workflow bot (no agent)": you can read them in Monitoring, but they are not scored and not counted in agent reports. Off = passed over.
             </span>
           </span>
         </label>
@@ -671,8 +671,8 @@ function ProbeView({ probe, statuses, onClose }: { probe: ProbeResult; statuses:
                     </p>
                     {w.sample.botOnly && (
                       <p className="text-amber-800">
-                        This chat never reached an agent (bot / workflow only). It is shown here for checking, but such chats are passed over unless "Read bot-only chats" is
-                        ticked below.
+                        This chat never reached an agent (bot / workflow only). It is stored under "Workflow bot (no agent)", shown in Monitoring, but not scored and not
+                        counted in agent reports. Untick "Read bot-only chats" below to pass such chats over.
                       </p>
                     )}
                     <p className="text-slate-700">

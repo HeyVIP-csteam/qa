@@ -36,8 +36,8 @@ export const readerConfigSchema = z.object({
   overlapHours: z.number().int().min(1).max(72),
   /** Chats read per run (each costs 1+ ICX requests). */
   sessionsPerRun: z.number().int().min(1).max(10),
-  /** Read chats that never reached an agent (bot / workflow only). Off: they are passed over. */
-  readBotOnly: z.boolean().default(false),
+  /** Read chats that never reached an agent (bot / workflow only). Stored under "Workflow bot (no agent)"; off: passed over. */
+  readBotOnly: z.boolean().default(true),
 });
 export type ReaderConfig = z.infer<typeof readerConfigSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
@@ -52,7 +52,7 @@ export const DEFAULT_READER_CONFIG: ReaderConfig = {
   backfillHours: 24,
   overlapHours: 12,
   sessionsPerRun: 4,
-  readBotOnly: false,
+  readBotOnly: true,
 };
 
 export async function getReaderConfig(db: D1Database): Promise<ReaderConfig> {

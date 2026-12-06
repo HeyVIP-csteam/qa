@@ -376,6 +376,10 @@ export interface BuiltChat {
   lastFieldSummaries: Record<string, string>[];
 }
 
+/** Chats that never reached an agent are stored under this pseudo-agent, so they are easy to tell apart. */
+export const WORKFLOW_BOT_ID = 'WORKFLOW_BOT';
+export const WORKFLOW_BOT_NAME = 'Workflow bot (no agent)';
+
 /** Thrown by readOne when a chat never reached an agent and bot-only chats are not read. */
 export class SkipChat extends Error {}
 
@@ -449,7 +453,7 @@ export async function readOne(
   }
 
   // Agent name: cache, session, assignment notice, a message by the agent, then /users/{id}.
-  let agentName = agentId ? names.get(agentId) ?? learned.get(agentId) ?? '' : 'Unassigned';
+  let agentName = agentId ? names.get(agentId) ?? learned.get(agentId) ?? '' : WORKFLOW_BOT_NAME;
   if (!agentName && meta.assigneeName) agentName = meta.assigneeName;
   if (!agentName) for (const x of typed) if ((agentName = assignNoticeName(x.m, agentId))) break;
   if (!agentName) for (const x of typed) if (x.sender === 'agent' && actorIds(x.m).includes(agentId) && (agentName = senderName(x.m))) break;
@@ -480,7 +484,7 @@ export async function readOne(
   });
 
   return {
-    raw: { chatId: sessionId, agent: { id: agentId || 'UNASSIGNED', name: agentName }, customer: { id: customerId }, messages },
+    raw: { chatId: sessionId, agent: { id: agentId || WORKFLOW_BOT_ID, name: agentName }, customer: { id: customerId }, messages },
     unresolved,
     truncated,
     filteredOut,

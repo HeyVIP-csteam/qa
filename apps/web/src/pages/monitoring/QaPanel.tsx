@@ -48,7 +48,12 @@ export function QaPanel({
       {/* AI result */}
       <section className="space-y-3 border-b border-slate-200 p-4">
         <SourceLabel icon={<Bot className="size-3.5" />} text="AI QA result (rule engine)" />
-        {ai.status === 'pending' ? (
+        {detail.chat.agent.code === 'WORKFLOW_BOT' ? (
+          <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-600">
+            <b>Workflow / bot only.</b> This chat never reached an agent, so no agent rules are checked and it is not counted in agent reports. Read it to check the
+            workflow itself.
+          </p>
+        ) : ai.status === 'pending' ? (
           <p className="text-sm text-slate-600">Waiting for the QA check. Chats are checked automatically every minute against the approved SOP rules.</p>
         ) : (
           <>

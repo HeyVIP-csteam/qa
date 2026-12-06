@@ -34,9 +34,19 @@ export interface EngineResult {
   findings: EngineFinding[];
   /** Why the status was chosen, for the QA panel. */
   explanation: string;
+  /** No agent message at all (workflow / bot only): not scored and left out of agent statistics. */
+  botOnly?: boolean;
+}
+
+/** True when no agent wrote in the chat (only customer, bot, workflow or system messages). */
+export function isBotOnlyChat(messages: readonly ChatMessage[]): boolean {
+  return !messages.some((m) => m.sender === 'agent');
 }
 
 export function evaluateChat(rules: readonly ExecutableRule[], messages: readonly ChatMessage[], t: QaThresholds): EngineResult {
+  // Agent rules make no sense without an agent: the chat is shown, but not scored.
+  if (isBotOnlyChat(messages))
+    return { status: 'pass', score: 100, findings: [], botOnly: true, explanation: 'Workflow / bot only: no agent replied, so no agent rules were checked. Not counted in agent statistics.' };
   const findings: EngineFinding[] = [];
   for (const rule of rules) {
     let hits;

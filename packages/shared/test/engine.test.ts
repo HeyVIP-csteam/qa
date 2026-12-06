@@ -48,4 +48,9 @@ describe('evaluateChat', () => {
     expect(sampledForReview('chat-7', 0.05)).toBe(sampledForReview('chat-7', 0.05));
     expect(sampledForReview('chat-7', 0)).toBe(false);
   });
+
+  it('does not score chats where no agent replied (workflow / bot only)', () => {
+    const r = evaluateChat([BONUS, CLOSE], chat(['customer', 'deposit'], ['workflow', 'Please choose'], ['bot', 'FREE bonus']), T);
+    expect(r).toMatchObject({ status: 'pass', score: 100, botOnly: true, findings: [] });
+  });
 });

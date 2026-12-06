@@ -7,7 +7,7 @@
  * Each run handles a small batch so it fits the free plan's 10 ms CPU limit; the trigger Worker
  * calls it every minute. A lock stops two runs from checking the same chat at the same time.
  */
-import { evaluateChat, sampledForReview, type ChatMessage, type EngineFinding, type ExecutableRule } from '@icx/shared';
+import { evaluateChat, isBotOnlyChat, sampledForReview, type ChatMessage, type EngineFinding, type ExecutableRule } from '@icx/shared';
 import type { Env } from '../env';
 import { HttpError } from '../lib/http';
 import { getQaThresholds } from '../routes/settings';
@@ -66,7 +66,7 @@ function resultStatements(db: D1Database, chat: ChatRow, rs: RuleSetSnapshot, re
     );
   }
   const critical = result.findings.filter((f) => f.severity === 'critical').length;
-  const sampled = result.status === 'pass' && sampledForReview(chat.id, sampleRate) ? 1 : 0;
+  const sampled = result.status === 'pass' && !result.botOnly && sampledForReview(chat.id, sampleRate) ? 1 : 0;
   stmts.push(
     db
       .prepare(
@@ -74,8 +74,9 @@ function resultStatements(db: D1Database, chat: ChatRow, rs: RuleSetSnapshot, re
            sampled_for_review = ?8 WHERE id = ?1`,
       )
       .bind(chat.id, result.status, result.score, result.findings.length, critical, rs.version, now, sampled),
-    statsStatement(db, chat, { status: result.status, score: result.score, findings: result.findings }, +1),
   );
+  // Bot-only chats stay out of daily_stats (they have no agent to score).
+  if (!result.botOnly) stmts.push(statsStatement(db, chat, { status: result.status, score: result.score, findings: result.findings }, +1));
   return stmts;
 }
 
@@ -232,7 +233,7 @@ export async function recheckChat(env: Env, chatId: string): Promise<{ status: s
   if (reviewed) throw new HttpError(409, 'CHAT_FINDINGS_REVIEWED');
 
   const stmts: D1PreparedStatement[] = [];
-  if (chat.qa_status !== 'pending') {
+  if (chat.qa_status !== 'pending' && !isBotOnlyChat(JSON.parse(chat.messages_json) as ChatMessage[])) {
     const { results: old } = await db
       .prepare(`SELECT severity, category, rule_code AS ruleCode, sop_defined FROM qa_findings WHERE session_id = ?1`)
       .bind(chatId)
