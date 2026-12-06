@@ -149,6 +149,14 @@ describe('customer silent after the welcome message', () => {
     expect(ev(r, c(['workflow', 'Choose'], ['customer', '🔘 Deposit'], ['agent', 'Hello sir, welcome'], ['agent', 'Sir, are we still connected?']))).toEqual([]);
     // the customer replied: not checked
     expect(ev(r, c(['workflow', 'Choose'], ['agent', 'Hello sir, welcome'], ['customer', 'deposit issue'], ['agent', 'Please share UTR']))).toEqual([]);
+    // no workflow before the agent: not checked
+    expect(ev(r, c(['customer', 'hi'], ['agent', 'Hello sir, welcome']))).toEqual([]);
+    // the closing rule ("anything else" in the last reply) is skipped in the silent case only
+    const close = p('required_phrase', { phrases: ['anything else'], scope: 'last' });
+    if (!close.ok) throw new Error(close.error);
+    const cr = { ruleType: 'required_phrase' as const, definition: close.value };
+    expect(ev(cr, c(['workflow', 'Choose'], ['customer', '🔘 Deposit'], ['agent', 'Hello sir, welcome'], ['agent', 'Sir, are we still connected?']))).toEqual([]);
+    expect(ev(cr, c(['workflow', 'Choose'], ['agent', 'Hello sir'], ['customer', 'deposit issue'], ['agent', 'Done, bye']))).toHaveLength(1);
     const { ruleFromHint } = await import('../src/sop-text');
     expect(ruleFromHint({ check: 'Must say (if customer does not reply)', words1: 'are we still connected' }).definition).toEqual({ phrases: ['are we still connected'], scope: 'if_customer_silent' });
   });

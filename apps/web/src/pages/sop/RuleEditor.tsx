@@ -302,7 +302,7 @@ function DefinitionForm({ type, def, onChange }: { type: RuleType; def: Def; onC
               <option value="any">Any agent reply</option>
               <option value="first">The first agent reply</option>
               <option value="last">The last agent reply</option>
-              <option value="if_customer_silent">Before closing, when the customer does not reply after the first agent message</option>
+              <option value="if_customer_silent">Before closing, when the customer did not reply after the welcome (after a workflow)</option>
             </Select>
           </Field>
         </Row>

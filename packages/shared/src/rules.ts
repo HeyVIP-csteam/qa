@@ -194,10 +194,9 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
     case 'required_phrase': {
       const d = rule.definition as RuleDefinition<'required_phrase'>;
       if (agent.length === 0) return [];
+      const silent = silentAfterWelcome(messages);
       if (d.scope === 'if_customer_silent') {
-        const first = messages.findIndex((m) => m.sender === 'agent');
-        const after = messages.slice(first + 1);
-        if (after.some((m) => m.sender === 'customer' && m.content.trim())) break; // the customer replied
+        if (!silent) break; // no workflow before the agent, or the customer replied
         if (!agent.some((m) => findAny(m.content, d.phrases))) {
           const at = agent[agent.length - 1]!;
           hits.push({
@@ -210,6 +209,8 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
         }
         break;
       }
+      // The closing wording is not expected when the customer went silent after the welcome ("Are we still connected?" ends the chat).
+      if (d.scope === 'last' && silent) break;
       const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? [agent[agent.length - 1]!] : agent;
       if (!scope.some((m) => findAny(m.content, d.phrases))) {
         const at = scope[scope.length - 1]!;
@@ -379,6 +380,18 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
     }
   }
   return hits;
+}
+
+/**
+ * After an ICX workflow, the agent sent the welcome message and the customer never replied again
+ * (the problem is not solved yet). The agent must then ask "Are we still connected?" before closing,
+ * and the usual closing wording is not expected.
+ */
+export function silentAfterWelcome(messages: readonly ChatMessage[]): boolean {
+  const first = messages.findIndex((m) => m.sender === 'agent');
+  if (first <= 0) return false;
+  if (!messages.slice(0, first).some((m) => m.sender === 'workflow')) return false;
+  return !messages.slice(first + 1).some((m) => m.sender === 'customer' && m.content.trim());
 }
 
 /** Language family of a message: English, South Asian (Hindi / Urdu, in any script or romanised), or another code. */
