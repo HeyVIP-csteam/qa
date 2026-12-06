@@ -176,7 +176,7 @@ export function QaPanel({
 
 function SourceLabel({ icon, text }: { icon: ReactNode; text: string }) {
   return (
-    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
       {icon}
       {text}
     </div>

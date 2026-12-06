@@ -123,9 +123,9 @@ export function SopList() {
       {tab === 'rules' && <RulesByTopic rules={rules.filter((r) => r.sopDefined && r.status !== 'retired')} onOpen={setEditing} onChanged={load} onError={setError} />}
 
       {tab === 'files' && (
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+            <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Document</th>
                 <th className="px-4 py-3 font-medium">Live version</th>
@@ -215,9 +215,9 @@ export function SopList() {
 export function RuleTable({ rules, onOpen, showDoc }: { rules: Rule[]; onOpen: (r: Rule) => void; showDoc?: boolean }) {
   if (rules.length === 0) return <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">No rules here.</p>;
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <table className="w-full text-sm">
-        <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+        <thead className="bg-slate-50 text-left text-xs text-slate-500">
           <tr>
             <th className="px-4 py-2.5 font-medium">Rule</th>
             {showDoc && <th className="px-4 py-2.5 font-medium">SOP</th>}
@@ -410,7 +410,7 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
   return (
     <div className="space-y-5">
       {[...groups.entries()].map(([topic, list]) => (
-        <section key={topic} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <section key={topic} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <h3 className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-800">
             {topic} <span className="font-normal text-slate-500">· {list.length}</span>
           </h3>
@@ -422,7 +422,7 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
               <col className="w-32" />
               <col className="w-44" />
             </colgroup>
-            <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
+            <thead className="bg-slate-50 text-left text-[11px] text-slate-500">
               <tr className="divide-x divide-slate-200 border-b border-slate-200">
                 <th className="px-4 py-2 font-medium">Rule</th>
                 <th className="px-4 py-2 font-medium">Check</th>
@@ -518,7 +518,7 @@ function ExportMenu({ docs, onError }: { docs: DocRow[]; onError: (e: string | n
         <Download className="size-4" /> Export <ChevronDown className="size-3.5" />
       </Button>
       {open && (
-        <div role="menu" className="absolute right-0 z-20 mt-1 w-72 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+        <div role="menu" className="absolute right-0 z-20 mt-1 w-72 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
           <button type="button" role="menuitem" className={item} onClick={() => void run('template')}>
             <FileSpreadsheet className="mt-0.5 size-4 shrink-0 text-slate-500" />
             <span>
@@ -561,7 +561,7 @@ function AddMenu({ onUpload, onSingle }: { onUpload: () => void; onSingle: () =>
         <Plus className="size-4" /> Add SOP <ChevronDown className="size-3.5" />
       </Button>
       {open && (
-        <div role="menu" className="absolute right-0 z-20 mt-1 w-72 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+        <div role="menu" className="absolute right-0 z-20 mt-1 w-72 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
           <button type="button" role="menuitem" className={item} onClick={() => (setOpen(false), onSingle())}>
             <Plus className="mt-0.5 size-4 shrink-0 text-slate-500" />
             <span>

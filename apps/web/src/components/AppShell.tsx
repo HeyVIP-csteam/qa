@@ -95,7 +95,7 @@ export function AppShell() {
         <NavGroup items={main} />
         {admin.length > 0 && (
           <div>
-            <p className="px-3 pb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Administration</p>
+            <p className="px-3 pb-1 text-xs font-medium text-slate-400">Administration</p>
             <NavGroup items={admin} />
           </div>
         )}
@@ -157,7 +157,7 @@ export function RequirePermission({ anyOf, children }: { anyOf: Permission[]; ch
   if (!can(...anyOf)) {
     return (
       <div className="p-8">
-        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
+        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
           Your role does not have access to this page. Ask an administrator if you need it.
         </div>
       </div>

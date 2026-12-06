@@ -82,7 +82,7 @@ export function Agents() {
         <h2 className="text-sm font-semibold text-slate-700">Teams</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {teams.map((t) => (
-            <div key={t.id} className="rounded-lg border border-slate-200 bg-white p-4">
+            <div key={t.id} className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex items-start justify-between">
                 <div>
                   <div className="font-medium">{t.name}</div>
@@ -127,9 +127,9 @@ export function Agents() {
             <option value="inactive">Inactive</option>
           </Select>
         </div>
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+            <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Agent ID</th>
                 <th className="px-4 py-3 font-medium">Name</th>

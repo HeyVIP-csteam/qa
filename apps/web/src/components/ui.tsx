@@ -18,11 +18,11 @@ export function Button({
       {...props}
       disabled={props.disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         variant === 'primary' && 'bg-brand-600 text-white hover:bg-brand-700',
-        variant === 'secondary' && 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-        variant === 'danger' && 'border border-red-200 bg-white text-red-700 hover:bg-red-50',
-        variant === 'ghost' && 'text-slate-600 hover:bg-slate-100',
+        variant === 'secondary' && 'border border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50',
+        variant === 'danger' && 'border border-red-300 bg-white text-red-700 hover:bg-red-50',
+        variant === 'ghost' && 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
         className,
       )}
     >
@@ -35,15 +35,15 @@ export function Button({
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block text-sm">
-      <span className="font-medium text-slate-700">{label}</span>
-      <div className="mt-1">{children}</div>
-      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
+      <span className="font-medium text-slate-800">{label}</span>
+      <div className="mt-1.5">{children}</div>
+      {hint && <span className="mt-1.5 block text-xs leading-relaxed text-slate-500">{hint}</span>}
     </label>
   );
 }
 
 const control =
-  'block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50';
+  'block h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50';
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cn(control, props.className)} />;
@@ -58,10 +58,10 @@ export function Alert({ tone = 'error', children }: { tone?: 'error' | 'success'
     <div
       role={tone === 'error' ? 'alert' : 'status'}
       className={cn(
-        'rounded-md px-3 py-2 text-sm',
-        tone === 'error' && 'bg-red-50 text-red-800',
-        tone === 'success' && 'bg-emerald-50 text-emerald-800',
-        tone === 'info' && 'bg-brand-50 text-brand-700',
+        'rounded-lg border px-3.5 py-2.5 text-sm leading-relaxed',
+        tone === 'error' && 'border-red-200 bg-red-50 text-red-800',
+        tone === 'success' && 'border-emerald-200 bg-emerald-50 text-emerald-800',
+        tone === 'info' && 'border-brand-100 bg-brand-50 text-brand-700',
       )}
     >
       {children}
@@ -98,11 +98,11 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cn('w-full rounded-lg bg-white shadow-xl', wide ? 'max-w-2xl' : 'max-w-md')}
+        className={cn('w-full rounded-xl border border-slate-200 bg-white shadow-2xl', wide ? 'max-w-2xl' : 'max-w-md')}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-          <h2 className="text-base font-semibold">{title}</h2>
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
           <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
             <X className="size-4" />
           </button>
@@ -137,10 +137,10 @@ export function CopyLink({ link, note }: { link: string; note: string }) {
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
       <div className="min-w-0 flex-1 basis-80">
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 text-sm text-slate-600">{description}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
+        {description && <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-600">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
     </div>

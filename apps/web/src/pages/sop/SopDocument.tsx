@@ -223,7 +223,7 @@ export function SopDocument() {
                 return (
                   <li key={c.id}>
                     {(c.section ?? '') !== (prev?.section ?? '') && c.section && !heading && (
-                      <div className="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">{c.section}</div>
+                      <div className="mb-1 mt-4 text-xs font-semibold text-slate-500">{c.section}</div>
                     )}
                     {heading ? (
                       <h3 className="mt-5 text-sm font-semibold text-slate-900">{c.text}</h3>

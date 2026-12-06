@@ -213,7 +213,7 @@ function Content({ text }: { text: string }) {
 function InfoItem({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{label}</dt>
+      <dt className="text-xs text-slate-500">{label}</dt>
       <dd className="truncate text-slate-700">{children}</dd>
     </div>
   );
@@ -241,7 +241,7 @@ function CopyId({ id }: { id: string }) {
 function Translated({ text }: { text: string }) {
   return (
     <div className="mt-1.5 border-t border-dashed border-slate-300 pt-1 text-[13px] italic text-slate-600">
-      <span className="mr-1 not-italic text-[10px] font-medium uppercase tracking-wide text-slate-400">Auto translate</span>
+      <span className="mr-1 not-italic text-[11px] font-medium text-slate-500">Auto translate:</span>
       {text}
     </div>
   );

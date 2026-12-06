@@ -148,7 +148,7 @@ export function ChatList({
             {moreOpen && (
               <>
                 <button type="button" aria-label="Close" className="fixed inset-0 z-10 cursor-default" onClick={() => setMoreOpen(false)} />
-                <div role="menu" className="absolute right-0 z-20 mt-1 w-44 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                <div role="menu" className="absolute right-0 z-20 mt-1 w-44 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
                   <button
                     type="button"
                     role="menuitem"

@@ -46,9 +46,9 @@ export function AuditLogs() {
         <Input placeholder="Filter by action, e.g. auth. or user." value={action} onChange={(e) => setAction(e.target.value)} />
       </div>
       {error && <Alert>{error}</Alert>}
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+          <thead className="bg-slate-50 text-left text-xs text-slate-500">
             <tr>
               <th className="px-4 py-3 font-medium">Time</th>
               <th className="px-4 py-3 font-medium">Who</th>

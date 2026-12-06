@@ -208,7 +208,7 @@ export function IcxConnection() {
       {/* Setup checklist */}
       <section className="grid gap-3 md:grid-cols-4">
         {steps.map((s, i) => (
-          <div key={s.label} className="rounded-lg border border-slate-200 bg-white p-4">
+          <div key={s.label} className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex items-center gap-2 text-sm font-medium">
               {s.done ? <CheckCircle2 className="size-4 text-emerald-600" aria-hidden /> : <Circle className="size-4 text-slate-300" aria-hidden />}
               <span>
@@ -232,7 +232,7 @@ export function IcxConnection() {
             ['ICX requests today', today?.icxRequests ?? 0],
           ] as const
         ).map(([label, v]) => (
-          <div key={label} className="rounded-lg border border-slate-200 bg-white p-4">
+          <div key={label} className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="text-xs font-medium text-slate-500">{label}</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{fmtInt(v)}</div>
           </div>
@@ -284,7 +284,7 @@ export function IcxConnection() {
 
 function Card({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
-    <section className="rounded-lg border border-slate-200 bg-white">
+    <section className="rounded-xl border border-slate-200 bg-white">
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
         <h2 className="text-sm font-semibold">{title}</h2>
         <div className="flex gap-2">{actions}</div>
@@ -610,7 +610,7 @@ function ProblemsCard({ status, onChanged }: { status: StatusResponse; onChanged
 function RunSummary({ r, onClose }: { r: RunResult; onClose: () => void }) {
   if (!r.ran) return <Alert tone="info">{REASONS[r.reason ?? ''] ?? r.reason}</Alert>;
   return (
-    <div role="status" className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
+    <div role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
       <div className="flex justify-between">
         <b>Sync finished{r.workspace ? ` (${r.workspace})` : ''}</b>
         <button className="text-xs text-slate-500 hover:underline" onClick={onClose}>

@@ -22,6 +22,10 @@ import { Permissions } from './pages/admin/Permissions';
 import { Settings } from './pages/admin/Settings';
 import { Usage } from './pages/admin/Usage';
 import { Users } from './pages/admin/Users';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/ibm-plex-sans/700.css';
 import './index.css';
 import { applyTheme, storedTheme } from './lib/theme';
 

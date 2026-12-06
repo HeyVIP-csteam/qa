@@ -4,12 +4,71 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
-  --color-brand-50: #eef4ff;
-  --color-brand-100: #dbe6fe;
-  --color-brand-500: #3b6ef5;
-  --color-brand-600: #2557e6;
-  --color-brand-700: #1d45bd;
+  /* IBM Plex Sans: precise, even letterforms for a review tool where every number and rule code is read closely. */
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  /* Audit blue: one accent, used for actions and the current place only. */
+  --color-brand-50: #eef3fd;
+  --color-brand-100: #d9e4fa;
+  --color-brand-300: #9db8ef;
+  --color-brand-500: #2f6be0;
+  --color-brand-600: #1e5bd8;
+  --color-brand-700: #1747ab;
+  /* Cool, slightly blue neutrals: ink, lines and the page canvas. */
+  --color-slate-50: #f4f6f9;
+  --color-slate-100: #eceff4;
+  --color-slate-200: #dde3ea;
+  --color-slate-300: #c9d1dc;
+  --color-slate-400: #95a1b2;
+  --color-slate-500: #657286;
+  --color-slate-600: #4a5568;
+  --color-slate-700: #333d4d;
+  --color-slate-800: #222b38;
+  --color-slate-900: #18212f;
+}
+
+/* ---------------------------------------------------------------- base: one line system, clear text */
+@layer base {
+  html {
+    font-size: 15px;
+  }
+  body {
+    background: var(--color-slate-50);
+    color: var(--color-slate-900);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: 'kern' 1;
+  }
+  /* Data tables: a header band, a hairline under every row and between columns. */
+  table {
+    border-collapse: collapse;
+  }
+  thead th {
+    background: var(--color-slate-50);
+    color: var(--color-slate-600);
+    font-weight: 600;
+    font-size: 0.8rem;
+    letter-spacing: 0;
+    text-transform: none;
+    border-bottom: 1px solid var(--color-slate-200);
+    white-space: nowrap;
+  }
+  tbody tr {
+    border-bottom: 1px solid var(--color-slate-200);
+  }
+  tbody tr:last-child {
+    border-bottom: 0;
+  }
+  th + th,
+  td + td {
+    border-left: 1px solid var(--color-slate-200);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+  .tabular-nums,
+  td {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 /* Chart colours (validated with the dataviz palette checker for each mode). */

@@ -70,11 +70,11 @@ export function Permissions() {
     <div className="space-y-6 p-8">
       <PageHeader title="Role permissions" description="What each role can do. Changes are recorded in the activity log." />
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-xs text-slate-500">
             <tr>
-              <th className="px-4 py-3 text-left font-medium uppercase tracking-wide">Permission</th>
+              <th className="px-4 py-3 text-left font-medium">Permission</th>
               {roles.map((r) => (
                 <th key={r} className="px-3 py-3 text-center font-medium">
                   {ROLE_LABELS[r]}

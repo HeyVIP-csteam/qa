@@ -31,7 +31,7 @@ const problemText = (e: unknown) =>
 
 function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-5">
+    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
       <div>
         <h2 className="text-sm font-semibold">{title}</h2>
         <p className="text-xs text-slate-500">{description}</p>
@@ -157,7 +157,7 @@ function UsageSection({ limits, defs, editable }: { limits: Record<string, Limit
     >
       <form onSubmit={save} className="space-y-4">
         <table className="w-full text-sm">
-          <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
+          <thead className="text-left text-xs text-slate-500">
             <tr>
               <th className="py-2 pr-3 font-medium">Metric</th>
               <th className="py-2 pr-3 font-medium">Warn at</th>

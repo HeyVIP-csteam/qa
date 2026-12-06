@@ -12,6 +12,7 @@
     "pages:deploy": "wrangler pages deploy"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "@icx/api": "workspace:*",
     "@icx/shared": "workspace:*",
     "clsx": "^2.1.1",

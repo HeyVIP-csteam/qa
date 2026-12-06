@@ -34,13 +34,13 @@ export function Account() {
   return (
     <div className="max-w-md space-y-6 p-8">
       <PageHeader title="My account" />
-      <div className="rounded-lg border border-slate-200 bg-white p-5 text-sm">
+      <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm">
         <div className="font-medium">{user?.name}</div>
         <div className="text-slate-500">
           {user?.email} · {user && ROLE_LABELS[user.role]}
         </div>
       </div>
-      <form onSubmit={submit} className="space-y-4 rounded-lg border border-slate-200 bg-white p-5">
+      <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="text-sm font-semibold">Change password</h2>
         <Field label="Current password">
           <Input type="password" autoComplete="current-password" value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} />

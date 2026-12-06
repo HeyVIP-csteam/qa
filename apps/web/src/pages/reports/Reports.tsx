@@ -140,7 +140,7 @@ export function Reports() {
   return (
     <div className="flex h-full min-h-0">
       <nav className="w-60 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Report types">
-        <div className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Reports</div>
+        <div className="px-2 pb-2 text-xs font-semibold text-slate-500">Reports</div>
         {types.map((t) => (
           <button
             key={t.type}
@@ -244,9 +244,9 @@ export function Reports() {
 function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: boolean; onDrill?: (r: Row) => void }) {
   const numeric = (k: Kind) => k === 'int' || k === 'pct' || k === 'score';
   return (
-    <div className={cn('overflow-x-auto rounded-lg border border-slate-200 bg-white', loading && 'opacity-60')}>
+    <div className={cn('overflow-x-auto rounded-xl border border-slate-200 bg-white', loading && 'opacity-60')}>
       <table className="w-full text-sm">
-        <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+        <thead className="bg-slate-50 text-left text-xs text-slate-500">
           <tr>
             {data.columns.map((c) => (
               <th key={c.key} className={cn('whitespace-nowrap px-3 py-2.5 font-medium', numeric(c.kind) && 'text-right')}>

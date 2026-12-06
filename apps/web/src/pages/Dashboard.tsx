@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Gauge, Messa
 import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts';
 import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent';
+import { Link } from 'react-router';
 import { Alert, Input, PageHeader, Select } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -103,7 +104,7 @@ function StatTile({
     amber: 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-200',
   }[tone];
   return (
-    <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4">
       {swatch && <span className="absolute inset-y-0 left-0 w-1" style={{ background: swatch }} aria-hidden />}
       <div className="flex items-start justify-between gap-2">
         <div className="text-xs font-medium text-slate-500">{label}</div>
@@ -124,7 +125,7 @@ function StatTile({
 
 function Card({ title, subtitle, children, className }: { title: string; subtitle?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={cn('rounded-xl border border-slate-200 bg-white p-5 shadow-sm', className)}>
+    <section className={cn('rounded-xl border border-slate-200 bg-white p-5', className)}>
       <h2 className="text-sm font-semibold">{title}</h2>
       {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
       <div className="mt-4">{children}</div>
@@ -365,7 +366,7 @@ export function Dashboard() {
             </Card>
             <Card title="QA pass rate per day" subtitle={singleDay ? 'Passed ÷ evaluated chats · the 7 days up to the selected day' : 'Passed ÷ evaluated chats'} className="xl:col-span-2">
               <ResponsiveContainer width="100%" height={268}>
-                <LineChart data={chartTrend} margin={{ top: 4, right: 8, bottom: 0, left: -12 }}>
+                <LineChart data={chartTrend} margin={{ top: 4, right: 24, bottom: 0, left: -12 }}>
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="date" tickFormatter={fmtDay} interval={ticks} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
                   <YAxis domain={[0, 1]} tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
@@ -395,69 +396,17 @@ export function Dashboard() {
               )}
             </Card>
 
-            {agents && (
-              <Card title="Agent performance" subtitle="Click a column to sort" className="xl:col-span-3">
-                <div className="max-h-96 overflow-y-auto">
-                  <table className="w-full text-sm">
-                    <thead className="sticky top-0 bg-white text-left text-xs uppercase tracking-wide text-slate-500">
-                      <tr>
-                        <th className="py-2 pr-3 font-medium">Agent</th>
-                        {(
-                          [
-                            ['chats', 'Chats'],
-                            ['avgScore', 'QA score'],
-                            ['failRate', 'Fail rate'],
-                            ['findings', 'Mistakes'],
-                            ['critical', 'Critical'],
-                          ] as [SortKey, string][]
-                        ).map(([k, l]) => (
-                          <th key={k} className="py-2 pr-3 font-medium">
-                            <button
-                              className={cn('uppercase hover:text-slate-800', sort.key === k && 'text-slate-900')}
-                              onClick={() => setSort({ key: k, asc: sort.key === k ? !sort.asc : k === 'avgScore' })}
-                            >
-                              {l} {sort.key === k ? (sort.asc ? '↑' : '↓') : ''}
-                            </button>
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {agents.map((a) => (
-                        <tr key={a.agentId}>
-                          <td className="py-2 pr-3">
-                            <div className="font-medium">{a.name}</div>
-                            <div className="text-xs text-slate-500">
-                              {a.agentCode}
-                              {a.teamName ? ` · ${a.teamName}` : ''}
-                            </div>
-                          </td>
-                          <td className="py-2 pr-3 tabular-nums">{a.chats}</td>
-                          <td className="py-2 pr-3">
-                            <div className="flex items-center gap-2">
-                              <span className="h-2 w-16 rounded-sm" style={{ background: ACCENT_TRACK }} aria-hidden>
-                                <span className="block h-full rounded-sm" style={{ width: `${a.avgScore ?? 0}%`, background: ACCENT }} />
-                              </span>
-                              <span className="tabular-nums">{fmtScore(a.avgScore)}</span>
-                            </div>
-                          </td>
-                          <td className="py-2 pr-3 tabular-nums">{fmtPct(a.failRate)}</td>
-                          <td className="py-2 pr-3 tabular-nums">{a.findings}</td>
-                          <td className={cn('py-2 pr-3 tabular-nums', a.critical > 0 && 'font-semibold text-red-700')}>{a.critical}</td>
-                        </tr>
-                      ))}
-                      {agents.length === 0 && (
-                        <tr>
-                          <td colSpan={6} className="py-6 text-center text-slate-500">
-                            No agent activity in this period.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-            )}
+            <Card title="Agent performance" subtitle="Each agent's chats, pass rate, score and mistakes" className="xl:col-span-3">
+              <p className="text-sm leading-relaxed text-slate-600">
+                Agent performance is in QA Reports, with the same period and filters, sorting, and Excel / PDF export.
+              </p>
+              <Link
+                to={`/reports?type=agent&from=${range.from}&to=${range.to}`}
+                className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3.5 text-sm font-medium text-brand-700 hover:bg-brand-100"
+              >
+                Open agent performance
+              </Link>
+            </Card>
           </div>
         </>
       )}

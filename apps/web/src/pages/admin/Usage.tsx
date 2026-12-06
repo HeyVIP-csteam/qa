@@ -46,7 +46,7 @@ export function Usage() {
         description="Usage against the limits this system sets for itself, below Cloudflare's free allowances. When a limit is reached the feature pauses; no paid service is ever used."
       />
       {error && <Alert>{error}</Alert>}
-      <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
         {metrics.map((m) => {
           const limit = m.pause ?? m.freeAllowance;
           const total = m.used + m.reserved;
