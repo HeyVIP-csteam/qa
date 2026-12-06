@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUpRight, Bot, Check, Copy, Headset, Info, Languages, Trash2, User, Workflow } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Bot, Check, ChevronDown, Copy, Headset, Info, Languages, Trash2, User, Workflow } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { LANGUAGE_NAMES } from '@icx/shared';
 import { api, errorMessage } from '../../lib/api';
@@ -24,6 +24,24 @@ export function ChatRoom({
   const listRef = useRef<HTMLDivElement>(null);
   const { can } = useAuth();
   const [tr, setTr] = useState<TranslationState>(emptyTranslation);
+  // Chat details are folded away; the choice is remembered in this browser.
+  const [showInfo, setShowInfoRaw] = useState(() => {
+    try {
+      return localStorage.getItem('chat-details') === 'open';
+    } catch {
+      return false;
+    }
+  });
+  const setShowInfo = (f: (v: boolean) => boolean) =>
+    setShowInfoRaw((v) => {
+      const n = f(v);
+      try {
+        localStorage.setItem('chat-details', n ? 'open' : 'closed');
+      } catch {
+        /* storage not available */
+      }
+      return n;
+    });
   useEffect(() => setTr(emptyTranslation), [chat.id]);
   /** Translate one message the automatic check skipped (e.g. a language it did not recognise). */
   async function translateOne(seq: number) {
@@ -97,6 +115,20 @@ export function ChatRoom({
             )}
           </span>
         </div>
+        <button
+          type="button"
+          onClick={() => setShowInfo((v) => !v)}
+          aria-expanded={showInfo}
+          className="mt-1 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800"
+        >
+          {[chat.workspace, chat.brand].filter(Boolean).join(' · ')}
+          {chat.workspace || chat.brand ? ' · ' : ''}
+          {new Date(chat.startedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+          <span className="ml-1 inline-flex items-center gap-0.5 font-medium text-brand-700">
+            {showInfo ? 'Hide details' : 'Details'} <ChevronDown className={cn('size-3.5 transition-transform', showInfo && 'rotate-180')} aria-hidden />
+          </span>
+        </button>
+        {showInfo && (
         <dl className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-1.5 text-xs">
           <InfoItem label="Agent">
             {chat.agent.name}
@@ -116,6 +148,7 @@ export function ChatRoom({
             <CopyId id={chat.externalChatId} />
           </InfoItem>
         </dl>
+        )}
         {can('chats.translate') && <TranslateBar chatId={chat.id} state={tr} setState={setTr} />}
       </header>
 
