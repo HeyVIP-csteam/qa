@@ -77,6 +77,8 @@ async function fromXlsx(file: File): Promise<SopText> {
   const sheets = await readXlsxFile(file);
   const blocks: SopBlock[] = [];
   sheets.forEach((s, i) => {
+    // The template's help sheet is not SOP text.
+    if (s.sheet.trim().toLowerCase() === 'how to use') return;
     blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: null, kind: 'heading', text: s.sheet });
     for (const row of s.data) {
       const text = row
@@ -84,7 +86,8 @@ async function fromXlsx(file: File): Promise<SopText> {
         .map(clean)
         .filter(Boolean)
         .join(' | ');
-      if (text) blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: s.sheet, kind: 'row', text });
+      // Rows starting with "#" are notes (template header / comments), not rules.
+      if (text && !text.startsWith('#')) blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: s.sheet, kind: 'row', text });
     }
   });
   return { format: 'xlsx', pageCount: sheets.length, blocks };

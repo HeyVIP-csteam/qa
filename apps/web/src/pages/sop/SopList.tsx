@@ -1,4 +1,4 @@
-import { FileText, Plus, Upload } from 'lucide-react';
+import { ChevronDown, Download, FileSpreadsheet, FileText, Plus, Upload } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { RULE_TYPE_LABELS, SEVERITY_LABELS } from '@icx/shared';
@@ -10,6 +10,7 @@ import { categoryLabel } from '../monitoring/shared';
 import { RuleEditor } from './RuleEditor';
 import { STATUS_LABEL, STATUS_TONE, type Rule } from './types';
 import { uploadSopVersion } from './upload';
+import { exportSop, exportSopTemplate } from './export';
 
 interface DocRow {
   id: string;
@@ -63,11 +64,14 @@ export function SopList() {
         title="SOP Management"
         description="Upload SOP documents, turn their sentences into checkable rules, and approve them. Every rule quotes the SOP sentence it comes from."
         actions={
-          can('sop.manage_documents') && (
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              <Plus className="size-4" /> Upload SOP
-            </Button>
-          )
+          <div className="flex items-center gap-2">
+            <ExportMenu docs={docs} onError={setError} />
+            {can('sop.manage_documents') && (
+              <Button variant="primary" onClick={() => setCreating(true)}>
+                <Plus className="size-4" /> Upload SOP
+              </Button>
+            )}
+          </div>
         }
       />
       {error && <Alert>{error}</Alert>}
@@ -302,5 +306,64 @@ function NewSopModal({ onClose }: { onClose: () => void }) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** "Export" dropdown: the SOP template, or every document and rule as Excel. */
+function ExportMenu({ docs, onError }: { docs: DocRow[]; onError: (e: string | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as HTMLElement).closest('[data-export-menu]')) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+
+  async function run(kind: 'template' | 'sop') {
+    setOpen(false);
+    setBusy(true);
+    onError(null);
+    try {
+      if (kind === 'template') await exportSopTemplate();
+      else await exportSop(docs, (await api<{ rules: Rule[] }>('/sop/rules')).rules);
+    } catch (e) {
+      onError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const item = 'flex w-full items-start gap-2.5 rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100';
+  return (
+    <div className="relative" data-export-menu>
+      <Button onClick={() => setOpen((o) => !o)} loading={busy} aria-haspopup="menu" aria-expanded={open}>
+        <Download className="size-4" /> Export <ChevronDown className="size-3.5" />
+      </Button>
+      {open && (
+        <div role="menu" className="absolute right-0 z-20 mt-1 w-72 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+          <button type="button" role="menuitem" className={item} onClick={() => void run('template')}>
+            <FileSpreadsheet className="mt-0.5 size-4 shrink-0 text-slate-500" />
+            <span>
+              <b className="block font-medium">Export template</b>
+              <span className="text-xs text-slate-500">Blank Excel SOP in the layout the system reads best</span>
+            </span>
+          </button>
+          <button type="button" role="menuitem" className={item} onClick={() => void run('sop')}>
+            <FileText className="mt-0.5 size-4 shrink-0 text-slate-500" />
+            <span>
+              <b className="block font-medium">Export SOP</b>
+              <span className="text-xs text-slate-500">All documents and rules (source sentence, status, severity) as Excel</span>
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
