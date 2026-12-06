@@ -13,6 +13,8 @@ export function Button({
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean }) {
   return (
     <button
+      // Never submit a surrounding form by accident (e.g. a Copy button inside a form); submit buttons say type="submit".
+      type="button"
       {...props}
       disabled={props.disabled || loading}
       className={cn(
