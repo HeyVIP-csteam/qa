@@ -1,7 +1,7 @@
 import { ArrowLeft, Download, FileUp, Search, Upload, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { toClauses, type SopClause, type SopText } from '@icx/shared';
+import { parseRuleDefinition, ruleFromHint, toClauses, type SopClause, type SopText } from '@icx/shared';
 import { Alert, Badge, Button, Field, Input, Modal, formatDateTime } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -60,6 +60,44 @@ export function SopDocument() {
     }
     return m;
   }, [rules, clauses]);
+  /** Template rows (with a Check column) that have no rule yet. */
+  const fromFile = useMemo(() => clauses.filter((c) => c.hint?.check && !ruleByClause.has(c.id)), [clauses, ruleByClause]);
+  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
+  async function createFromFile() {
+    if (!versionId) return;
+    setBulk({ done: 0, total: fromFile.length });
+    setError(null);
+    let ok = 0;
+    const failed: string[] = [];
+    for (const c of fromFile) {
+      const r = ruleFromHint(c.hint!);
+      const valid = r.ruleType ? parseRuleDefinition(r.ruleType, r.definition).ok : false;
+      try {
+        await api(`/sop/versions/${versionId}/rules`, {
+          json: {
+            title: r.title || c.text.slice(0, 80),
+            category: r.category ?? 'sop_violation',
+            severity: r.severity ?? 'major',
+            ruleType: valid ? r.ruleType : null,
+            definition: valid ? r.definition : undefined,
+            recommendedReply: r.recommendedReply ?? null,
+            excerpt: c.text,
+            clauseId: c.id,
+            page: c.page,
+            section: c.section,
+          },
+        });
+        ok++;
+      } catch (e) {
+        failed.push(`${c.text.slice(0, 50)}… (${errorMessage(e)})`);
+      }
+      setBulk((b) => (b ? { ...b, done: b.done + 1 } : b));
+    }
+    setBulk(null);
+    setNotice(`${ok} rule(s) created and waiting for approval.`);
+    if (failed.length) setError(`Not created: ${failed.join(' · ')}`);
+    await load();
+  }
   const shown = clauses.filter((c) => (!onlyCandidates || c.signals.length > 0 || ruleByClause.has(c.id)) && (!q || c.text.toLowerCase().includes(q.toLowerCase())));
 
   if (!data) return <div className="p-8 text-sm text-slate-500">{error ?? 'Loading…'}</div>;
@@ -144,6 +182,19 @@ export function SopDocument() {
             </>
           )}
         </div>
+        {fromFile.length > 0 && version && version.status !== 'inactive' && can('sop.manage_rules') && (
+          <Alert tone="info">
+            <span className="flex flex-wrap items-center gap-3">
+              <span>
+                {fromFile.length} sentence(s) in this file come with rule settings (Check, Words … columns).
+                {' '}Create them all as rules waiting for approval, then open each one to check and approve.
+              </span>
+              <Button variant="primary" loading={bulk != null} onClick={createFromFile}>
+                {bulk ? `Creating ${bulk.done} / ${bulk.total}…` : `Create ${fromFile.length} rule(s)`}
+              </Button>
+            </span>
+          </Alert>
+        )}
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert>{error}</Alert>}
       </header>

@@ -53,15 +53,38 @@ describe('rule checker', () => {
   });
 
   it('response time', () => {
+    // Later replies only: the first reply has its own rule.
     const r = rule('response_time', { measure: 'every_response', maxSeconds: 120 });
-    expect(evaluateRule(r, chat(['customer', 'hi', 0], ['agent', 'hello', 200], ['customer', 'x', 10], ['agent', 'y', 30]))).toMatchObject([{ messageSeq: 2 }]);
+    expect(evaluateRule(r, chat(['customer', 'hi', 0], ['agent', 'hello', 200], ['customer', 'x', 10], ['agent', 'y', 30]))).toEqual([]);
+    expect(evaluateRule(r, chat(['customer', 'hi', 0], ['agent', 'hello', 20], ['customer', 'x', 10], ['customer', 'y', 100], ['agent', 'z', 100]))).toMatchObject([{ messageSeq: 5 }]);
+    // First reply after a workflow: timed from the hand-over, not from the customer's menu clicks.
+    const f = rule('response_time', { measure: 'first_response', maxSeconds: 120 });
+    const wf = chat(['workflow', 'Choose', 0], ['customer', '🔘 Deposit', 10], ['workflow', 'Connecting you to an agent', 300], ['agent', 'Hello sir', 100]);
+    expect(evaluateRule(f, wf)).toEqual([]);
+    const slow = chat(['workflow', 'Choose', 0], ['customer', '🔘 Deposit', 10], ['workflow', 'Connecting you to an agent', 30], ['agent', 'Hello sir', 150]);
+    expect(evaluateRule(f, slow)).toMatchObject([{ messageSeq: 4, reason: expect.stringContaining('hand-over') }]);
+    expect(evaluateRule(f, chat(['customer', 'hi', 0], ['agent', 'hello', 200]))).toMatchObject([{ messageSeq: 2 }]);
+  });
+
+  it('must-not-say after a workflow, spam and reply language', () => {
+    const r = rule('forbidden_phrase', { phrases: ['how can i help', 'what is your issue'], scope: 'after_workflow' });
+    expect(evaluateRule(r, chat(['workflow', 'Choose'], ['customer', '🔘 Deposit'], ['agent', 'Hello sir'], ['agent', 'How can I help you?']))).toMatchObject([{ messageSeq: 4 }]);
+    expect(evaluateRule(r, chat(['customer', 'hi'], ['agent', 'Hello sir, how can I help you?']))).toEqual([]);
+    const spam = rule('message_hygiene', { checks: ['duplicate'] });
+    expect(evaluateRule(spam, chat(['agent', 'Please wait'], ['agent', 'Please wait']))).toEqual([]);
+    expect(evaluateRule(spam, chat(['agent', 'Please wait'], ['customer', '?'], ['agent', 'please  wait'], ['agent', 'Please wait']))).toHaveLength(1);
+    const lang = rule('message_hygiene', { checks: ['same_language'] });
+    expect(evaluateRule(lang, chat(['customer', 'sir mera deposit nahi aaya abhi tak'], ['agent', 'Dear sir, please share your UTR number']))).toMatchObject([{ messageSeq: 2 }]);
+    expect(evaluateRule(lang, chat(['customer', 'sir mera deposit nahi aaya abhi tak'], ['agent', 'Sir aap apna UTR number bhej dijiye, hum check kar rahe hain']))).toEqual([]);
+    expect(evaluateRule(lang, chat(['customer', 'My deposit is not received yet'], ['agent', 'Dear sir, please share your UTR number']))).toEqual([]);
+    expect(evaluateRule(lang, chat(['customer', '🔘 Deposit'], ['agent', 'Dear sir, please share your UTR number']))).toEqual([]);
   });
 
   it('template and hygiene', () => {
     const t = rule('template_similarity', { triggers: ['sorry'], template: 'We are sorry for the inconvenience caused.', minSimilarity: 0.6 });
     expect(evaluateRule(t, chat(['agent', 'sorry']))).toHaveLength(1);
     expect(evaluateRule(t, chat(['agent', 'We are very sorry for the inconvenience caused.']))).toHaveLength(0);
-    const hy = rule('message_hygiene', { checks: ['all_caps', 'duplicate'] });
+    const hy = rule('message_hygiene', { checks: ['all_caps', 'duplicate'], duplicateTimes: 2 });
     expect(evaluateRule(hy, chat(['agent', 'PLEASE WAIT FOR SOME TIME'], ['agent', 'ok noted'], ['agent', 'OK  noted']))).toHaveLength(2);
   });
 
@@ -92,5 +115,23 @@ describe('SOP text', () => {
   it('accepts only excerpts that are really in the document', () => {
     expect(excerptInText('agents MUST tell the customer that refunds  take 7 working days', doc)).toBe(true);
     expect(excerptInText('Agents must offer a bonus', doc)).toBe(false);
+  });
+});
+
+describe('rule settings from the Excel template', () => {
+  it('turns the template columns into a rule', async () => {
+    const { ruleFromHint } = await import('../src/sop-text');
+    expect(ruleFromHint({ check: 'Must not say (first replies after workflow)', words1: 'how can i help; what is your issue', severity: 'Minor', category: 'Poor Customer Handling' })).toMatchObject({
+      ruleType: 'forbidden_phrase',
+      definition: { phrases: ['how can i help', 'what is your issue'], scope: 'after_workflow' },
+      severity: 'minor',
+      category: 'poor_customer_handling',
+    });
+    expect(ruleFromHint({ check: 'Response time (first reply)', setting: '2 min' }).definition).toEqual({ measure: 'first_response', maxSeconds: 120 });
+    expect(ruleFromHint({ check: 'Response time (later replies)', setting: '3 minutes' }).definition).toEqual({ measure: 'every_response', maxSeconds: 180 });
+    expect(ruleFromHint({ check: 'Trigger → response', words1: 'a; b', words2: 'utr', setting: '2' }).definition).toEqual({ triggers: ['a', 'b'], responses: ['utr'], withinAgentMessages: 2 });
+    expect(ruleFromHint({ check: 'Spam', setting: '3' }).definition).toMatchObject({ checks: ['duplicate'], duplicateTimes: 3 });
+    expect(ruleFromHint({ check: 'Must say (last reply)', words1: 'anything else', severity: 'Opportunity' })).toMatchObject({ ruleType: 'required_phrase', severity: 'opportunity_for_improvement', definition: { scope: 'last' } });
+    expect(ruleFromHint({ check: 'something else' }).ruleType).toBeUndefined();
   });
 });

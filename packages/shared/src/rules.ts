@@ -7,6 +7,7 @@
  * in any language; text is normalised (NFKC, lower case, spacing) before matching.
  */
 import { z } from 'zod';
+import { detectLanguage, isRomanizedSouthAsian } from './canonical';
 import type { ChatMessage, FindingType, RuleType, Severity } from './enums';
 
 const phrase = z.string().trim().min(1).max(200);
@@ -18,7 +19,14 @@ export const RULE_DEFINITION_SCHEMAS = {
     /** Which agent messages must contain one of the phrases. */
     scope: z.enum(['any', 'first', 'last']).default('any'),
   }),
-  forbidden_phrase: z.object({ phrases }),
+  forbidden_phrase: z.object({
+    phrases,
+    /**
+     * any: every agent reply. after_workflow: only the agent's first 2 replies, and only when an ICX
+     * workflow ran before the agent joined (e.g. "how can I help?" after the customer already chose Deposit).
+     */
+    scope: z.enum(['any', 'after_workflow']).default('any'),
+  }),
   trigger_response: z.object({
     /** Words in a customer message that start the rule. */
     triggers: phrases,
@@ -38,6 +46,11 @@ export const RULE_DEFINITION_SCHEMAS = {
     wrongValues: z.array(phrase).max(50).default([]),
   }),
   response_time: z.object({
+    /**
+     * first_response: the agent's first reply, timed from the hand-over (the last workflow / bot /
+     * system message before the agent joined) or from the customer's first message, whichever is later.
+     * every_response: every later agent reply, timed from the customer's message it answers.
+     */
     measure: z.enum(['first_response', 'every_response']),
     maxSeconds: z.number().int().min(10).max(24 * 3600),
   }),
@@ -48,8 +61,10 @@ export const RULE_DEFINITION_SCHEMAS = {
     minSimilarity: z.number().min(0.2).max(1).default(0.6),
   }),
   message_hygiene: z.object({
-    checks: z.array(z.enum(['all_caps', 'empty', 'duplicate', 'too_long'])).min(1),
+    checks: z.array(z.enum(['all_caps', 'empty', 'duplicate', 'too_long', 'same_language'])).min(1),
     maxLength: z.number().int().min(50).max(5000).default(1000),
+    /** "duplicate": the same agent message sent this many times in one chat is spam. */
+    duplicateTimes: z.number().int().min(2).max(10).default(3),
   }),
 } as const satisfies Record<RuleType, z.ZodType>;
 
@@ -68,9 +83,9 @@ export const RULE_TYPE_LABELS: Record<RuleType, { label: string; help: string }>
   trigger_response: { label: 'Trigger → response', help: 'When the customer mentions X, the agent must answer with Y.' },
   sequence: { label: 'Steps in order', help: 'Steps must happen in the given order.' },
   fact_value: { label: 'Correct value', help: 'When the agent talks about a topic, the value (time, amount …) must match the SOP.' },
-  response_time: { label: 'Response time', help: 'The agent must reply within a time limit.' },
+  response_time: { label: 'Response time', help: 'The agent must reply within a time limit. The first reply is timed from the hand-over after the workflow / bot.' },
   template_similarity: { label: 'Close to template', help: 'Certain replies must stay close to the standard wording.' },
-  message_hygiene: { label: 'Message hygiene', help: 'Formatting checks: all capitals, empty, repeated or very long messages.' },
+  message_hygiene: { label: 'Message hygiene', help: 'All capitals, empty, spam (same message repeated), very long messages, or replying in another language than the customer.' },
 };
 
 /** The rule as the checker needs it (also the shape stored in a rule-set snapshot). */
@@ -185,9 +200,22 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
     }
     case 'forbidden_phrase': {
       const d = rule.definition as RuleDefinition<'forbidden_phrase'>;
-      for (const m of agent) {
+      let scope: readonly ChatMessage[] = agent;
+      if (d.scope === 'after_workflow') {
+        const firstAgent = messages.findIndex((m) => m.sender === 'agent');
+        const workflowRan = firstAgent > 0 && messages.slice(0, firstAgent).some((m) => m.sender === 'workflow');
+        scope = workflowRan ? agent.slice(0, 2) : [];
+      }
+      for (const m of scope) {
         const f = findAny(m.content, d.phrases);
-        if (f) hits.push({ messageSeq: m.seq, matchedText: f, reason: `Agent used forbidden wording “${f}”.`, findingType: 'confirmed', confidence: 0.95 });
+        if (f)
+          hits.push({
+            messageSeq: m.seq,
+            matchedText: f,
+            reason: d.scope === 'after_workflow' ? `Agent asked “${f}” although the customer had already gone through the workflow menu.` : `Agent used forbidden wording “${f}”.`,
+            findingType: d.scope === 'after_workflow' ? 'potential' : 'confirmed',
+            confidence: d.scope === 'after_workflow' ? 0.8 : 0.95,
+          });
       }
       break;
     }
@@ -259,23 +287,36 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
     }
     case 'response_time': {
       const d = rule.definition as RuleDefinition<'response_time'>;
+      const firstAgent = messages.findIndex((m) => m.sender === 'agent');
+      if (firstAgent < 0) break;
+      const late = (m: ChatMessage, from: ChatMessage, what: string) => {
+        const secs = Math.round((Date.parse(m.sentAt) - Date.parse(from.sentAt)) / 1000);
+        if (secs > d.maxSeconds)
+          hits.push({
+            messageSeq: m.seq,
+            matchedText: null,
+            reason: `${what} took ${fmtSecs(secs)} after message #${from.seq}; the limit is ${fmtSecs(d.maxSeconds)}.`,
+            findingType: 'confirmed',
+            confidence: 0.95,
+          });
+      };
+      if (d.measure === 'first_response') {
+        const before = messages.slice(0, firstAgent);
+        const firstCustomer = before.find((m) => m.sender === 'customer');
+        if (!firstCustomer) break;
+        // Hand-over: the last workflow / bot / system message before the agent joined.
+        const handover = [...before].reverse().find((m) => m.sender === 'workflow' || m.sender === 'bot' || m.sender === 'system');
+        const start = handover && Date.parse(handover.sentAt) > Date.parse(firstCustomer.sentAt) ? handover : firstCustomer;
+        late(messages[firstAgent]!, start, handover && start === handover ? 'First reply after the hand-over to the agent' : 'First reply');
+        break;
+      }
+      // Every later reply: the clock starts at the customer's first unanswered message.
       let waitingSince: ChatMessage | null = null;
-      for (const m of messages) {
-        if (m.sender === 'customer') {
-          waitingSince ??= m;
-        } else if (m.sender === 'agent' && waitingSince) {
-          const secs = Math.round((Date.parse(m.sentAt) - Date.parse(waitingSince.sentAt)) / 1000);
-          if (secs > d.maxSeconds) {
-            hits.push({
-              messageSeq: m.seq,
-              matchedText: null,
-              reason: `${d.measure === 'first_response' ? 'First reply' : 'Reply'} took ${fmtSecs(secs)} after the customer's message #${waitingSince.seq}; the limit is ${fmtSecs(d.maxSeconds)}.`,
-              findingType: 'confirmed',
-              confidence: 0.95,
-            });
-          }
+      for (const m of messages.slice(firstAgent + 1)) {
+        if (m.sender === 'customer') waitingSince ??= m;
+        else if (m.sender === 'agent' && waitingSince) {
+          late(m, waitingSince, 'Reply');
           waitingSince = null;
-          if (d.measure === 'first_response') break;
         }
       }
       break;
@@ -299,20 +340,68 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
     }
     case 'message_hygiene': {
       const d = rule.definition as RuleDefinition<'message_hygiene'>;
-      let prev: string | null = null;
+      const seen = new Map<string, number>();
       for (const m of agent) {
         const text = m.content.trim();
         const letters = text.replace(/[^A-Za-z]/g, '');
         if (d.checks.includes('empty') && text === '') hits.push(h(m, null, 'Empty message.'));
         else if (d.checks.includes('all_caps') && letters.length >= 12 && letters === letters.toUpperCase()) hits.push(h(m, quote(text, 60), 'Message written in all capitals.'));
         if (d.checks.includes('too_long') && text.length > d.maxLength) hits.push(h(m, null, `Message is ${text.length} characters (limit ${d.maxLength}).`));
-        if (d.checks.includes('duplicate') && text && prev === normalizeText(text)) hits.push(h(m, quote(text, 60), 'Same message sent twice in a row.'));
-        prev = text ? normalizeText(text) : prev;
+        if (d.checks.includes('duplicate') && text.length >= 2) {
+          const key = normalizeText(text);
+          const n = (seen.get(key) ?? 0) + 1;
+          seen.set(key, n);
+          if (n === d.duplicateTimes) hits.push(h(m, quote(text, 60), `Same message sent ${n} times in this chat (spam).`));
+        }
       }
+      if (d.checks.includes('same_language')) hits.push(...languageMismatches(messages));
       break;
     }
   }
   return hits;
+}
+
+/** Language family of a message: English, South Asian (Hindi / Urdu, in any script or romanised), or another code. */
+export function languageGroup(text: string): string | null {
+  const t = text.replace(/https?:\/\/\S+/g, ' ').trim();
+  if (t.replace(/[^\p{L}]/gu, '').length < 6) return null;
+  if (isRomanizedSouthAsian(t)) return 'hi-ur';
+  const lang = detectLanguage(t);
+  if (lang === 'unknown') return null;
+  if (lang === 'hi' || lang === 'ur') return 'hi-ur';
+  if (lang === 'en' && (t.match(/[A-Za-z]+/g) ?? []).length < 3) return null; // "ok sir", "Thanks": too short to tell
+  return lang;
+}
+const GROUP_NAME: Record<string, string> = { 'hi-ur': 'Hindi / Urdu', en: 'English' };
+
+/** Agent replies in another language than the customer's last typed message (menu choices and forms are skipped). */
+function languageMismatches(messages: readonly ChatMessage[]): RuleHit[] {
+  const out: RuleHit[] = [];
+  let customerLang: string | null = null;
+  let flagged = false;
+  for (const m of messages) {
+    if (m.sender === 'customer') {
+      if (/^(🔘|📋)/u.test(m.content)) continue;
+      const g = languageGroup(m.content);
+      if (g) {
+        customerLang = g;
+        flagged = false;
+      }
+    } else if (m.sender === 'agent' && customerLang && !flagged) {
+      const g = languageGroup(m.content);
+      if (g && g !== customerLang) {
+        flagged = true; // once per customer language turn
+        out.push({
+          messageSeq: m.seq,
+          matchedText: quote(m.content, 60),
+          reason: `Customer wrote in ${GROUP_NAME[customerLang] ?? customerLang}, the agent replied in ${GROUP_NAME[g] ?? g}.`,
+          findingType: 'potential',
+          confidence: 0.7,
+        });
+      }
+    }
+  }
+  return out;
 }
 
 const h = (m: ChatMessage, matched: string | null, reason: string): RuleHit => ({ messageSeq: m.seq, matchedText: matched, reason, findingType: 'confirmed', confidence: 0.9 });

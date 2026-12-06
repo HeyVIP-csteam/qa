@@ -122,12 +122,16 @@ sopRoutes.get('/documents/:id', async (c) => {
 
 // ------------------------------------------------------------------ versions
 
+const hintStr = z.string().max(4000).optional();
 const blockSchema = z.object({
   id: z.string().min(1).max(20),
   page: z.number().int().min(1).max(100_000).nullable(),
   section: z.string().max(300).nullable(),
   kind: z.enum(['heading', 'paragraph', 'row']),
   text: z.string().max(20_000),
+  hint: z
+    .object({ title: hintStr, check: hintStr, words1: hintStr, words2: hintStr, setting: hintStr, severity: hintStr, category: hintStr, reply: hintStr })
+    .optional(),
 });
 const textSchema = z.object({
   format: z.enum(FILE_TYPES),

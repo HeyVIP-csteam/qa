@@ -10,6 +10,7 @@ import {
   SEVERITY_LABELS,
   evaluateRule,
   parseRuleDefinition,
+  ruleFromHint,
   type ChatMessage,
   type RuleType,
   type SopClause,
@@ -24,13 +25,13 @@ type Def = Record<string, unknown>;
 
 const DEFAULTS: Record<RuleType, Def> = {
   required_phrase: { phrases: [], scope: 'any' },
-  forbidden_phrase: { phrases: [] },
+  forbidden_phrase: { phrases: [], scope: 'any' },
   trigger_response: { triggers: [], responses: [], withinAgentMessages: 3 },
   sequence: { steps: [{ label: '', phrases: [] }, { label: '', phrases: [] }] },
   fact_value: { topics: [], correctValues: [], wrongValues: [] },
   response_time: { measure: 'first_response', maxSeconds: 120 },
   template_similarity: { triggers: [], template: '', minSimilarity: 0.6 },
-  message_hygiene: { checks: ['all_caps', 'empty', 'duplicate'], maxLength: 1000 },
+  message_hygiene: { checks: ['all_caps', 'empty', 'duplicate'], maxLength: 1000, duplicateTimes: 3 },
 };
 
 /** Recent chats are fetched once per page load for rule tests. */
@@ -56,12 +57,14 @@ export function RuleEditor({
 }) {
   const { can } = useAuth();
   const general = rule ? !rule.sopDefined : false;
-  const [title, setTitle] = useState(rule?.title ?? '');
-  const [category, setCategory] = useState(rule?.category ?? 'sop_violation');
-  const [severity, setSeverity] = useState<Severity>(rule?.severity ?? 'major');
-  const [ruleType, setRuleType] = useState<RuleType | ''>(rule?.ruleType ?? '');
-  const [def, setDef] = useState<Def>(rule?.definition ?? {});
-  const [reply, setReply] = useState(rule?.recommendedReply ?? '');
+  // A new rule from an Excel template row starts with the settings written in the file.
+  const fromFile = useMemo(() => (!rule && newFrom?.clause.hint ? ruleFromHint(newFrom.clause.hint) : null), [rule, newFrom]);
+  const [title, setTitle] = useState(rule?.title ?? fromFile?.title ?? '');
+  const [category, setCategory] = useState(rule?.category ?? fromFile?.category ?? 'sop_violation');
+  const [severity, setSeverity] = useState<Severity>(rule?.severity ?? fromFile?.severity ?? 'major');
+  const [ruleType, setRuleType] = useState<RuleType | ''>(rule?.ruleType ?? fromFile?.ruleType ?? '');
+  const [def, setDef] = useState<Def>(rule?.definition ?? (fromFile?.ruleType ? { ...DEFAULTS[fromFile.ruleType], ...fromFile.definition } : {}));
+  const [reply, setReply] = useState(rule?.recommendedReply ?? fromFile?.recommendedReply ?? '');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -146,6 +149,7 @@ export function RuleEditor({
           {rule?.approvedBy && <span className="text-xs text-slate-500">Approved by {rule.approvedBy}</span>}
         </div>
 
+        {fromFile && <Alert tone="info">Settings filled in from the SOP file's columns. Check them, then save.</Alert>}
         {source ? (
           <figure className="rounded-md border-l-4 border-brand-500 bg-brand-50/60 px-3 py-2">
             <blockquote className="text-sm text-slate-800">“{source.text}”</blockquote>
@@ -303,7 +307,17 @@ function DefinitionForm({ type, def, onChange }: { type: RuleType; def: Def; onC
         </Row>
       );
     case 'forbidden_phrase':
-      return <ListField label="The agent must never say" value={def.phrases} onChange={set('phrases')} />;
+      return (
+        <Row>
+          <ListField label="The agent must never say" value={def.phrases} onChange={set('phrases')} />
+          <Field label="Where" hint="After workflow: only the agent's first 2 replies, and only when the customer went through an ICX workflow menu first.">
+            <Select value={String(def.scope ?? 'any')} onChange={(e) => set('scope')(e.target.value)}>
+              <option value="any">Any agent reply</option>
+              <option value="after_workflow">First replies after a workflow</option>
+            </Select>
+          </Field>
+        </Row>
+      );
     case 'trigger_response':
       return (
         <>
@@ -355,8 +369,8 @@ function DefinitionForm({ type, def, onChange }: { type: RuleType; def: Def; onC
         <Row>
           <Field label="Which reply">
             <Select value={String(def.measure)} onChange={(e) => set('measure')(e.target.value)}>
-              <option value="first_response">First reply of the chat</option>
-              <option value="every_response">Every reply</option>
+              <option value="first_response">First reply (from the hand-over after workflow / bot)</option>
+              <option value="every_response">Every later reply</option>
             </Select>
           </Field>
           <Field label="Limit (seconds)" hint="e.g. 120 = 2 minutes">
@@ -385,14 +399,20 @@ function DefinitionForm({ type, def, onChange }: { type: RuleType; def: Def; onC
             [
               ['all_caps', 'All capitals'],
               ['empty', 'Empty message'],
-              ['duplicate', 'Same message twice in a row'],
+              ['duplicate', 'Spam: the same message repeated'],
               ['too_long', 'Too long'],
+              ['same_language', 'Reply in the customer\'s language (English / Hindi / Urdu)'],
             ] as const
           ).map(([k, l]) => (
             <label key={k} className="flex items-center gap-2 text-sm">
               <input type="checkbox" className="size-4 accent-brand-600" checked={checks.includes(k)} onChange={() => toggle(k)} /> {l}
             </label>
           ))}
+          {checks.includes('duplicate') && (
+            <Field label="Spam when the same message is sent … times">
+              <Input type="number" min={2} max={10} value={Number(def.duplicateTimes ?? 3)} onChange={(e) => set('duplicateTimes')(Number(e.target.value))} />
+            </Field>
+          )}
           {checks.includes('too_long') && (
             <Field label="Maximum characters">
               <Input type="number" min={50} max={5000} value={Number(def.maxLength ?? 1000)} onChange={(e) => set('maxLength')(Number(e.target.value))} />

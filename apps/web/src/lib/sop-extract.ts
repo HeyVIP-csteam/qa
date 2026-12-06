@@ -3,7 +3,7 @@
  * per request, far too little to read a PDF on the server). The parsers are loaded only when needed.
  * Output: blocks with page / sheet and the nearest heading, so every rule can cite where it came from.
  */
-import type { SopBlock, SopText } from '@icx/shared';
+import { RULE_HINT_KEYS, type RuleHint, type SopBlock, type SopText } from '@icx/shared';
 
 export type SopFileType = SopText['format'];
 
@@ -74,23 +74,61 @@ async function fromDocx(buf: ArrayBuffer): Promise<SopText> {
 
 async function fromXlsx(file: File): Promise<SopText> {
   const { default: readXlsxFile } = await import('read-excel-file/browser');
-  const sheets = await readXlsxFile(file);
+  return fromSheets(await readXlsxFile(file));
+}
+
+/** Excel sheets (as read by read-excel-file) to SOP blocks; separate so it can be tested without a browser. */
+export function fromSheets(sheets: { sheet: string; data: unknown[][] }[]): SopText {
   const blocks: SopBlock[] = [];
+  const cellText = (c: unknown) => clean(c == null ? '' : c instanceof Date ? c.toISOString().slice(0, 10) : String(c));
   sheets.forEach((s, i) => {
     // The template's help sheet is not SOP text.
     if (s.sheet.trim().toLowerCase() === 'how to use') return;
     blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: null, kind: 'heading', text: s.sheet });
+    // Template layout: a "#" header row naming the columns (Rule, Title, Check, Words 1 …).
+    let columns: Partial<Record<keyof RuleHint | 'rule', number>> | null = null;
     for (const row of s.data) {
-      const text = row
-        .map((c) => (c == null ? '' : c instanceof Date ? c.toISOString().slice(0, 10) : String(c)))
-        .map(clean)
-        .filter(Boolean)
-        .join(' | ');
-      // Rows starting with "#" are notes (template header / comments), not rules.
-      if (text && !text.startsWith('#')) blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: s.sheet, kind: 'row', text });
+      const cells = row.map(cellText);
+      if (cells[0]?.startsWith('#')) {
+        const map = headerColumns(cells);
+        if (map) columns = map;
+        continue; // rows starting with "#" are notes, never rules
+      }
+      if (columns) {
+        const text = cells[columns.rule ?? 0] ?? '';
+        if (!text) continue;
+        const hint: RuleHint = {};
+        for (const k of RULE_HINT_KEYS) {
+          const col = columns[k];
+          const v = col == null ? '' : cells[col] ?? '';
+          if (v) hint[k] = v.slice(0, 4000);
+        }
+        blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: s.sheet, kind: 'row', text, ...(Object.keys(hint).length ? { hint } : {}) });
+        continue;
+      }
+      const text = cells.filter(Boolean).join(' | ');
+      if (text) blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: s.sheet, kind: 'row', text });
     }
   });
   return { format: 'xlsx', pageCount: sheets.length, blocks };
+}
+
+/** Column positions from a template header row; null when the row is just a note. */
+function headerColumns(cells: string[]): Partial<Record<keyof RuleHint | 'rule', number>> | null {
+  const map: Partial<Record<keyof RuleHint | 'rule', number>> = {};
+  cells.forEach((raw, i) => {
+    const h = raw.replace(/^#\s*/, '').replace(/\(.*?\)/g, '').trim().toLowerCase();
+    if (/^rule/.test(h)) map.rule ??= i;
+    else if (/^title/.test(h)) map.title = i;
+    else if (/^check|how to check/.test(h)) map.check = i;
+    else if (/^words?\s*1|^when|^phrases?$/.test(h)) map.words1 = i;
+    else if (/^words?\s*2|^then|^value/.test(h)) map.words2 = i;
+    else if (/^setting|^limit/.test(h)) map.setting = i;
+    else if (/^severity/.test(h)) map.severity = i;
+    else if (/^category/.test(h)) map.category = i;
+    else if (/^recommended|^reply/.test(h)) map.reply = i;
+  });
+  return map.check != null ? map : null;
 }
 
 async function fromPdf(buf: ArrayBuffer): Promise<SopText> {

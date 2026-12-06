@@ -5,6 +5,8 @@
  * rule keeps the exact sentence as its source.
  */
 import { normalizeText } from './rules';
+import { MISTAKE_CATEGORIES, type MistakeCategory, type RuleType, type Severity } from './enums';
+import { CATEGORY_LABELS } from './qa';
 
 export interface SopBlock {
   id: string;
@@ -14,7 +16,22 @@ export interface SopBlock {
   section: string | null;
   kind: 'heading' | 'paragraph' | 'row';
   text: string;
+  /** Rule settings written next to the sentence (Excel SOP template columns). */
+  hint?: RuleHint;
 }
+
+/** Optional columns of the Excel SOP template; all values are as typed in the file. */
+export interface RuleHint {
+  title?: string;
+  check?: string;
+  words1?: string;
+  words2?: string;
+  setting?: string;
+  severity?: string;
+  category?: string;
+  reply?: string;
+}
+export const RULE_HINT_KEYS = ['title', 'check', 'words1', 'words2', 'setting', 'severity', 'category', 'reply'] as const;
 
 export interface SopClause {
   id: string;
@@ -24,6 +41,7 @@ export interface SopClause {
   text: string;
   /** Why this sentence looks like a rule (empty = not a candidate). */
   signals: string[];
+  hint?: RuleHint;
 }
 
 export interface SopText {
@@ -72,7 +90,9 @@ export function toClauses(text: SopText): SopClause[] {
             .filter(Boolean);
     parts.forEach((p, i) => {
       if (p.replace(/\s/g, '').length < 6) return;
-      out.push({ id: `${b.id}.${i + 1}`, blockId: b.id, page: b.page, section: b.section, text: p, signals: b.kind === 'heading' ? [] : detectSignals(p) });
+      const signals = b.kind === 'heading' ? [] : detectSignals(p);
+      if (b.hint?.check && !signals.length) signals.push('rule settings');
+      out.push({ id: `${b.id}.${i + 1}`, blockId: b.id, page: b.page, section: b.section, text: p, signals, ...(b.hint ? { hint: b.hint } : {}) });
     });
   }
   return out;
@@ -91,4 +111,67 @@ export function excerptInText(excerpt: string, text: SopText): boolean {
 /** Sentence-level comparison of two versions, for carrying rules over to a new SOP version. */
 export function excerptStillPresent(excerpt: string, newText: SopText): boolean {
   return excerptInText(excerpt, newText);
+}
+
+// ------------------------------------------------------------------ rule settings from the template
+
+export interface RuleFromHint {
+  title?: string;
+  severity?: Severity;
+  category?: MistakeCategory;
+  ruleType?: RuleType;
+  definition?: Record<string, unknown>;
+  recommendedReply?: string;
+}
+
+const list = (s?: string) => (s ?? '').split(/[;\n]/).map((x) => x.trim()).filter(Boolean);
+function seconds(s?: string): number | undefined {
+  const m = /(\d+(?:\.\d+)?)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hours?)?/i.exec(s ?? '');
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  const u = (m[2] ?? 's').toLowerCase();
+  return Math.round(u.startsWith('h') ? n * 3600 : u.startsWith('m') ? n * 60 : n);
+}
+
+/** Turns the template columns into rule settings (anything unclear is left for the person to set). */
+export function ruleFromHint(h: RuleHint): RuleFromHint {
+  const out: RuleFromHint = {};
+  if (h.title?.trim()) out.title = h.title.trim().slice(0, 200);
+  if (h.reply?.trim()) out.recommendedReply = h.reply.trim().slice(0, 2000);
+  const sev = (h.severity ?? '').toLowerCase();
+  out.severity = sev.includes('critical') ? 'critical' : sev.includes('major') ? 'major' : sev.includes('minor') ? 'minor' : /opportun|ofi|improve/.test(sev) ? 'opportunity_for_improvement' : undefined;
+  const cat = (h.category ?? '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  if (cat) out.category = MISTAKE_CATEGORIES.find((c) => c.replace(/_/g, ' ') === cat || (CATEGORY_LABELS[c] ?? '').toLowerCase().replace(/[^a-z]+/g, ' ').trim() === cat);
+  const check = (h.check ?? '').toLowerCase();
+  const w1 = list(h.words1);
+  const w2 = list(h.words2);
+  if (/must not say|never say|forbidden/.test(check)) {
+    out.ruleType = 'forbidden_phrase';
+    out.definition = { phrases: w1, scope: /workflow/.test(check) ? 'after_workflow' : 'any' };
+  } else if (/must say|required/.test(check)) {
+    out.ruleType = 'required_phrase';
+    out.definition = { phrases: w1, scope: /first/.test(check) ? 'first' : /last/.test(check) ? 'last' : 'any' };
+  } else if (/trigger/.test(check)) {
+    out.ruleType = 'trigger_response';
+    out.definition = { triggers: w1, responses: w2, withinAgentMessages: Number(h.setting) || 3 };
+  } else if (/response time|reply time/.test(check)) {
+    out.ruleType = 'response_time';
+    out.definition = { measure: /first/.test(check) ? 'first_response' : 'every_response', maxSeconds: seconds(h.setting) ?? 120 };
+  } else if (/correct value|fact/.test(check)) {
+    out.ruleType = 'fact_value';
+    out.definition = { topics: w1, correctValues: w2, wrongValues: [] };
+  } else if (/template/.test(check)) {
+    out.ruleType = 'template_similarity';
+    out.definition = { triggers: w1, template: (h.words2 ?? '').trim(), minSimilarity: (Number(String(h.setting ?? '').replace('%', '')) || 60) / 100 };
+  } else if (/spam|duplicate|repeat/.test(check)) {
+    out.ruleType = 'message_hygiene';
+    out.definition = { checks: ['duplicate'], duplicateTimes: Number(h.setting) || 3, maxLength: 1000 };
+  } else if (/language/.test(check)) {
+    out.ruleType = 'message_hygiene';
+    out.definition = { checks: ['same_language'], maxLength: 1000 };
+  } else if (/hygiene|capital/.test(check)) {
+    out.ruleType = 'message_hygiene';
+    out.definition = { checks: ['all_caps', 'empty'], maxLength: 1000 };
+  }
+  return out;
 }
