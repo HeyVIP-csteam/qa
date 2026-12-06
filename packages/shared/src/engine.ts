@@ -11,7 +11,7 @@
  */
 import type { ChatMessage, FindingType, Severity } from './enums';
 import type { QaThresholds } from './qa';
-import { evaluateRule, type ExecutableRule } from './rules';
+import { evaluateRule, type ChatContext, type ExecutableRule } from './rules';
 
 export interface EngineFinding {
   ruleId: string;
@@ -43,7 +43,7 @@ export function isBotOnlyChat(messages: readonly ChatMessage[]): boolean {
   return !messages.some((m) => m.sender === 'agent');
 }
 
-export function evaluateChat(rules: readonly ExecutableRule[], messages: readonly ChatMessage[], t: QaThresholds): EngineResult {
+export function evaluateChat(rules: readonly ExecutableRule[], messages: readonly ChatMessage[], t: QaThresholds, ctx: ChatContext = {}): EngineResult {
   // Agent rules make no sense without an agent: the chat is shown, but not scored.
   if (isBotOnlyChat(messages))
     return { status: 'pass', score: 100, findings: [], botOnly: true, explanation: 'Workflow / bot only: no agent replied, so no agent rules were checked. Not counted in agent statistics.' };
@@ -51,7 +51,7 @@ export function evaluateChat(rules: readonly ExecutableRule[], messages: readonl
   for (const rule of rules) {
     let hits;
     try {
-      hits = evaluateRule(rule, messages);
+      hits = evaluateRule(rule, messages, ctx);
     } catch {
       continue; // a broken rule must never stop the other rules
     }

@@ -187,7 +187,15 @@ const quote = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 
 // ------------------------------------------------------------------ the checker
 
-export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition'>, messages: readonly ChatMessage[]): RuleHit[] {
+/** Facts about the chat the rules may use. */
+export interface ChatContext {
+  /** ICX workspace (INR, PKR …): romanised Hindi / Urdu is read as Hindi in INR and as Urdu in PKR. */
+  workspace?: string | null;
+}
+/** Romanised Hindi and Urdu are the same words: the workspace tells which one the customer speaks. */
+export const WORKSPACE_HINDI_URDU: Record<string, 'hi' | 'ur'> = { INR: 'hi', PKR: 'ur' };
+
+export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition'>, messages: readonly ChatMessage[], ctx: ChatContext = {}): RuleHit[] {
   const agent = messages.filter((m) => m.sender === 'agent');
   const hits: RuleHit[] = [];
   switch (rule.ruleType) {
@@ -375,7 +383,7 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
           if (n === d.duplicateTimes) hits.push(h(m, quote(text, 60), `Same message sent ${n} times in this chat (spam).`));
         }
       }
-      if (d.checks.includes('same_language')) hits.push(...languageMismatches(messages));
+      if (d.checks.includes('same_language')) hits.push(...languageMismatches(messages, WORKSPACE_HINDI_URDU[(ctx.workspace ?? '').toUpperCase()]));
       break;
     }
   }
@@ -417,20 +425,24 @@ function sameLanguage(a: string, b: string) {
 }
 
 /** Agent replies in another language than the customer's last typed message (menu choices and forms are skipped). */
-function languageMismatches(messages: readonly ChatMessage[]): RuleHit[] {
+function languageMismatches(messages: readonly ChatMessage[], hindiUrdu?: 'hi' | 'ur'): RuleHit[] {
+  const lang = (t: string) => {
+    const g = languageOf(t);
+    return g === 'hi-ur' && hindiUrdu ? hindiUrdu : g;
+  };
   const out: RuleHit[] = [];
   let customerLang: string | null = null;
   let flagged = false;
   for (const m of messages) {
     if (m.sender === 'customer') {
       if (/^(🔘|📋)/u.test(m.content)) continue;
-      const g = languageOf(m.content);
+      const g = lang(m.content);
       if (g) {
         customerLang = g;
         flagged = false;
       }
     } else if (m.sender === 'agent' && customerLang && !flagged) {
-      const g = languageOf(m.content);
+      const g = lang(m.content);
       if (g && !sameLanguage(g, customerLang)) {
         flagged = true; // once per customer language turn
         out.push({

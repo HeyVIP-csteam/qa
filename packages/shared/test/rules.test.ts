@@ -191,5 +191,9 @@ describe('reply language names the real language', () => {
     expect(ev(r, c(['customer', 'sir mera deposit nahi aaya abhi tak'], ['agent', 'Dear sir, please share your UTR number']))).toMatchObject([
       { reason: 'Customer wrote in Hindi / Urdu, the agent replied in English.' },
     ]);
+    // The workspace decides: INR → Hindi, PKR → Urdu.
+    const hu = c(['customer', 'sir mera deposit nahi aaya abhi tak'], ['agent', 'Dear sir, please share your UTR number']);
+    expect(ev(r, hu, { workspace: 'INR' })).toMatchObject([{ reason: 'Customer wrote in Hindi, the agent replied in English.' }]);
+    expect(ev(r, hu, { workspace: 'PKR' })).toMatchObject([{ reason: 'Customer wrote in Urdu, the agent replied in English.' }]);
   });
 });
