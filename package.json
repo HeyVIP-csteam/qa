@@ -2,7 +2,7 @@
   "name": "icx-qa",
   "private": true,
   "version": "0.1.0",
-  "description": "ICX QA Intelligence System - Cloudflare free-tier QA monitoring platform",
+  "description": "ICX QA System - Cloudflare free-tier QA monitoring platform",
   "scripts": {
     "check:billing": "node scripts/check-billing-safety.mjs",
     "typecheck": "pnpm -r --if-present typecheck",

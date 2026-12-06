@@ -41,7 +41,7 @@ export async function exportExcel(d: ReportData, filterText: string): Promise<vo
     }),
     ...(d.totals && d.rows.length > 1 ? [d.columns.map((c) => (d.totals![c.key] === undefined ? null : cell(d.totals![c.key], c.kind, true)))] : []),
     [],
-    [{ value: `Generated ${new Date(d.generatedAt).toLocaleString()} · ICX QA Intelligence`, type: String }],
+    [{ value: `Generated ${new Date(d.generatedAt).toLocaleString()} · ICX QA System`, type: String }],
   ];
   const columns = [...d.columns.map((c) => ({ width: c.kind === 'text' ? (c.key === 'reason' || c.key === 'matchedText' ? 50 : 22) : c.kind === 'chat' ? 22 : 13 })), ...(hasChat ? [{ width: 60 }] : [])];
   await writeXlsxFile(rows as never, { columns }).toFile(`${fileBase(d)}.xlsx`);
@@ -76,7 +76,7 @@ export function printReport(d: ReportData, filterText: string): void {
 <h1>${esc(d.title)}</h1>
 <p class="meta">Period: ${d.range.from} to ${d.range.to} (UTC)${filterText ? ` · ${esc(filterText)}` : ''}${d.note ? `<br>${esc(d.note)}` : ''}</p>
 <table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${d.columns.length}">No data for this period.</td></tr>`}${foot}</tbody></table>
-<p class="foot">Generated ${esc(new Date(d.generatedAt).toLocaleString())} · ICX QA Intelligence</p>
+<p class="foot">Generated ${esc(new Date(d.generatedAt).toLocaleString())} · ICX QA System</p>
 </body></html>`;
   const w = window.open('', '_blank', 'width=1100,height=800');
   if (!w) {

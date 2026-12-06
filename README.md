@@ -1,4 +1,4 @@
-# ICX QA Intelligence System
+# ICX QA System
 
 Customer-service QA monitoring platform that runs entirely on **Cloudflare's free plan**:
 one Cloudflare Pages project (React front end + `/api/*` Pages Functions) · D1 (database) · R2 (documents) · Workers AI (translation only) ·

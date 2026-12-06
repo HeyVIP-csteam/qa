@@ -85,7 +85,7 @@ export function AppShell() {
       <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
         <div className="flex h-14 items-center gap-2 border-b border-slate-200 px-5">
           <div className="grid size-7 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
-          <span className="text-sm font-semibold tracking-tight">ICX QA Intelligence</span>
+          <span className="text-sm font-semibold tracking-tight">ICX QA System</span>
         </div>
         <nav className="flex-1 space-y-6 overflow-y-auto p-3">
           <NavGroup items={main} />
