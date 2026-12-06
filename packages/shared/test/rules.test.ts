@@ -159,6 +159,10 @@ describe('customer silent after the welcome message', () => {
     expect(ev(r, c(['workflow', 'Choose'], ['customer', '🔘 Deposit'], ['agent', 'Hello sir, welcome'], ['agent', 'Sir, are we still connected?']))).toEqual([]);
     // the customer replied: not checked
     expect(ev(r, c(['workflow', 'Choose'], ['agent', 'Hello sir, welcome'], ['customer', 'deposit issue'], ['agent', 'Please share UTR']))).toEqual([]);
+    // the agent answered the problem (given in the workflow form) and asked "anything else?": solved, not checked
+    expect(
+      ev(r, c(['workflow', 'Form'], ['customer', '📋 Form submitted\nUsername: x'], ['agent', 'Dear Player, welcome'], ['agent', 'Aapko 24 ghante wait karna hoga'], ['agent', 'Can I help you with anything else ?'])),
+    ).toEqual([]);
     // no workflow before the agent: not checked
     expect(ev(r, c(['customer', 'hi'], ['agent', 'Hello sir, welcome']))).toEqual([]);
     // the closing rule ("anything else" in the last reply) is skipped in the silent case only

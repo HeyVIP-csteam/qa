@@ -444,8 +444,16 @@ export function silentAfterWelcome(messages: readonly ChatMessage[]): boolean {
   const first = messages.findIndex((m) => m.sender === 'agent');
   if (first <= 0) return false;
   if (!messages.slice(0, first).some((m) => m.sender === 'workflow')) return false;
-  return !messages.slice(first + 1).some((m) => m.sender === 'customer' && m.content.trim());
+  if (messages.slice(first + 1).some((m) => m.sender === 'customer' && m.content.trim())) return false;
+  // The agent already answered the problem (the customer gave it in the workflow / form) and asked
+  // "anything else?": the problem is solved, so "Are we still connected?" is not needed.
+  return !messages.slice(first).some((m) => m.sender === 'agent' && findAny(m.content, RESOLVED_HINTS));
 }
+/** "Anything else I can help with?" in the languages the agents use: the agent treats the problem as solved. */
+const RESOLVED_HINTS = [
+  'anything else', 'any further assistance', 'further assistance', 'anything more', 'aur kuch', 'kuch aur', 'inkemaina', 'inkedaina', 'inka emaina',
+  'और कुछ', 'कुछ और', 'اور کچھ', 'کچھ اور', 'ఇంకేమైనా', 'ఇంకేదైనా', 'வேறு ஏதாவது', 'আর কিছু',
+];
 
 /** The language of a message: en, hi, ur, te, ta, bn … (any script, or romanised); "hi-ur" when romanised Hindi / Urdu cannot be told apart. */
 export function languageOf(text: string): string | null {
