@@ -1,6 +1,6 @@
 import { CATEGORY_LABELS } from '@icx/shared';
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Gauge, MessagesSquare, Minus, RefreshCw, ShieldCheck, UserCheck, XCircle } from 'lucide-react';
+import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts';
 import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent';
 import { Alert, Input, PageHeader, Select } from '../components/ui';
@@ -39,7 +39,11 @@ interface DashboardData {
 
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const shiftDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const PRESETS = [
+  { id: '1', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
   { id: '7', label: 'Last 7 days' },
   { id: '30', label: 'Last 30 days' },
   { id: '90', label: 'Last 90 days' },
@@ -47,13 +51,13 @@ const PRESETS = [
 ];
 
 // ---------------------------------------------------------------- stat tile
-function Delta({ now, before, goodWhenUp, kind }: { now: number | null; before: number | null; goodWhenUp: boolean; kind: 'count' | 'rate' }) {
-  if (now === null || before === null || (kind === 'count' && before === 0)) return <span className="text-xs text-slate-400">—</span>;
+function Delta({ now, before, goodWhenUp, kind, vs }: { now: number | null; before: number | null; goodWhenUp: boolean; kind: 'count' | 'rate'; vs: string }) {
+  if (now === null || before === null || (kind === 'count' && before === 0)) return null;
   const diff = kind === 'rate' ? (now - before) * 100 : ((now - before) / before) * 100;
   if (Math.abs(diff) < 0.05) {
     return (
-      <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-        <Minus className="size-3" /> no change
+      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+        <Minus className="size-3" /> same as {vs}
       </span>
     );
   }
@@ -61,31 +65,66 @@ function Delta({ now, before, goodWhenUp, kind }: { now: number | null; before: 
   const good = up === goodWhenUp;
   const Icon = up ? ArrowUpRight : ArrowDownRight;
   return (
-    <span className={cn('inline-flex items-center gap-0.5 text-xs font-medium', good ? 'text-emerald-700' : 'text-red-700')}>
-      <Icon className="size-3.5" />
+    <span
+      className={cn(
+        'inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-medium',
+        good ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200',
+      )}
+    >
+      <Icon className="size-3" />
       {Math.abs(diff).toFixed(1)}
-      {kind === 'rate' ? ' pts' : '%'}
+      {kind === 'rate' ? ' pts' : '%'} <span className="font-normal opacity-80">vs {vs}</span>
     </span>
   );
 }
 
-function StatTile({ label, value, sub, delta, swatch }: { label: string; value: string; sub?: ReactNode; delta?: ReactNode; swatch?: string }) {
+function StatTile({
+  label,
+  value,
+  sub,
+  delta,
+  swatch,
+  icon: Icon,
+  tone = 'slate',
+}: {
+  label: string;
+  value: string;
+  sub?: ReactNode;
+  delta?: ReactNode;
+  swatch?: string;
+  icon?: ComponentType<{ className?: string }>;
+  tone?: 'slate' | 'brand' | 'green' | 'red' | 'amber';
+}) {
+  const chip = {
+    slate: 'bg-slate-100 text-slate-600',
+    brand: 'bg-brand-50 text-brand-700',
+    green: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200',
+    red: 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200',
+    amber: 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-200',
+  }[tone];
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
-        {swatch && <span className="size-2.5 rounded-sm" style={{ background: swatch }} aria-hidden />}
-        {label}
+    <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      {swatch && <span className="absolute inset-y-0 left-0 w-1" style={{ background: swatch }} aria-hidden />}
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-xs font-medium text-slate-500">{label}</div>
+        {Icon && (
+          <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg', chip)}>
+            <Icon className="size-4" />
+          </span>
+        )}
       </div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
-      {sub && <div className="text-xs text-slate-500">{sub}</div>}
-      {delta && <div className="mt-1">{delta}</div>}
+      <div className="mt-1 text-3xl font-semibold tabular-nums tracking-tight">{value}</div>
+      <div className="mt-1.5 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1">
+        {sub && <span className="text-xs text-slate-500">{sub}</span>}
+        {delta}
+      </div>
     </div>
   );
 }
 
 function Card({ title, subtitle, children, className }: { title: string; subtitle?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={cn('rounded-lg border border-slate-200 bg-white p-5', className)}>
+    <section className={cn('rounded-xl border border-slate-200 bg-white p-5 shadow-sm', className)}>
       <h2 className="text-sm font-semibold">{title}</h2>
       {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
       <div className="mt-4">{children}</div>
@@ -141,8 +180,11 @@ type SortKey = 'chats' | 'avgScore' | 'failRate' | 'findings' | 'critical';
 // ---------------------------------------------------------------- page
 export function Dashboard() {
   const { user, can } = useAuth();
-  const [preset, setPreset] = useState('30');
-  const [range, setRange] = useState({ from: daysAgo(29), to: today() });
+  const [preset, setPreset] = useState('1');
+  const [range, setRange] = useState({ from: today(), to: today() });
+  const [trend, setTrend] = useState<DashboardData['trend'] | null>(null);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+  const [reload, setReload] = useState(0);
   const [teamId, setTeamId] = useState('');
   const [agentId, setAgentId] = useState('');
   const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
@@ -159,13 +201,28 @@ export function Dashboard() {
   useEffect(() => {
     const qs = new URLSearchParams({ from: range.from, to: range.to, ...(teamId ? { teamId } : {}), ...(agentId ? { agentId } : {}) });
     setError(null);
-    api<DashboardData>(`/dashboard?${qs}`).then(setData, (e) => setError(errorMessage(e)));
-  }, [range, teamId, agentId]);
+    api<DashboardData>(`/dashboard?${qs}`).then(
+      (d) => {
+        setData(d);
+        setLoadedAt(new Date());
+      },
+      (e) => setError(errorMessage(e)),
+    );
+    // A single day has no trend of its own: the charts show the 7 days up to it.
+    if (range.from === range.to) {
+      const t = new URLSearchParams({ from: shiftDay(range.to, -6), to: range.to, ...(teamId ? { teamId } : {}), ...(agentId ? { agentId } : {}) });
+      api<DashboardData>(`/dashboard?${t}`).then((d) => setTrend(d.trend), () => setTrend(null));
+    } else setTrend(null);
+  }, [range, teamId, agentId, reload]);
 
   const choosePreset = (id: string) => {
     setPreset(id);
-    if (id !== 'custom') setRange({ from: daysAgo(Number(id) - 1), to: today() });
+    if (id === 'yesterday') setRange({ from: daysAgo(1), to: daysAgo(1) });
+    else if (id !== 'custom') setRange({ from: daysAgo(Number(id) - 1), to: today() });
   };
+  const singleDay = range.from === range.to;
+  const vs = preset === '1' ? 'yesterday' : preset === 'yesterday' ? 'the day before' : 'previous period';
+  const chartTrend = (singleDay ? trend : data?.trend) ?? [];
 
   const agents = useMemo(() => {
     if (!data?.agents) return null;
@@ -176,11 +233,26 @@ export function Dashboard() {
   const t = data?.totals;
   const p = data?.previous;
   const maxCategory = Math.max(1, ...(data?.categories.map((c) => c.count) ?? [1]));
-  const ticks = data && data.trend.length > 14 ? Math.ceil(data.trend.length / 8) - 1 : 0;
+  const ticks = chartTrend.length > 14 ? Math.ceil(chartTrend.length / 8) - 1 : 0;
 
   return (
     <div className="space-y-6 p-8">
-      <PageHeader title="Dashboard" description={user?.role === 'team_leader' ? 'Your team only.' : 'QA results across all teams.'} />
+      <PageHeader
+        title="Dashboard"
+        description={`${singleDay ? longDay(range.from) : `${longDay(range.from)} – ${longDay(range.to)}`} · ${user?.role === 'team_leader' ? 'your team only' : 'all teams'} · dates in UTC`}
+        actions={
+          <div className="flex items-center gap-3">
+            {loadedAt && <span className="text-xs text-slate-500">Updated {loadedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>}
+            <button
+              type="button"
+              onClick={() => setReload((n) => n + 1)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className="size-4" /> Refresh
+            </button>
+          </div>
+        }
+      />
 
       {/* Filters: one row above the charts */}
       <div className="flex flex-wrap items-end gap-2">
@@ -240,32 +312,27 @@ export function Dashboard() {
       {t && p && (
         <>
           {/* KPI row */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-            <StatTile label="Chats monitored" value={fmtInt(t.chats)} delta={<Delta now={t.chats} before={p.chats} goodWhenUp kind="count" />} />
-            <StatTile label="Agents" value={fmtInt(t.agents)} sub="with chats in this period" />
-            <StatTile label="QA pass rate" value={fmtPct(t.passRate)} sub={`${fmtInt(t.pass)} passed`} delta={<Delta now={t.passRate} before={p.passRate} goodWhenUp kind="rate" />} />
-            <StatTile label="QA fail rate" value={fmtPct(t.failRate)} sub={`${fmtInt(t.fail)} failed`} delta={<Delta now={t.failRate} before={p.failRate} goodWhenUp={false} kind="rate" />} />
-            <StatTile label="Needs review" value={fmtInt(t.review)} sub="waiting for a reviewer" />
-            <StatTile label="SOP compliance" value={fmtPct(t.sopCompliance)} sub="chats with no SOP violation" delta={<Delta now={t.sopCompliance} before={p.sopCompliance} goodWhenUp kind="rate" />} />
-            <StatTile label="Average QA score" value={fmtScore(t.avgScore)} sub="out of 100" />
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            <StatTile icon={MessagesSquare} tone="brand" label="Chats monitored" value={fmtInt(t.chats)} sub={`${fmtInt(t.agents)} agent${t.agents === 1 ? '' : 's'}`} delta={<Delta now={t.chats} before={p.chats} goodWhenUp kind="count" vs={vs} />} />
+            <StatTile icon={CheckCircle2} tone="green" label="QA pass rate" value={fmtPct(t.passRate)} sub={`${fmtInt(t.pass)} passed`} delta={<Delta now={t.passRate} before={p.passRate} goodWhenUp kind="rate" vs={vs} />} />
+            <StatTile icon={XCircle} tone="red" label="QA fail rate" value={fmtPct(t.failRate)} sub={`${fmtInt(t.fail)} failed`} delta={<Delta now={t.failRate} before={p.failRate} goodWhenUp={false} kind="rate" vs={vs} />} />
+            <StatTile icon={Gauge} tone="brand" label="Average QA score" value={fmtScore(t.avgScore)} sub="out of 100" />
+            <StatTile icon={ShieldCheck} tone="green" label="SOP compliance" value={fmtPct(t.sopCompliance)} sub="chats without SOP violation" delta={<Delta now={t.sopCompliance} before={p.sopCompliance} goodWhenUp kind="rate" vs={vs} />} />
+            <StatTile icon={UserCheck} tone="amber" label="Needs review" value={fmtInt(t.review)} sub="waiting for a reviewer" />
           </div>
-
-          <p className="-mt-3 text-xs text-slate-500">
-            Arrows compare with the previous period of the same length ({fmtDay(data.range.previousFrom)} – {fmtDay(data.range.previousTo)}). Green = better, red = worse.
-          </p>
 
           {/* Severity row */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-            <StatTile label="Total mistakes" value={fmtInt(t.findings)} delta={<Delta now={t.findings} before={p.findings} goodWhenUp={false} kind="count" />} />
-            <StatTile label="Critical" value={fmtInt(t.critical)} swatch={SEVERITY_COLORS.critical} delta={<Delta now={t.critical} before={p.critical} goodWhenUp={false} kind="count" />} />
-            <StatTile label="Major" value={fmtInt(t.major)} swatch={SEVERITY_COLORS.major} />
-            <StatTile label="Minor" value={fmtInt(t.minor)} swatch={SEVERITY_COLORS.minor} />
-            <StatTile label="Opportunity for improvement" value={fmtInt(t.ofi)} swatch={SEVERITY_COLORS.ofi} />
+            <StatTile icon={AlertTriangle} label="Total mistakes" value={fmtInt(t.findings)} delta={<Delta now={t.findings} before={p.findings} goodWhenUp={false} kind="count" vs={vs} />} />
+            <StatTile label="Critical" value={fmtInt(t.critical)} swatch={SEVERITY_COLORS.critical} delta={<Delta now={t.critical} before={p.critical} goodWhenUp={false} kind="count" vs={vs} />} />
+            <StatTile label="Major" value={fmtInt(t.major)} swatch={SEVERITY_COLORS.major} delta={<Delta now={t.major} before={p.major} goodWhenUp={false} kind="count" vs={vs} />} />
+            <StatTile label="Minor" value={fmtInt(t.minor)} swatch={SEVERITY_COLORS.minor} delta={<Delta now={t.minor} before={p.minor} goodWhenUp={false} kind="count" vs={vs} />} />
+            <StatTile label="Opportunity" value={fmtInt(t.ofi)} swatch={SEVERITY_COLORS.ofi} />
           </div>
 
           {/* Trends */}
           <div className="grid gap-4 xl:grid-cols-5">
-            <Card title="Mistakes per day" subtitle="By severity" className="xl:col-span-3">
+            <Card title="Mistakes per day" subtitle={singleDay ? 'By severity · the 7 days up to the selected day' : 'By severity'} className="xl:col-span-3">
               <div className="mb-2 flex flex-wrap gap-4 text-xs text-slate-600" aria-label="Legend">
                 {[...SEVERITY_SERIES].reverse().map((s) => (
                   <span key={s.key} className="flex items-center gap-1.5">
@@ -275,7 +342,7 @@ export function Dashboard() {
                 ))}
               </div>
               <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={data.trend} margin={{ top: 4, right: 4, bottom: 0, left: -16 }} barCategoryGap="20%">
+                <BarChart data={chartTrend} margin={{ top: 4, right: 4, bottom: 0, left: -16 }} barCategoryGap="20%">
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="date" tickFormatter={fmtDay} interval={ticks} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
@@ -296,9 +363,9 @@ export function Dashboard() {
                 </BarChart>
               </ResponsiveContainer>
             </Card>
-            <Card title="QA pass rate per day" subtitle="Passed ÷ evaluated chats" className="xl:col-span-2">
+            <Card title="QA pass rate per day" subtitle={singleDay ? 'Passed ÷ evaluated chats · the 7 days up to the selected day' : 'Passed ÷ evaluated chats'} className="xl:col-span-2">
               <ResponsiveContainer width="100%" height={268}>
-                <LineChart data={data.trend} margin={{ top: 4, right: 8, bottom: 0, left: -12 }}>
+                <LineChart data={chartTrend} margin={{ top: 4, right: 8, bottom: 0, left: -12 }}>
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="date" tickFormatter={fmtDay} interval={ticks} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
                   <YAxis domain={[0, 1]} tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
