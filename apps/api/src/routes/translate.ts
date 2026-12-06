@@ -5,7 +5,7 @@ import type { AppEnv } from '../env';
 import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { HttpError, body } from '../lib/http';
 import { UsageGuard } from '../usage/guard';
-import { guardedRomanisedTranslate, guardedTranslate } from '../usage/ai';
+import { guardedRomanisedTranslate, guardedTranslate, isInLanguage } from '../usage/ai';
 import { TRANSLATION_TARGETS, getTranslationSettings } from './settings';
 
 /**
@@ -45,7 +45,9 @@ export function plan(messages: ChatMessage[], target: string, done: Record<strin
   // 'roman' = romanised Hindi / Urdu (translated by the instruction model)
   const skipped: Record<string, 'same_language' | 'no_text' | 'not_supported'> = {};
   for (const m of messages) {
-    if (done[m.seq] !== undefined) continue;
+    // A stored translation that is not in the target language (an old model answered in romanised Hindi) is done again.
+    if (done[m.seq] !== undefined && (done[m.seq] === '' || isInLanguage(done[m.seq]!, target) || !/\p{L}{3}/u.test(done[m.seq]!))) continue;
+    if (done[m.seq] !== undefined) delete done[m.seq];
     const text = m.content.trim();
     if (!text || /^\[[a-z ]{2,30}\]$/i.test(text) || !/\p{L}/u.test(text)) {
       skipped[m.seq] = 'no_text';

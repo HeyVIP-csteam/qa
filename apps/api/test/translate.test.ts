@@ -11,7 +11,8 @@ const AI = {
     calls.push(input as never);
     if (mode === 'quota') throw new Error('3036: Account limited: daily free allocation of 10,000 neurons exceeded');
     if (input.messages) return { response: 'Translation: "Brother, the money has not come"', usage: { prompt_tokens: 110, completion_tokens: 9 } };
-    return { translated_text: `[${input.target_lang}] ${String(input.text).slice(0, 20)}` };
+    // A real translation is in the target language.
+    return { translated_text: input.target_lang === 'zh' ? `[zh] 译文 ${String(input.text).length}` : `[${input.target_lang}] Translated text of ${String(input.text).length} characters` };
   },
 };
 const withAi = { ...env, AI };
@@ -52,7 +53,7 @@ describe('chat translation', () => {
     // romanised Hindi went to the instruction model; its wrapping was cleaned off
     expect(r.translations['5']).toBe('Brother, the money has not come');
     expect(calls[2]!.messages![0]!.content).toContain('into English');
-    expect(calls[2]!.messages![1]!.content).toBe('Bhai paisa nahi aaya');
+    expect(calls[2]!.messages![1]!.content).toBe('Translate into English:\n\nBhai paisa nahi aaya');
     const used = await env.DB.prepare(`SELECT used FROM usage_counters WHERE metric = 'ai_neurons'`).first<{ used: number }>();
     expect(used!.used).toBeGreaterThan(0);
 
@@ -105,5 +106,14 @@ describe('chat translation', () => {
     await seedTeamAndAgent('other');
     const other = await loginAs('team_leader', { teamId: 'team-other' });
     expect((await req(other.cookie, '/api/chats/tr-1/translate', { method: 'POST', json: {}, env: withAi })).status).toBe(404);
+  });
+});
+
+describe('instruction model answers in the wrong language', () => {
+  it('asks once more, and fails instead of storing romanised Hindi as English', async () => {
+    const { isInLanguage } = await import('../src/usage/ai');
+    expect(isInLanguage('Namaste player! Aapka swagat hai. Aaj main aapko kaise madad kar sakta hoon?', 'en')).toBe(false);
+    expect(isInLanguage('Welcome, player! How can I help you today?', 'en')).toBe(true);
+    expect(isInLanguage('欢迎，玩家！', 'zh')).toBe(true);
   });
 });
