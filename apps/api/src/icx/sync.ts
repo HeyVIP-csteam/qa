@@ -34,6 +34,7 @@ import {
   attachmentLabel,
   botName,
   channelOf,
+  teamOf,
   extractAssignee,
   extractText,
   extractTime,
@@ -63,6 +64,8 @@ export interface QueueMeta {
   channel: string;
   status: string;
   startMs: number | null;
+  /** ICX team of the chat (for the "View chat" link). */
+  team?: string;
 }
 
 export interface RunResult {
@@ -92,6 +95,7 @@ export function metaFromSession(s: unknown): QueueMeta {
     assigneeName: assigneeName(s),
     bot: botName(s),
     channel: channelOf(s),
+    team: teamOf(s),
     status: sessionStatus(s),
     startMs: sessionStartMs(s),
   };
@@ -307,6 +311,7 @@ async function readQueued(
       p.session.workspace = row.workspace_key;
       p.session.brand = built.meta.bot || null;
       p.session.channel = built.meta.channel || null;
+      p.session.icxTeamId = built.meta.team || null;
       prepared.push({ row, session: p.session });
     } catch (e) {
       if (e instanceof SkipChat) {
@@ -396,14 +401,15 @@ export async function readOne(
   let session: unknown = { id: sessionId, customer_id: customerId };
   let detailSummary: Record<string, string> | null = null;
   // The chat list does not always carry the bot (brand) name or the assignee: read the detail then.
-  if (!customerId || !meta.assignee || !meta.bot) {
+  // The team (for the "View chat" link) is only in the detail too.
+  if (!customerId || !meta.assignee || !meta.bot || !meta.team) {
     const detail = sessionFromDetail(await client.sessionDetail(sessionId));
     if (detail) {
       session = detail;
       detailSummary = summarizeFields(detail);
       const m2 = metaFromSession(detail);
       customerId ||= m2.customerId;
-      meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, startMs: meta.startMs ?? m2.startMs };
+      meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, team: meta.team || m2.team, startMs: meta.startMs ?? m2.startMs };
     }
   }
   if (opts.skipUnassigned && !meta.assignee) throw new SkipChat('bot-only chat (never assigned to an agent)');

@@ -43,5 +43,10 @@ describe('View chat link', () => {
     expect(d.chat.icxLink).toBe(
       'https://cs002.icxglobal.ai/workspaces/d27fa953-9e8e-4957-a6be-930405ab80cf/help-desk?t=live-chat&member_id=0fcce11e-95d1-4e80-9828-59f4a89e7b48&session_id=cee2ece4-bfc1-4717-8c8c-154dfb98c42a',
     );
+    await env.DB.prepare(`UPDATE chat_sessions SET icx_team_id = '02ef0315-9f39-4762-9e40-6eb9fe2de1cc' WHERE id = 'link-1'`).run();
+    const d2 = (await (await req(owner, '/api/chats/link-1')).json()) as { chat: { icxLink: string | null } };
+    expect(d2.chat.icxLink).toBe(
+      'https://cs002.icxglobal.ai/workspaces/d27fa953-9e8e-4957-a6be-930405ab80cf/help-desk?t=live-chat&member_id=0fcce11e-95d1-4e80-9828-59f4a89e7b48&team_id=02ef0315-9f39-4762-9e40-6eb9fe2de1cc&session_id=cee2ece4-bfc1-4717-8c8c-154dfb98c42a',
+    );
   });
 });

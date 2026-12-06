@@ -57,6 +57,7 @@ export interface PreparedSession {
   workspace?: string | null;
   brand?: string | null;
   channel?: string | null;
+  icxTeamId?: string | null;
 }
 
 /** Validate one conversation and turn it into the stored shape: messages ordered by time, numbered 1..n. */
@@ -165,8 +166,8 @@ export async function storeSessions(
       db
         .prepare(
           `INSERT OR IGNORE INTO chat_sessions (id, source, external_chat_id, agent_id, customer_ref, conversation_date, started_at, ended_at,
-             language, message_count, agent_message_count, messages_json, content_hash, workspace, brand, channel)
-           VALUES (?1, ?2, ?3, (SELECT id FROM agents WHERE agent_code = ?4), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
+             language, message_count, agent_message_count, messages_json, content_hash, workspace, brand, channel, icx_team_id)
+           VALUES (?1, ?2, ?3, (SELECT id FROM agents WHERE agent_code = ?4), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)`,
         )
         .bind(
           crypto.randomUUID(),
@@ -185,6 +186,7 @@ export async function storeSessions(
           s.workspace ?? null,
           s.brand ?? null,
           s.channel ?? null,
+          s.icxTeamId ?? null,
         ),
     );
   }

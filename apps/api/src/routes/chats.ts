@@ -134,6 +134,7 @@ interface SessionRow {
   workspace: string | null;
   brand: string | null;
   channel: string | null;
+  icx_team_id: string | null;
   customer_ref: string | null;
   started_at: string;
   ended_at: string;
@@ -259,7 +260,7 @@ chatRoutes.get('/:id', async (c) => {
       messageCount: s.message_count,
       archived: !s.messages_json && !!s.archive_key,
       agent: { id: s.agent_id, name: s.agent_name, code: s.agent_code, team: s.team_name },
-      icxLink: s.source === 'icx' ? await icxChatLink(c.env.DB, s.external_chat_id, s.workspace, s.agent_code) : null,
+      icxLink: s.source === 'icx' ? await icxChatLink(c.env.DB, s.external_chat_id, s.workspace, s.agent_code, s.icx_team_id) : null,
     },
     messages,
     ai: {
@@ -428,7 +429,7 @@ chatRoutes.post('/delete', requirePermission('integrations.manage'), async (c) =
 });
 
 /** Where "View chat" goes in ICX Genie (pattern from the reading settings; ICX Genie itself when none is set). */
-async function icxChatLink(db: D1Database, chatId: string, workspaceKey: string | null, agentCode: string): Promise<string> {
+async function icxChatLink(db: D1Database, chatId: string, workspaceKey: string | null, agentCode: string, teamId: string | null): Promise<string> {
   const cfg = await getReaderConfig(db);
   const ws = cfg.workspaces.find((w) => w.key === workspaceKey)?.id ?? '';
   if (!ws) return ICX_WEB_ORIGIN;
@@ -436,6 +437,7 @@ async function icxChatLink(db: D1Database, chatId: string, workspaceKey: string 
   const agent = /^[0-9a-f-]{20,}$/i.test(agentCode) ? agentCode : '';
   let url = (cfg.chatLinkPattern || DEFAULT_CHAT_LINK).replaceAll('{chatId}', encodeURIComponent(chatId)).replaceAll('{workspaceId}', encodeURIComponent(ws));
   url = agent ? url.replaceAll('{agentId}', encodeURIComponent(agent)) : url.replace(/[?&]member_id=\{agentId\}/, '').replaceAll('{agentId}', '');
+  url = teamId ? url.replaceAll('{teamId}', encodeURIComponent(teamId)) : url.replace(/[?&]team_id=\{teamId\}/, '').replaceAll('{teamId}', '');
   return url;
 }
 

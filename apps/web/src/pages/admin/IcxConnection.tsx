@@ -524,7 +524,7 @@ function SettingsCard({ config, onSaved }: { config: ReaderConfig; onSaved: () =
         </div>
         <Field
           label="Chat link in ICX Genie (for “View chat”)"
-          hint="Empty: the standard ICX Genie help-desk link is used. Only change it if ICX Genie changes its addresses: {chatId}, {workspaceId} and {agentId} are filled in."
+          hint="Empty: the standard ICX Genie help-desk link is used. Only change it if ICX Genie changes its addresses: {chatId}, {workspaceId}, {agentId} and {teamId} are filled in, written with curly brackets { }."
         >
           <Input value={c.chatLinkPattern ?? ''} onChange={(e) => setC({ ...c, chatLinkPattern: e.target.value })} placeholder="https://cs002.icxglobal.ai/workspaces/{workspaceId}/help-desk?t=live-chat&member_id={agentId}&session_id={chatId}" />
         </Field>

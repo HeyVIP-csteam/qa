@@ -270,6 +270,13 @@ export function mayHoldForm(m: unknown): boolean {
   return [m.data, m.variables, m.form_data, m.formData].some((v) => (isObj(v) && Object.keys(v).length > 0) || (Array.isArray(v) && v.length > 0));
 }
 
+/** ICX team of a chat session (team_id, or a team object). */
+export function teamOf(s: unknown): string {
+  if (!isObj(s)) return '';
+  const t = s.team_id ?? s.teamId ?? (isObj(s.team) ? s.team.id : s.team);
+  return normId(t);
+}
+
 export function channelOf(s: unknown): string {
   if (!isObj(s)) return '';
   const raw = s.source ?? s.channel ?? s.platform ?? '';
