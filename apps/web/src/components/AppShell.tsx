@@ -1,5 +1,7 @@
 import type { Permission } from '@icx/shared';
 import {
+  Menu,
+  X,
   BarChart3,
   FileText,
   Gauge,
@@ -13,7 +15,7 @@ import {
   Plug,
   Users,
 } from 'lucide-react';
-import type { ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { ROLE_LABELS, useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
@@ -52,18 +54,17 @@ function NavGroup({ items }: { items: NavItem[] }) {
         <li key={to}>
           <NavLink
             to={to}
-            title={label}
             className={({ isActive }) =>
               cn(
-                'flex items-center justify-center gap-3 rounded-lg border px-2 py-2 text-sm font-medium transition-colors xl:justify-start xl:px-3',
+                'flex items-center gap-3 rounded-lg border px-3 py-2 text-sm font-medium transition-colors',
                 isActive
                   ? 'border-brand-500 bg-brand-50 text-brand-700'
                   : 'border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900',
               )
             }
           >
-            <Icon className="size-4 shrink-0" />
-            <span className="hidden truncate xl:inline">{label}</span>
+            <Icon className="size-4" />
+            {label}
           </NavLink>
         </li>
       ))}
@@ -75,6 +76,8 @@ function NavGroup({ items }: { items: NavItem[] }) {
 export function AppShell() {
   const { user, loading, can, signOut } = useAuth();
   const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [location.pathname]); // close the folded menu after choosing a page
 
   if (loading) return <div className="grid h-screen place-items-center text-sm text-slate-400">Loading…</div>;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
@@ -82,44 +85,63 @@ export function AppShell() {
   const main = NAV.filter((n) => can(...n.anyOf));
   const admin = ADMIN_NAV.filter((n) => can(...n.anyOf));
 
+  const sidebar = (
+    <>
+      <div className="flex h-14 items-center gap-2 border-b border-slate-200 px-5">
+        <div className="grid size-7 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
+        <span className="text-sm font-semibold tracking-tight">ICX QA System</span>
+      </div>
+      <nav className="flex-1 space-y-6 overflow-y-auto p-3">
+        <NavGroup items={main} />
+        {admin.length > 0 && (
+          <div>
+            <p className="px-3 pb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Administration</p>
+            <NavGroup items={admin} />
+          </div>
+        )}
+      </nav>
+      <div className="border-t border-slate-200 p-3">
+        <Link to="/account" className="block rounded-md px-3 py-2 hover:bg-slate-100">
+          <div className="truncate text-sm font-medium">{user.name}</div>
+          <div className="truncate text-xs text-slate-500">{ROLE_LABELS[user.role]}</div>
+        </Link>
+        <ThemeToggle />
+        <div className="mt-1 flex items-center justify-between px-3">
+          <Link to="/system" className="text-xs text-slate-400 hover:text-slate-600">
+            System status
+          </Link>
+          <button onClick={() => void signOut()} className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
+            <LogOut className="size-3.5" /> Sign out
+          </button>
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <div className="flex h-screen">
-      {/* Narrow screens (under 1280 px): the menu shows icons only, so the pages keep their room. */}
-      <aside className="flex w-16 shrink-0 flex-col border-r border-slate-200 bg-white xl:w-60">
-        <div className="flex h-14 items-center justify-center gap-2 border-b border-slate-200 px-2 xl:justify-start xl:px-5">
-          <div className="grid size-7 shrink-0 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
-          <span className="hidden text-sm font-semibold tracking-tight xl:inline">ICX QA System</span>
-        </div>
-        <nav className="flex-1 space-y-6 overflow-y-auto p-2 xl:p-3">
-          <NavGroup items={main} />
-          {admin.length > 0 && (
-            <div>
-              <p className="hidden px-3 pb-1 text-xs font-medium uppercase tracking-wide text-slate-400 xl:block">Administration</p>
-              <hr className="mb-3 border-slate-200 xl:hidden" />
-              <NavGroup items={admin} />
-            </div>
-          )}
-        </nav>
-        <div className="border-t border-slate-200 p-2 xl:p-3">
-          <Link to="/account" title={`${user.name} · ${ROLE_LABELS[user.role]}`} className="block rounded-md px-1 py-2 text-center hover:bg-slate-100 xl:px-3 xl:text-left">
-            <div className="truncate text-sm font-medium">
-              <span className="xl:hidden">{user.name.slice(0, 2)}</span>
-              <span className="hidden xl:inline">{user.name}</span>
-            </div>
-            <div className="hidden truncate text-xs text-slate-500 xl:block">{ROLE_LABELS[user.role]}</div>
-          </Link>
-          <ThemeToggle />
-          <div className="mt-1 flex items-center justify-center px-1 xl:justify-between xl:px-3">
-            <Link to="/system" className="hidden text-xs text-slate-400 hover:text-slate-600 xl:inline">
-              System status
-            </Link>
-            <button onClick={() => void signOut()} title="Sign out" className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
-              <LogOut className="size-3.5" /> <span className="hidden xl:inline">Sign out</span>
+      {/* Wide screens (1280 px and more): the full menu is always shown. */}
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white xl:flex">{sidebar}</aside>
+      {/* Narrower screens: the menu is folded away and opens from the ☰ button. */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-50 xl:hidden" role="dialog" aria-label="Menu">
+          <button type="button" aria-label="Close the menu" className="absolute inset-0 bg-slate-900/30" onClick={() => setMenuOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-slate-200 bg-white shadow-2xl">
+            <button type="button" aria-label="Close the menu" onClick={() => setMenuOpen(false)} className="absolute right-2 top-3 rounded-md p-1.5 text-slate-500 hover:bg-slate-100">
+              <X className="size-4" />
             </button>
-          </div>
+            {sidebar}
+          </aside>
         </div>
-      </aside>
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3 xl:hidden">
+          <button type="button" aria-label="Open the menu" onClick={() => setMenuOpen(true)} className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100">
+            <Menu className="size-5" />
+          </button>
+          <div className="grid size-6 place-items-center rounded-md bg-brand-600 text-[10px] font-bold text-white">QA</div>
+          <span className="text-sm font-semibold tracking-tight">ICX QA System</span>
+        </div>
         <UsageBanner />
         <main className="flex-1 overflow-y-auto">
           <Outlet />
