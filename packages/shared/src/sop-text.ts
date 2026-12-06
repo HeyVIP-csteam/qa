@@ -159,7 +159,9 @@ export function ruleFromHint(h: RuleHint): RuleFromHint {
     out.definition = { measure: /first/.test(check) ? 'first_response' : 'every_response', maxSeconds: seconds(h.setting) ?? 120 };
   } else if (/steps|in order|sequence/.test(check)) {
     out.ruleType = 'sequence';
-    out.definition = { steps: [{ label: 'First', phrases: w1 }, { label: 'Then', phrases: w2 }] };
+    // Two steps in Words 1 / Words 2, or more steps in Words 1 separated by ">".
+    const parts = (h.words1 ?? '').includes('>') ? (h.words1 ?? '').split('>').map((x) => list(x)) : [w1, w2];
+    out.definition = { steps: parts.filter((x) => x.length).map((phrases, i) => ({ label: `Step ${i + 1}`, phrases })) };
   } else if (/correct value|fact/.test(check)) {
     out.ruleType = 'fact_value';
     out.definition = { topics: w1, correctValues: w2, wrongValues: [] };

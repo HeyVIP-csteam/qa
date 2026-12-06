@@ -42,7 +42,7 @@ export async function exportSopTemplate(): Promise<void> {
     [txt('Must not say'), txt('the agent must never say these'), null, null],
     [txt('Must not say (first replies after workflow)'), txt('e.g. how can i help; what is your problem'), null, null],
     [txt('Trigger → response'), txt('when the customer says one of these'), txt('the agent must reply with one of these'), txt('within N agent replies (default 3)')],
-    [txt('Steps in order'), txt('what the agent must say first'), txt('what may only come after it'), null],
+    [txt('Steps in order'), txt('what the agent must say first (or all steps: step 1 > step 2 > step 3)'), txt('what may only come after it'), null],
     [txt('Response time (first reply)'), null, null, txt('limit, e.g. 2 min. Timed from the hand-over after the workflow / bot.')],
     [txt('Response time (later replies)'), null, null, txt('limit, e.g. 3 min')],
     [txt('Correct value'), txt('topic words'), txt('correct values, e.g. 30 minutes'), null],

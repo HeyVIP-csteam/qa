@@ -134,7 +134,14 @@ describe('rule settings from the Excel template', () => {
     expect(ruleFromHint({ check: 'Must say (last reply)', words1: 'anything else', severity: 'Opportunity' })).toMatchObject({ ruleType: 'required_phrase', severity: 'opportunity_for_improvement', definition: { scope: 'last' } });
     expect(ruleFromHint({ check: 'something else' }).ruleType).toBeUndefined();
     expect(ruleFromHint({ check: 'Steps in order', words1: 'please wait', words2: 'thank you for waiting' }).definition).toEqual({
-      steps: [{ label: 'First', phrases: ['please wait'] }, { label: 'Then', phrases: ['thank you for waiting'] }],
+      steps: [{ label: 'Step 1', phrases: ['please wait'] }, { label: 'Step 2', phrases: ['thank you for waiting'] }],
+    });
+    expect(ruleFromHint({ check: 'Steps in order', words1: 'first warning > second warning; 2nd warning > third warning' }).definition).toEqual({
+      steps: [
+        { label: 'Step 1', phrases: ['first warning'] },
+        { label: 'Step 2', phrases: ['second warning', '2nd warning'] },
+        { label: 'Step 3', phrases: ['third warning'] },
+      ],
     });
   });
 });
