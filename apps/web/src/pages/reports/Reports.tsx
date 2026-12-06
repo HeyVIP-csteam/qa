@@ -139,14 +139,17 @@ export function Reports() {
 
   return (
     <div className="flex h-full min-h-0">
-      <nav className="w-60 shrink-0 space-y-1 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Report types">
+      <nav className="w-60 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Report types">
         <div className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Reports</div>
         {types.map((t) => (
           <button
             key={t.type}
             onClick={() => set({ type: t.type })}
             aria-current={t.type === type ? 'page' : undefined}
-            className={cn('block w-full rounded-md px-3 py-2 text-left', t.type === type ? 'bg-brand-50 text-brand-700' : 'text-slate-700 hover:bg-slate-50')}
+            className={cn(
+              'block w-full rounded-lg border px-3 py-2 text-left transition-colors',
+              t.type === type ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50',
+            )}
           >
             <div className="text-sm font-medium">{t.title}</div>
             <div className="text-xs text-slate-500">{DESCRIPTIONS[t.type]}</div>
