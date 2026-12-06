@@ -20,6 +20,7 @@ export interface ProbeWorkspace {
   sessionFields: string[];
   /** Field values of the sample chat (content-free summary), to find brand / channel fields. */
   sessionSummary?: Record<string, string>;
+  detailSummary?: Record<string, string>;
   sample?: {
     sessionId: string;
     channel: string;
@@ -78,12 +79,13 @@ export async function probeConnection(env: Env, opts: { fetch?: FetchFn } = {}):
         pw.sessionSummary = summarizeFields(first);
         const learned = new Map<string, string>();
         const built = await readOne(client, id, meta, new Map(), learned);
+        if (built.detailSummary) pw.detailSummary = built.detailSummary;
         const senders: Record<string, number> = {};
         for (const m of built.raw.messages) senders[m.sender] = (senders[m.sender] ?? 0) + 1;
         pw.sample = {
           sessionId: id,
-          channel: meta.channel,
-          brand: meta.bot,
+          channel: built.meta.channel,
+          brand: built.meta.bot,
           agent: built.raw.agent.name,
           agentId: built.raw.agent.id,
           historyPages: built.pages,

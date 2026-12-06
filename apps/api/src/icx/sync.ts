@@ -301,8 +301,8 @@ async function readQueued(
         continue;
       }
       p.session.workspace = row.workspace_key;
-      p.session.brand = metas[i]!.bot || null;
-      p.session.channel = metas[i]!.channel || null;
+      p.session.brand = built.meta.bot || null;
+      p.session.channel = built.meta.channel || null;
       prepared.push({ row, session: p.session });
     } catch (e) {
       if (e instanceof IcxError && e.kind === 'budget') break; // out of requests for this run; try again next run
@@ -359,6 +359,10 @@ export interface BuiltChat {
   messageFields: string[];
   carriesSessionId: boolean;
   rules: string[];
+  /** Chat info after the detail lookup (brand / channel / assignee may come from there). */
+  meta: QueueMeta;
+  /** Content-free field summary of the chat detail, when it was read (connection test only). */
+  detailSummary: Record<string, string> | null;
   /** Field summaries of the last 10 messages (connection test only). */
   lastFieldSummaries: Record<string, string>[];
 }
@@ -367,10 +371,13 @@ export interface BuiltChat {
 export async function readOne(client: IcxClient, sessionId: string, meta: QueueMeta, names: Map<string, string>, learned: Map<string, string>): Promise<BuiltChat> {
   let customerId = meta.customerId;
   let session: unknown = { id: sessionId, customer_id: customerId };
-  if (!customerId || !meta.assignee) {
+  let detailSummary: Record<string, string> | null = null;
+  // The chat list does not always carry the bot (brand) name or the assignee: read the detail then.
+  if (!customerId || !meta.assignee || !meta.bot) {
     const detail = sessionFromDetail(await client.sessionDetail(sessionId));
     if (detail) {
       session = detail;
+      detailSummary = summarizeFields(detail);
       const m2 = metaFromSession(detail);
       customerId ||= m2.customerId;
       meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, startMs: meta.startMs ?? m2.startMs };
@@ -460,5 +467,7 @@ export async function readOne(client: IcxClient, sessionId: string, meta: QueueM
     carriesSessionId: hasSessionIds,
     rules: typed.map((x) => x.rule),
     lastFieldSummaries: typed.slice(-10).map((x) => summarizeFields(x.m)),
+    meta,
+    detailSummary,
   };
 }

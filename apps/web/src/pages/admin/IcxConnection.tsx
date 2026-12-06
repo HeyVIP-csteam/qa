@@ -88,6 +88,7 @@ interface ProbeResult {
       preview: { time: string; sender: string; rule: string; name: string; text: string; fields: Record<string, string> }[];
     };
     sessionSummary?: Record<string, string>;
+    detailSummary?: Record<string, string>;
   }[];
 }
 
@@ -694,6 +695,12 @@ function ProbeView({ probe, statuses, onClose }: { probe: ProbeResult; statuses:
                         <>
                           <p className="mt-2 font-semibold text-slate-700">Chat field values (no message text)</p>
                           <p className="font-mono text-[11px] leading-relaxed text-slate-600">{fmtFields(w.sessionSummary)}</p>
+                        </>
+                      )}
+                      {w.detailSummary && (
+                        <>
+                          <p className="mt-2 font-semibold text-slate-700">Chat detail field values</p>
+                          <p className="font-mono text-[11px] leading-relaxed text-slate-600">{fmtFields(w.detailSummary)}</p>
                         </>
                       )}
                       <p className="mt-2 font-semibold text-slate-700">Message field values, newest messages (no message text)</p>
