@@ -117,5 +117,9 @@ describe('romanised Telugu / Tamil / Bengali', () => {
     expect(r('Vanakkam sir, panam innum varala')).toBe(true);
     expect(r('I can see you have been away for quite some time, so I am closing our chat session now.')).toBe(false);
     expect(r('Have a good day sir')).toBe(false);
+    expect(r('Game open avvadam ledhu')).toBe(true);
+    expect(r('Dayachesi kochem sepu agandi sir , check chesi cheptham .')).toBe(true);
+    expect(r('Please wait a moment sir')).toBe(false);
+    expect(r('Ok thank you')).toBe(false);
   });
 });

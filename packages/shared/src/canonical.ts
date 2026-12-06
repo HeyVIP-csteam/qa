@@ -85,6 +85,8 @@ const ROMAN_TE = new Set([
   'kosam', 'kuda', 'avunu', 'kaadu', 'sahayam', 'dhanyavadalu', 'cheppandi', 'raledu', 'vachindi', 'pampandi', 'chudandi', 'mariyu', 'andi', 'garu', 'ayyindi',
   'ayya', 'chala', 'konchem', 'dabbulu', 'dabbu', 'chestuna', 'chestunnaru', 'chirakestadi', 'memu', 'maa', 'mottam', 'mottaniki', 'artham', 'inka',
   'cherukoledu', 'chesukuntunnamu', 'sambandhinchi', 'prastutaniki', 'nunchi', 'lavadevini', 'dhriveekarinche', 'varaku', 'dayachesi', 'avagahanaku',
+  'avvadam', 'avvatledu', 'avvaledu', 'avtundi', 'avthundi', 'avvadu', 'kochem', 'sepu', 'agandi', 'cheptham', 'chestham', 'cheyyali', 'kavali', 'ivvandi',
+  'raledhu', 'pani', 'cheyatledu', 'thelusu', 'teliyadu', 'meeru', 'mee', 'naa', 'nannu', 'emi', 'entha', 'eppudu', 'ippudu',
 ]);
 const ROMAN_TA = new Set([
   'ungal', 'ungaluku', 'illai', 'irukku', 'pannunga', 'panren', 'vanakkam', 'nandri', 'sollunga', 'eppo', 'epdi', 'romba', 'konjam', 'theriyala', 'varala',
@@ -94,7 +96,7 @@ const ROMAN_BN = new Set(['amar', 'apni', 'apnar', 'tumi', 'kichu', 'hoyni', 'ho
 /** Words that only Urdu speakers (Pakistan) usually write; without them romanised Hindi and Urdu cannot be told apart. */
 const ROMAN_UR_ONLY = new Set(['janab', 'jazakallah', 'inshallah', 'mashallah', 'paisay', 'bohat', 'shukria', 'meherbani', 'zaroor']);
 const ROMAN_HI_ONLY = new Set(['dhanyavad', 'kripya', 'namaste', 'bohot']);
-const TELUGU_ENDINGS = /(tunnamu|tunnanu|tunnaru|unnamu|unnanu|koledu|ledu|ledhu|aniki|inchi|andi)$/;
+const TELUGU_ENDINGS = /(tunnamu|tunnanu|tunnaru|unnamu|unnanu|koledu|ledu|ledhu|aniki|inchi|andi|avvadam|tledu|tledhu)$/;
 const ROMAN_WEAK = new Set(['ji', 'haan', 'han', 'na', 'ho', 'ke', 'ka', 'ki', 'se', 'ko', 'ye', 'yeh', 'wo', 'woh', 'bhi', 'mein', 'diya', 'de', 'karo', 'kar']);
 
 export type RomanLanguage = 'hi-ur' | 'hi' | 'ur' | 'te' | 'ta' | 'bn';
@@ -124,7 +126,9 @@ export function romanizedLanguage(text: string): RomanLanguage | null {
     if (ROMAN_HI_ONLY.has(w)) hi++;
   }
   const strong = n.hiur + n.te + n.ta + n.bn;
-  const yes = words.length <= 3 ? strong >= 1 : (strong >= 1 && strong + weak >= 2) || strong >= 2;
+  const other = n.te + n.ta + n.bn;
+  // Up to 5 words, one clear word is enough ("Game open avvadam ledhu").
+  const yes = words.length <= 5 && (strong >= 1 || other >= 1) ? true : (strong >= 1 && strong + weak >= 2) || strong >= 2;
   if (!yes) return null;
   const top = Math.max(n.hiur, n.te, n.ta, n.bn);
   if (n.te === top && n.te > n.hiur) return 'te';

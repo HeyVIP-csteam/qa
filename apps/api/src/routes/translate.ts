@@ -24,6 +24,8 @@ export const TARGET_CODES: Record<(typeof TRANSLATION_TARGETS)[number], string> 
 };
 /** Languages the translation model reads (detected by script). Romanised Hindi / Urdu go to the instruction model instead. */
 const SOURCE_OK = new Set(['en', 'zh', 'ja', 'ko', 'vi', 'th', 'hi', 'bn', 'pa', 'ta', 'kn', 'ur', 'roman']);
+/** Scripts the translation model does not know (Telugu): they go to the instruction model, like romanised text. */
+const LLM_SCRIPTS = new Set(['te']);
 export const BATCH = 12;
 const MAX_CHARS = 2000;
 
@@ -50,7 +52,7 @@ export function plan(messages: ChatMessage[], target: string, done: Record<strin
       continue;
     }
     const detected = detectLanguage(text);
-    const source = detected === 'en' && isRomanizedSouthAsian(text) ? 'roman' : detected;
+    const source = (detected === 'en' && isRomanizedSouthAsian(text)) || LLM_SCRIPTS.has(detected) ? 'roman' : detected;
     if (source === target) skipped[m.seq] = 'same_language';
     else if (!SOURCE_OK.has(source)) skipped[m.seq] = 'not_supported';
     else todo.push({ m, source });
