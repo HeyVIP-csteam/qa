@@ -11,7 +11,7 @@ export default defineConfig(async () => {
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,
-            PASSWORD_PEPPER: 'test-pepper',
+            PASSWORD_PEPPER: 'test-pepper-0123456789',
             CUSTOMER_ID_SALT: 'test-salt',
           },
         },

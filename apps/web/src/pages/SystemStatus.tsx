@@ -34,6 +34,7 @@ export function SystemStatus() {
             <Row label="API" ok={health.status === 'ok'} value={`v${health.version} · ${health.env}`} />
             <Row label="Database (D1)" ok={health.db === 'ok'} value={health.db === 'ok' ? 'Connected' : 'Error'} />
             <Row label="Cloudflare plan" ok={health.plan === 'workers-free'} value="Workers Free" />
+            <Row label="Sign-in secrets" ok={health.auth === 'configured'} value={health.auth === 'configured' ? 'Configured' : 'PASSWORD_PEPPER missing'} />
             <Row
               label="Translation (Workers AI)"
               ok={health.translation === 'configured'}

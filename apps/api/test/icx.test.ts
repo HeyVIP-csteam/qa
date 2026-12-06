@@ -1,0 +1,311 @@
+import { env } from 'cloudflare:test';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { app } from '../src/app';
+import { IcxClient } from '../src/icx/client';
+import { resolveSide, senderTypeFor, plainText } from '../src/icx/extract';
+import { STATE_KEYS, openJson, sealJson } from '../src/icx/secrets';
+import { runSync } from '../src/icx/sync';
+import { loginAs, req } from './auth-helpers';
+
+const PEPPER = 'test-pepper-0123456789';
+const INR = 'd27fa953-9e8e-4957-a6be-930405ab80cf';
+const PKR = 'cd812f84-7279-4bb9-9d91-a47acf69f263';
+const T0 = Date.parse('2026-12-05T10:00:00Z');
+const NOW = Date.parse('2026-12-06T02:00:00Z');
+
+interface FakeSession {
+  id: string;
+  ws: string;
+  status: string;
+  customer: string;
+  assignee: string;
+  last: number;
+  msgs: Record<string, unknown>[];
+}
+
+/** A small fake of the Genie backend, shaped like the responses the busy-message script handles. */
+function fakeIcx(sessions: FakeSession[], opts: { password?: string; users?: Record<string, string> } = {}) {
+  const log: string[] = [];
+  let tokenN = 0;
+  const valid = new Set<string>();
+  const fetchFn = async (url: string, init?: RequestInit): Promise<Response> => {
+    const u = new URL(url);
+    const path = u.pathname.replace('/api/v1', '');
+    log.push(`${init?.method ?? 'GET'} ${path}`);
+    if (path === '/auth/sign-in') {
+      const b = JSON.parse(String(init?.body));
+      if (b.password !== (opts.password ?? 'secret')) return new Response('{"message":"bad"}', { status: 401 });
+      const t = `tok${++tokenN}`;
+      valid.clear(); // a new sign-in cancels older tokens, like Genie
+      valid.add(t);
+      return Response.json({ data: { accessToken: t } });
+    }
+    const auth = new Headers(init?.headers).get('authorization')?.slice(7) ?? '';
+    if (!valid.has(auth)) return new Response('unauthorized', { status: 401 });
+    if (new Headers(init?.headers).get('origin') !== 'https://cs002.icxglobal.ai') return new Response('bad origin', { status: 403 });
+    if (path === '/chat-sessions/list') {
+      const ws = u.searchParams.get('workspace_id');
+      const st = u.searchParams.getAll('status[]');
+      const limit = Number(u.searchParams.get('limit'));
+      const offset = Number(u.searchParams.get('offset'));
+      const list = sessions
+        .filter((s) => s.ws === ws && (st.length === 0 || st.includes(s.status)))
+        .sort((a, b) => b.last - a.last)
+        .slice(offset, offset + limit)
+        .map((s) => ({
+          id: s.id,
+          status: s.status,
+          source: 'telegram',
+          customer_id: s.customer,
+          assignee_id: s.assignee,
+          bot: { id: 'b1', name: 'WINBDT' },
+          created_at: new Date(s.msgs.length ? (s.msgs[0]!.created_at as string) : s.last).toISOString(),
+          last_message: { created_at: new Date(s.last).toISOString() },
+        }));
+      return Response.json({ data: { data: list } });
+    }
+    if (path.startsWith('/messages/conversation/customer')) {
+      const s = sessions.find((x) => x.id === u.searchParams.get('session_id'))!;
+      const offset = Number(u.searchParams.get('offset'));
+      const limit = Number(u.searchParams.get('limit'));
+      const desc = s.msgs.slice().reverse();
+      return Response.json({ data: desc.slice(offset, offset + limit) });
+    }
+    if (path.startsWith('/users/')) {
+      const id = decodeURIComponent(path.slice(7));
+      return Response.json({ data: { id, name: opts.users?.[id] ?? 'Someone' } });
+    }
+    if (path.startsWith('/chat-sessions/')) return Response.json({ data: { id: path.slice(15) } });
+    return new Response('not found', { status: 404 });
+  };
+  return { fetch: fetchFn, log, expireTokens: () => valid.clear() };
+}
+
+const msg = (id: string, t: number, extra: Record<string, unknown>) => ({ id, created_at: new Date(t).toISOString(), ...extra });
+
+function chat(id: string, ws = INR, status = 'CLOSED', last = T0 + 600_000, assignee = 'agent-1'): FakeSession {
+  return {
+    id,
+    ws,
+    status,
+    customer: `cust-${id}`,
+    assignee,
+    last,
+    msgs: [
+      msg(`${id}-1`, last - 500_000, { sender_id: `cust-${id}`, customer_id: `cust-${id}`, content: 'mera deposit nahi aaya' }),
+      msg(`${id}-2`, last - 400_000, { bot_id: 'b1', content: 'Please wait, connecting you to an agent.' }),
+      msg(`${id}-3`, last - 300_000, { notification_data: JSON.stringify({ action: 'assign', target: { id: assignee, name: 'Nagis' } }), content: 'This conversation has been assigned to Nagis.' }),
+      msg(`${id}-4`, last - 200_000, { sender_id: assignee, customer_id: `cust-${id}`, content: '<p>Hello sir,&nbsp;please share your <b>UTR</b></p>' }),
+      msg(`${id}-5`, last - 100_000, { sender_type: 'customer', type: 'image', content: '' }),
+      msg(`${id}-6`, last, { sender: { type: 'agent', name: 'Nagis' }, content: 'Thank you, it is credited now.' }),
+    ],
+  };
+}
+
+async function configure(opts: { enabled?: boolean; sessionsPerRun?: number; workspaces?: unknown[] } = {}) {
+  const value = {
+    enabled: opts.enabled ?? true,
+    workspaces: opts.workspaces ?? [
+      { key: 'INR', id: INR, enabled: true },
+      { key: 'PKR', id: PKR, enabled: false },
+    ],
+    statuses: ['CLOSED'],
+    backfillHours: 48,
+    overlapHours: 12,
+    sessionsPerRun: opts.sessionsPerRun ?? 4,
+  };
+  await env.DB.batch([
+    env.DB.prepare(`INSERT OR REPLACE INTO app_settings (key, value_json) VALUES ('icx_reader', ?1)`).bind(JSON.stringify(value)),
+    env.DB.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES (?1, ?2)`).bind(STATE_KEYS.credentials, await sealJson(PEPPER, { email: 'qa-reader@example.com', password: 'secret' })),
+  ]);
+}
+
+beforeEach(async () => {
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM icx_state`),
+    env.DB.prepare(`DELETE FROM icx_queue`),
+    env.DB.prepare(`DELETE FROM icx_workspace_state`),
+    env.DB.prepare(`DELETE FROM icx_users`),
+    env.DB.prepare(`DELETE FROM icx_errors`),
+    env.DB.prepare(`DELETE FROM icx_sync_daily`),
+    env.DB.prepare(`DELETE FROM qa_findings`),
+    env.DB.prepare(`DELETE FROM chat_sessions WHERE source = 'icx'`),
+    env.DB.prepare(`DELETE FROM usage_counters`),
+  ]);
+});
+
+describe('field extraction (ported from the busy-message script)', () => {
+  it('classifies senders with the same fail-safe order', () => {
+    const s = { id: 's', customer_id: 'c1' };
+    expect(resolveSide(s, { sender: 'agent' }).side).toBe('agent');
+    expect(resolveSide(s, { sender_type: 'customer' }).side).toBe('customer');
+    expect(resolveSide(s, { role: 'bot' }).side).toBe('nonhuman');
+    expect(resolveSide(s, { agent_id: 'a1' }).side).toBe('agent');
+    expect(resolveSide(s, { sender_id: 'c1' }).side).toBe('customer');
+    expect(resolveSide(s, { bot_id: 'b' }).side).toBe('nonhuman');
+    // customer_id alone is metadata ICX also puts on agent messages
+    expect(resolveSide(s, { customer_id: 'c1', sender_id: 'x' }).side).toBe('unknown');
+    // ... which the QA reader resolves when the sender is a known agent
+    expect(senderTypeFor(s, { customer_id: 'c1', sender_id: 'a1' }, new Set(['a1']))).toEqual({ sender: 'agent', unresolved: false, rule: 'assignee-id' });
+    expect(senderTypeFor(s, { customer_id: 'c1', sender_id: 'x' }, new Set(['a1']))).toEqual({ sender: 'system', unresolved: true, rule: 'unresolved:customer-metadata-unresolved' });
+  });
+
+  it('turns HTML message bodies into plain text', () => {
+    expect(plainText('<p>Hello sir,&nbsp;please share your <b>UTR</b></p><p>Thanks</p>')).toBe('Hello sir, please share your UTR\nThanks');
+  });
+});
+
+describe('credentials', () => {
+  it('are encrypted at rest and never returned to the browser', async () => {
+    const admin = await loginAs('admin');
+    const r = await req(admin.cookie, '/api/icx/account', { method: 'PUT', json: { email: 'QA-Reader@example.com', password: 'p@ss-very-secret' } });
+    expect(r.status).toBe(200);
+    const raw = await env.DB.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(STATE_KEYS.credentials).first<{ value: string }>();
+    expect(raw!.value).not.toContain('p@ss-very-secret');
+    expect(raw!.value).not.toContain('qa-reader');
+    expect(await openJson(PEPPER, raw!.value)).toEqual({ email: 'qa-reader@example.com', password: 'p@ss-very-secret' });
+    expect(await openJson('another-pepper-0123456', raw!.value)).toBeNull();
+    const cfg = await (await req(admin.cookie, '/api/icx/config')).text();
+    expect(cfg).toContain('qa-reader@example.com');
+    expect(cfg).not.toContain('p@ss-very-secret');
+    const audit = await env.DB.prepare(`SELECT detail_json FROM audit_logs WHERE action = 'icx.account_set' ORDER BY id DESC`).first<{ detail_json: string }>();
+    expect(audit!.detail_json).not.toContain('p@ss');
+  });
+
+  it('only admins with integrations.manage can change them', async () => {
+    const reviewer = await loginAs('qa_reviewer');
+    expect((await req(reviewer.cookie, '/api/icx/account', { method: 'PUT', json: { email: 'a@b.co', password: 'x' } })).status).toBe(403);
+  });
+});
+
+describe('sync', () => {
+  it('reads finished chats only, stores them once, with agent, brand, channel and workspace', async () => {
+    await configure();
+    const icx = fakeIcx([chat('S1'), chat('S2', INR, 'CLOSED', T0 + 900_000), chat('OPEN1', INR, 'OPEN', T0 + 950_000), chat('P1', PKR)]);
+    const r = await runSync(env, { fetch: icx.fetch, now: NOW });
+    expect(r).toMatchObject({ ran: true, workspace: 'INR', listed: 2, queued: 2, stored: 2, failed: 0, unresolvedSenders: 0, scanComplete: true });
+    expect(icx.log.filter((l) => l.includes('sign-in'))).toHaveLength(1);
+    expect(icx.log.some((l) => l.includes('OPEN1'))).toBe(false);
+
+    const row = await env.DB.prepare(
+      `SELECT s.messages_json, s.workspace, s.brand, s.channel, s.customer_ref, s.agent_message_count, a.name, a.agent_code
+         FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE s.source = 'icx' AND s.external_chat_id = 'S1'`,
+    ).first<Record<string, string | number>>();
+    expect(row).toMatchObject({ workspace: 'INR', brand: 'WINBDT', channel: 'telegram', name: 'Nagis', agent_code: 'agent-1', agent_message_count: 2 });
+    expect(String(row!.customer_ref)).toMatch(/^[0-9a-f]{64}$/);
+    const msgs = JSON.parse(String(row!.messages_json)) as { sender: string; senderName: string; content: string }[];
+    expect(msgs.map((m) => m.sender)).toEqual(['customer', 'bot', 'system', 'agent', 'customer', 'agent']);
+    expect(msgs[1]!.senderName).toBe('WINBDT');
+    expect(msgs[3]).toMatchObject({ senderName: 'Nagis', content: 'Hello sir, please share your UTR' });
+    expect(msgs[4]!.content).toBe('[image]');
+    expect(String(row!.messages_json)).not.toContain('cust-S1');
+
+    // Second run: nothing new, no new sign-in (token reused).
+    const icxLogBefore = icx.log.length;
+    const r2 = await runSync(env, { fetch: icx.fetch, now: NOW + 60_000 });
+    expect(r2).toMatchObject({ queued: 0, stored: 0 });
+    expect(icx.log.slice(icxLogBefore).filter((l) => l.includes('sign-in'))).toHaveLength(0);
+    const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE source = 'icx'`).first<{ n: number }>();
+    expect(n!.n).toBe(2);
+  });
+
+  it('signs in again once when the token was cancelled (HTTP 401)', async () => {
+    await configure();
+    const icx = fakeIcx([chat('S1')]);
+    await runSync(env, { fetch: icx.fetch, now: NOW });
+    icx.expireTokens();
+    await env.DB.prepare(`UPDATE icx_workspace_state SET high_water_ms = NULL, scan_offset = 0`).run();
+    await env.DB.prepare(`UPDATE icx_queue SET status = 'pending'`).run();
+    await env.DB.prepare(`DELETE FROM chat_sessions WHERE source = 'icx'`).run();
+    const before = icx.log.length;
+    const r = await runSync(env, { fetch: icx.fetch, now: NOW + 120_000 });
+    expect(r.stored).toBe(1);
+    expect(icx.log.slice(before).filter((l) => l.includes('sign-in'))).toHaveLength(1);
+  });
+
+  it('pauses automatic sign-in after a failed one (protects the Genie account)', async () => {
+    await configure();
+    const icx = fakeIcx([chat('S1')], { password: 'changed' });
+    const r = await runSync(env, { fetch: icx.fetch, now: NOW });
+    expect(r.errors.join()).toMatch(/sign-in failed/);
+    const r2 = await runSync(env, { fetch: icx.fetch, now: NOW + 60_000 });
+    expect(r2.errors.join()).toMatch(/sign-in paused/);
+    expect(icx.log.filter((l) => l.includes('sign-in'))).toHaveLength(1);
+    const err = await env.DB.prepare(`SELECT kind FROM icx_errors ORDER BY id LIMIT 1`).first<{ kind: string }>();
+    expect(err!.kind).toBe('login');
+  });
+
+  it('walks a long list over several runs within the request budget', async () => {
+    await configure({ sessionsPerRun: 10 });
+    const many = Array.from({ length: 230 }, (_, i) => chat(`M${String(i).padStart(3, '0')}`, INR, 'CLOSED', T0 + i * 60_000));
+    const icx = fakeIcx(many);
+    let t = NOW;
+    let runs = 0;
+    let maxRequests = 0;
+    for (; runs < 60; runs++) {
+      const r = await runSync(env, { fetch: icx.fetch, now: (t += 60_000) });
+      maxRequests = Math.max(maxRequests, r.icxRequests);
+      const left = await env.DB.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending'`).first<{ n: number }>();
+      const stored = await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE source = 'icx'`).first<{ n: number }>();
+      if (stored!.n === 230 && left!.n === 0) break;
+    }
+    const stored = await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE source = 'icx'`).first<{ n: number }>();
+    expect(stored!.n).toBe(230);
+    expect(maxRequests).toBeLessThanOrEqual(30);
+    const day = await env.DB.prepare(`SELECT SUM(stored) AS s FROM icx_sync_daily`).first<{ s: number }>();
+    expect(day!.s).toBe(230);
+  });
+
+  it('does nothing when disabled, unless run manually; never two runs at once', async () => {
+    await configure({ enabled: false });
+    const icx = fakeIcx([chat('S1')]);
+    expect(await runSync(env, { fetch: icx.fetch, now: NOW })).toMatchObject({ ran: false, reason: 'disabled' });
+    expect(icx.log).toHaveLength(0);
+    await env.DB.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES (?1, ?2)`).bind(STATE_KEYS.lock, String(NOW + 30_000)).run();
+    expect(await runSync(env, { fetch: icx.fetch, now: NOW, manual: true })).toMatchObject({ ran: false, reason: 'locked' });
+    expect((await runSync(env, { fetch: icx.fetch, now: NOW + 31_000, manual: true })).stored).toBe(1);
+  });
+
+  it('stops at the per-run request budget and finishes next run', async () => {
+    await configure();
+    const icx = fakeIcx([chat('S1')]);
+    const client = new IcxClient(env.DB, PEPPER, { fetch: icx.fetch, maxRequests: 1 });
+    await client.login();
+    await expect(client.listSessions(INR, 0, ['CLOSED'])).rejects.toMatchObject({ kind: 'budget' });
+  });
+});
+
+describe('trigger endpoint', () => {
+  it('requires the trigger key', async () => {
+    const run = (key: string) => app.request('/api/icx/run', { method: 'POST', headers: { authorization: `Bearer ${key}` } }, env);
+    expect((await run('nope')).status).toBe(401);
+    const admin = await loginAs('admin');
+    const k = (await (await req(admin.cookie, '/api/icx/trigger-key', { method: 'POST' })).json()) as { key: string };
+    expect(k.key).toMatch(/^icxrun_/);
+    const r = await run(k.key);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ ran: false }); // no account configured in this test
+    const cfg = (await (await req(admin.cookie, '/api/icx/config')).json()) as { triggerConfigured: boolean; lastTriggerAt: string | null };
+    expect(cfg.triggerConfigured).toBe(true);
+    expect(cfg.lastTriggerAt).not.toBeNull();
+  });
+});
+
+describe('connection test', () => {
+  it('reports status values, fields, sender rules and a preview', async () => {
+    await configure();
+    const { probeConnection } = await import('../src/icx/probe');
+    const icx = fakeIcx([chat('S1'), chat('OPEN1', INR, 'OPEN', T0 + 950_000)]);
+    const r = await probeConnection(env, { fetch: icx.fetch });
+    expect(r.login.ok).toBe(true);
+    expect(r.workspaces).toHaveLength(1);
+    const w = r.workspaces[0]!;
+    expect(w).toMatchObject({ key: 'INR', ok: true, statusCounts: { CLOSED: 1, OPEN: 1 }, matching: 1 });
+    expect(w.sessionFields).toContain('assignee_id');
+    expect(w.sample).toMatchObject({ sessionId: 'S1', agent: 'Nagis', brand: 'WINBDT', channel: 'telegram', messageCount: 6, unresolvedSenders: 0 });
+    expect(w.sample!.preview.map((p) => p.rule)).toContain('customer-actor-id');
+    expect(r.icxRequests).toBeLessThanOrEqual(24);
+    // read-only: nothing stored
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE source = 'icx'`).first<{ n: number }>()).toEqual({ n: 0 });
+  });
+});

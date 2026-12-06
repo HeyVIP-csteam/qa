@@ -1,0 +1,64 @@
+import { z } from 'zod';
+
+export const ICX_API_BASE = 'https://be-cs002.icxglobal.ai/api/v1';
+export const ICX_WEB_ORIGIN = 'https://cs002.icxglobal.ai';
+
+/** Free plan: at most 50 outbound requests per invocation. The reader stays well under that. */
+export const MAX_ICX_REQUESTS_PER_RUN = 30;
+export const LIST_PAGE_SIZE = 100;
+export const HISTORY_PAGE_SIZE = 50;
+/** 20 pages x 50 = 1,000 messages; longer chats are stored up to this point and flagged. */
+export const HISTORY_MAX_PAGES = 20;
+/** A scan never walks deeper than this many list pages; it then starts again from the newest. */
+export const MAX_SCAN_PAGES = 40;
+/** A chat that fails this many times is parked as "failed" (can be retried from the page). */
+export const MAX_ATTEMPTS = 5;
+/** Minimum gap between two runs (cron fires every minute; "Sync now" may be pressed in between). */
+export const RUN_LOCK_MS = 50_000;
+
+export const workspaceSchema = z.object({
+  key: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{1,16}$/, 'letters, digits, - and _ only'),
+  id: z.string().trim().regex(/^[0-9a-fA-F-]{8,64}$/, 'must be the ICX workspace ID'),
+  enabled: z.boolean(),
+});
+
+export const readerConfigSchema = z.object({
+  enabled: z.boolean(),
+  workspaces: z.array(workspaceSchema).min(1).max(10),
+  /** Session status values to read (ICX value, e.g. CLOSED). */
+  statuses: z.array(z.string().trim().toUpperCase().regex(/^[A-Z_]{2,30}$/)).min(1).max(5),
+  /** On the very first scan, how far back to read. */
+  backfillHours: z.number().int().min(1).max(24 * 30),
+  /**
+   * Chats are listed by last-message time, but they close later (e.g. auto-close). Each scan
+   * re-checks this window below the previous high-water mark so late-closing chats are not missed.
+   */
+  overlapHours: z.number().int().min(1).max(72),
+  /** Chats read per run (each costs 1+ ICX requests). */
+  sessionsPerRun: z.number().int().min(1).max(10),
+});
+export type ReaderConfig = z.infer<typeof readerConfigSchema>;
+export type Workspace = z.infer<typeof workspaceSchema>;
+
+export const DEFAULT_READER_CONFIG: ReaderConfig = {
+  enabled: false,
+  workspaces: [
+    { key: 'INR', id: 'd27fa953-9e8e-4957-a6be-930405ab80cf', enabled: true },
+    { key: 'PKR', id: 'cd812f84-7279-4bb9-9d91-a47acf69f263', enabled: true },
+  ],
+  statuses: ['CLOSED'],
+  backfillHours: 24,
+  overlapHours: 12,
+  sessionsPerRun: 4,
+};
+
+export async function getReaderConfig(db: D1Database): Promise<ReaderConfig> {
+  const row = await db.prepare(`SELECT value_json FROM app_settings WHERE key = 'icx_reader'`).first<{ value_json: string }>();
+  if (!row) return DEFAULT_READER_CONFIG;
+  try {
+    const parsed = readerConfigSchema.safeParse({ ...DEFAULT_READER_CONFIG, ...JSON.parse(row.value_json) });
+    return parsed.success ? parsed.data : DEFAULT_READER_CONFIG;
+  } catch {
+    return DEFAULT_READER_CONFIG;
+  }
+}

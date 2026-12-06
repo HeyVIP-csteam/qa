@@ -2,25 +2,77 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
+    public readonly detail?: unknown,
   ) {
-    super(`${status} ${code}`);
+    super(code);
   }
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Human-readable messages for API error codes shown in the UI. */
+const MESSAGES: Record<string, string> = {
+  INVALID_CREDENTIALS: 'Incorrect e-mail or password.',
+  ACCOUNT_LOCKED: 'Too many failed attempts. This account is locked for 15 minutes.',
+  AUTH_NOT_CONFIGURED: 'Sign-in is not configured yet: the PASSWORD_PEPPER secret is missing in Cloudflare.',
+  TOKEN_INVALID_OR_EXPIRED: 'This link is invalid, already used or expired. Ask an administrator for a new one.',
+  EMAIL_IN_USE: 'A user with this e-mail already exists.',
+  SUPER_ADMIN_ONLY: 'Only a Super Admin can do this.',
+  SUPER_ADMIN_EXISTS: 'A Super Admin already exists. Sign in and manage users from Users & Roles.',
+  LAST_SUPER_ADMIN: 'This is the last active Super Admin and cannot be removed.',
+  CANNOT_CHANGE_OWN_ROLE_OR_STATUS: 'You cannot change your own role or disable yourself.',
+  TEAM_REQUIRED_FOR_TEAM_LEADER: 'A Team Leader must belong to a team.',
+  TEAM_NOT_FOUND: 'That team does not exist.',
+  TEAM_NAME_IN_USE: 'A team with this name already exists.',
+  AGENT_ID_IN_USE: 'An agent with this Agent ID already exists.',
+  USER_NOT_ACTIVATED: 'This user has not activated the account yet. Send a new activation link instead.',
+  SUPER_ADMIN_PERMISSIONS_LOCKED: 'Super Admin must keep "users.manage" and "permissions.manage".',
+  DATABASE_NOT_INITIALIZED: 'Initialize the database first.',
+  FORBIDDEN: 'You do not have permission to do this.',
+  VALIDATION_FAILED: 'Please check the highlighted fields.',
+  SOP_CODE_IN_USE: 'Another SOP already uses this code.',
+  SOP_NOT_FOUND: 'This SOP does not exist (or was deleted).',
+  SOP_NO_TEXT: 'No text was found in this file. If it is a scanned PDF, upload the Word or text version instead.',
+  SOP_TOO_LARGE: 'This document has too much text (over 2 million characters). Split it into several SOPs.',
+  EXCERPT_NOT_IN_SOP: 'That sentence is not in this SOP version. Rules can only quote the SOP.',
+  RULE_INCOMPLETE: 'Choose how to check this rule before approving it.',
+  RULE_NOT_DRAFT: 'Only a saved rule waiting for approval can be approved.',
+  GENERAL_RULE_SEVERITY_CAP: 'Checks that are not in the SOP can be at most Minor.',
+  USAGE_LIMIT_REACHED: 'The free storage / operation limit is nearly used, so uploads are paused. See Free-tier Usage.',
+  FILE_TOO_LARGE: 'The file is larger than 20 MB.',
+  NO_RULES_IN_EFFECT: 'No SOP rules are in effect yet. Approve at least one rule first.',
+  CHAT_FINDINGS_REVIEWED: 'A person already reviewed findings of this chat, so its result is kept.',
+  REPORT_RANGE_INVALID: 'Choose a period of at most one year, with the start before the end.',
+  CHAT_NOT_FOUND: 'This chat does not exist or is outside your team.',
+  FINDING_NOT_FOUND: 'This finding no longer exists.',
+  ICX_ACCOUNT_NOT_SET: 'Save the Genie account first.',
+  DUPLICATE_WORKSPACE: 'Each workspace can be listed only once.',
+  SERVER_NOT_CONFIGURED: 'The PASSWORD_PEPPER secret is missing in Cloudflare.',
+};
+
+export function errorMessage(e: unknown): string {
+  if (e instanceof ApiError) return MESSAGES[e.code] ?? `${e.code} (${e.status})`;
+  return e instanceof Error ? e.message : String(e);
+}
+
+export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const { json, ...rest } = init;
   const res = await fetch(`/api${path}`, {
     credentials: 'same-origin',
-    ...init,
-    headers: { 'content-type': 'application/json', ...(init.headers ?? {}) },
+    ...rest,
+    ...(json !== undefined ? { method: rest.method ?? 'POST', body: JSON.stringify(json) } : {}),
+    headers: { 'content-type': 'application/json', ...(rest.headers ?? {}) },
   });
   if (!res.ok) {
     let code = 'REQUEST_FAILED';
+    let detail: unknown;
     try {
-      code = ((await res.json()) as { error?: string }).error ?? code;
+      const b = (await res.json()) as { error?: string; detail?: unknown };
+      code = b.error ?? code;
+      detail = b.detail;
     } catch {
       // non-JSON error body
     }
-    throw new ApiError(res.status, code);
+    if (res.status === 401 && code === 'UNAUTHENTICATED') window.dispatchEvent(new Event('icx:signed-out'));
+    throw new ApiError(res.status, code, detail);
   }
   return (await res.json()) as T;
 }
@@ -32,6 +84,7 @@ export interface HealthResponse {
   plan: string;
   db: 'ok' | 'error';
   translation: 'configured' | 'not_configured';
+  auth: 'configured' | 'not_configured';
   time: string;
 }
 

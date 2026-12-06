@@ -1,0 +1,402 @@
+import { Bot, CheckCircle2, ChevronDown, MessageSquarePlus, PencilLine, RefreshCw, ShieldAlert, User, XCircle } from 'lucide-react';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { SEVERITY_LABELS, type Severity } from '@icx/shared';
+import { Alert, Button, Field, Modal, Select } from '../../components/ui';
+import { api, errorMessage } from '../../lib/api';
+import { cn } from '../../lib/cn';
+import { categoryLabel, counts, effectiveSeverity, SEVERITY_ORDER, SeverityTag, StatusBadge, type ChatDetail, type Finding, type QaStatus, type ReviewEntry } from './shared';
+
+type Action =
+  | { kind: 'reject' | 'severity' | 'comment'; finding: Finding }
+  | { kind: 'override' | 'chat_comment' };
+
+export function QaPanel({
+  detail,
+  selectedSeq,
+  onSelectSeq,
+  onChanged,
+}: {
+  detail: ChatDetail;
+  selectedSeq: number | null;
+  onSelectSeq: (seq: number | null) => void;
+  onChanged: () => Promise<void>;
+}) {
+  const [action, setAction] = useState<Action | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { ai, human, findings, can } = detail;
+  const active = findings.filter(counts);
+
+  async function post(path: string, json: unknown, key: string) {
+    setBusy(key);
+    setError(null);
+    try {
+      await api(`/chats/${detail.chat.id}${path}`, { method: 'POST', json });
+      setAction(null);
+      await onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const shown = selectedSeq == null ? findings : findings.filter((f) => f.messageSeq === selectedSeq);
+
+  return (
+    <aside className="flex w-96 shrink-0 flex-col overflow-y-auto border-l border-slate-200 bg-white" aria-label="QA detection">
+      {/* AI result */}
+      <section className="space-y-3 border-b border-slate-200 p-4">
+        <SourceLabel icon={<Bot className="size-3.5" />} text="AI QA result (rule engine)" />
+        {ai.status === 'pending' ? (
+          <p className="text-sm text-slate-600">Waiting for the QA check. Chats are checked automatically every minute against the approved SOP rules.</p>
+        ) : (
+          <>
+            <div className="flex items-center justify-between">
+              <StatusBadge status={ai.status} />
+              <div className="text-right">
+                <span className="text-2xl font-semibold tabular-nums">{ai.score == null ? '—' : ai.score.toFixed(0)}</span>
+                <span className="text-xs text-slate-500"> / 100</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-1 text-center">
+              {SEVERITY_ORDER.map((s) => (
+                <div key={s} className="rounded-md bg-slate-50 px-1 py-1.5">
+                  <div className="text-base font-semibold tabular-nums">{findings.filter((f) => f.severity === s).length}</div>
+                  <SeverityTag severity={s} />
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Rule set v{ai.ruleSetVersion ?? '—'} · checked {ai.evaluatedAt ? new Date(ai.evaluatedAt).toLocaleString() : '—'}
+              {ai.sampled ? ' · sampled for human review' : ''}
+            </p>
+          </>
+        )}
+        {can.recheck && (
+          <div className="flex items-center gap-2">
+            <Button
+              loading={busy === 'recheck'}
+              disabled={detail.reviewedFindings}
+              title={detail.reviewedFindings ? 'A person already reviewed findings of this chat; the result is kept as reviewed.' : undefined}
+              onClick={() => void post('/recheck', {}, 'recheck')}
+            >
+              <RefreshCw className="size-4" /> {ai.status === 'pending' ? 'Check now' : 'Re-check with current rules'}
+            </Button>
+          </div>
+        )}
+      </section>
+
+      {/* Human verdict */}
+      <section className="space-y-3 border-b border-slate-200 p-4">
+        <SourceLabel icon={<User className="size-3.5" />} text="Human review" />
+        <div className="flex items-center justify-between gap-2">
+          {human.status ? <StatusBadge status={human.status} human /> : <span className="text-sm text-slate-600">{human.reviewedAt ? 'Reviewed; AI result kept' : 'Not reviewed yet'}</span>}
+          {human.reviewedAt && (
+            <span className="text-right text-[11px] text-slate-500">
+              {human.reviewedBy} · {new Date(human.reviewedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+            </span>
+          )}
+        </div>
+        {findings.length > 0 && (
+          <p className="text-xs text-slate-500">
+            After review: {active.length} of {findings.length} finding{findings.length > 1 ? 's' : ''} stand
+            {active.some((f) => effectiveSeverity(f) === 'critical') ? ', including a critical one' : ''}.
+          </p>
+        )}
+        {error && <Alert>{error}</Alert>}
+        <div className="flex flex-wrap gap-2">
+          {can.review && !human.reviewedAt && (
+            <Button loading={busy === 'reviewed'} onClick={() => void post('/reviews', { decision: 'reviewed' }, 'reviewed')}>
+              <CheckCircle2 className="size-4" /> Mark reviewed
+            </Button>
+          )}
+          {can.override && (
+            <Button onClick={() => setAction({ kind: 'override' })}>
+              <ShieldAlert className="size-4" /> Override result
+            </Button>
+          )}
+          {can.review && (
+            <Button variant="ghost" onClick={() => setAction({ kind: 'chat_comment' })}>
+              <MessageSquarePlus className="size-4" /> Comment
+            </Button>
+          )}
+        </div>
+        {detail.chatReviews.length > 0 && <History entries={detail.chatReviews} />}
+      </section>
+
+      {/* Findings */}
+      <section className="flex-1 space-y-3 p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold">
+            Findings{selectedSeq != null ? ` on message #${selectedSeq}` : ''} ({shown.length})
+          </h3>
+          {selectedSeq != null && (
+            <button className="text-xs text-brand-700 hover:underline" onClick={() => onSelectSeq(null)}>
+              Show all
+            </button>
+          )}
+        </div>
+        {shown.length === 0 && <p className="text-sm text-slate-500">{ai.status === 'pending' ? 'No findings until the chat is checked.' : 'No findings: the chat follows every rule in effect.'}</p>}
+        {shown.map((f) => (
+          <FindingCard
+            key={f.id}
+            f={f}
+            canReview={can.review}
+            busy={busy}
+            selected={selectedSeq === f.messageSeq}
+            onGoto={() => onSelectSeq(f.messageSeq)}
+            onConfirm={() => void post(`/findings/${f.id}/reviews`, { decision: 'confirmed' }, `confirm-${f.id}`)}
+            onAction={(kind) => setAction({ kind, finding: f })}
+          />
+        ))}
+      </section>
+
+      {action && (
+        <ActionModal
+          action={action}
+          aiStatus={ai.status}
+          busy={!!busy}
+          error={error}
+          onClose={() => {
+            setAction(null);
+            setError(null);
+          }}
+          onSubmit={(path, json) => void post(path, json, 'modal')}
+        />
+      )}
+    </aside>
+  );
+}
+
+function SourceLabel({ icon, text }: { icon: ReactNode; text: string }) {
+  return (
+    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+      {icon}
+      {text}
+    </div>
+  );
+}
+
+const TYPE_LABEL: Record<Finding['findingType'], string> = { confirmed: 'Confirmed', potential: 'Potential', needs_review: 'Needs review' };
+
+function FindingCard({
+  f,
+  canReview,
+  busy,
+  selected,
+  onGoto,
+  onConfirm,
+  onAction,
+}: {
+  f: Finding;
+  canReview: boolean;
+  busy: string | null;
+  selected: boolean;
+  onGoto: () => void;
+  onConfirm: () => void;
+  onAction: (k: 'reject' | 'severity' | 'comment') => void;
+}) {
+  const rejected = f.human.decision === 'rejected';
+  return (
+    <article className={cn('space-y-2 rounded-lg border p-3 text-sm', selected ? 'border-brand-400' : 'border-slate-200', rejected && 'bg-slate-50')}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2">
+            <SeverityTag severity={f.severity} struck={!!f.human.severity || rejected} />
+            {f.human.severity && !rejected && (
+              <>
+                <span className="text-xs text-slate-400" aria-hidden>
+                  →
+                </span>
+                <SeverityTag severity={f.human.severity} />
+              </>
+            )}
+          </div>
+          <div className="font-medium text-slate-900">{f.evidence?.ruleTitle && f.evidence.ruleTitle !== f.ruleCode ? f.evidence.ruleTitle : categoryLabel(f.category)}</div>
+          {f.evidence?.ruleTitle && f.evidence.ruleTitle !== f.ruleCode && <div className="text-xs text-slate-500">{categoryLabel(f.category)}</div>}
+        </div>
+        <button onClick={onGoto} className="shrink-0 text-xs text-brand-700 hover:underline">
+          Message #{f.messageSeq}
+        </button>
+      </div>
+
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+        {f.sopDefined ? <span className="font-mono">{f.ruleCode}</span> : <span className="font-medium text-amber-800">Not Defined in SOP</span>}
+        <span>{TYPE_LABEL[f.findingType]}</span>
+        <span>Confidence {Math.round(f.confidence * 100)}%</span>
+      </div>
+
+      {f.matchedText && <blockquote className="border-l-2 border-slate-300 pl-2 text-xs italic text-slate-600">“{f.matchedText}”</blockquote>}
+      <p className="text-slate-700">{f.reason}</p>
+      {f.recommendedReply && (
+        <div className="rounded-md bg-slate-50 p-2 text-xs">
+          <div className="mb-0.5 font-medium text-slate-600">Recommended reply</div>
+          <p className="text-slate-700">{f.recommendedReply}</p>
+        </div>
+      )}
+
+      {f.human.decision && (
+        <p className={cn('flex items-center gap-1 text-xs font-medium', rejected ? 'text-slate-600' : 'text-emerald-700')}>
+          {rejected ? <XCircle className="size-3.5" aria-hidden /> : <CheckCircle2 className="size-3.5" aria-hidden />}
+          {rejected ? 'Rejected by reviewer: does not count' : 'Confirmed by reviewer'}
+        </p>
+      )}
+
+      {canReview && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          <SmallBtn onClick={onConfirm} disabled={busy === `confirm-${f.id}` || f.human.decision === 'confirmed'}>
+            <CheckCircle2 className="size-3.5" /> Confirm
+          </SmallBtn>
+          <SmallBtn onClick={() => onAction('reject')} disabled={rejected}>
+            <XCircle className="size-3.5" /> Reject
+          </SmallBtn>
+          <SmallBtn onClick={() => onAction('severity')}>
+            <PencilLine className="size-3.5" /> Severity
+          </SmallBtn>
+          <SmallBtn onClick={() => onAction('comment')}>
+            <MessageSquarePlus className="size-3.5" /> Comment
+          </SmallBtn>
+        </div>
+      )}
+      <History entries={f.reviews} aiCreatedAt={f.createdAt} aiSeverity={f.severity} />
+    </article>
+  );
+}
+
+function SmallBtn({ children, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button {...p} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+      {children}
+    </button>
+  );
+}
+
+const DECISION_TEXT: Record<ReviewEntry['decision'], string> = {
+  confirmed: 'confirmed the finding',
+  rejected: 'rejected the finding',
+  severity_changed: 'changed severity',
+  commented: 'commented',
+  overridden: 'overrode the result',
+  reviewed: 'marked the chat reviewed',
+};
+
+/** Audit trail: the AI entry first, then every human action in order. */
+function History({ entries, aiCreatedAt, aiSeverity }: { entries: ReviewEntry[]; aiCreatedAt?: string; aiSeverity?: Severity }) {
+  const [open, setOpen] = useState(false);
+  if (!entries.length) return null;
+  const at = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="text-xs">
+      <button onClick={() => setOpen(!open)} className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800" aria-expanded={open}>
+        <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} aria-hidden /> History ({entries.length + (aiCreatedAt ? 1 : 0)})
+      </button>
+      {open && (
+        <ol className="mt-1.5 space-y-1.5 border-l border-slate-200 pl-3">
+          {aiCreatedAt && aiSeverity && (
+            <li className="text-slate-500">
+              <Bot className="mr-1 inline size-3" aria-hidden />
+              <b className="font-medium text-slate-700">AI</b> found it as {SEVERITY_LABELS[aiSeverity]} · {at(aiCreatedAt)}
+            </li>
+          )}
+          {entries.map((e) => (
+            <li key={e.id} className="text-slate-600">
+              <User className="mr-1 inline size-3" aria-hidden />
+              <b className="font-medium text-slate-800">{e.reviewer}</b> {DECISION_TEXT[e.decision]}
+              {e.newSeverity ? ` to ${SEVERITY_LABELS[e.newSeverity]}` : ''}
+              {e.newStatus ? ` to ${e.newStatus.toUpperCase()}` : ''} · {at(e.at)}
+              {e.overrideReason && <p className="mt-0.5 text-slate-700">Reason: {e.overrideReason}</p>}
+              {e.comment && <p className="mt-0.5 text-slate-700">“{e.comment}”</p>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function ActionModal({
+  action,
+  aiStatus,
+  busy,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  action: Action;
+  aiStatus: QaStatus;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (path: string, json: unknown) => void;
+}) {
+  const [text, setText] = useState('');
+  const [severity, setSeverity] = useState<Severity>('finding' in action ? effectiveSeverity(action.finding) : 'major');
+  const [status, setStatus] = useState<Exclude<QaStatus, 'pending'>>(aiStatus === 'fail' ? 'pass' : 'fail');
+
+  const title = {
+    reject: 'Reject finding',
+    severity: 'Change severity',
+    comment: 'Comment on finding',
+    override: 'Override the QA result',
+    chat_comment: 'Comment on this chat',
+  }[action.kind];
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const f = 'finding' in action ? `/findings/${action.finding.id}/reviews` : '/reviews';
+    if (action.kind === 'reject') onSubmit(f, { decision: 'rejected', comment: text });
+    if (action.kind === 'severity') onSubmit(f, { decision: 'severity_changed', newSeverity: severity, comment: text || undefined });
+    if (action.kind === 'comment') onSubmit(f, { decision: 'commented', comment: text });
+    if (action.kind === 'override') onSubmit(f, { decision: 'overridden', newStatus: status, overrideReason: text });
+    if (action.kind === 'chat_comment') onSubmit(f, { decision: 'commented', comment: text });
+  }
+
+  const textLabel = action.kind === 'reject' ? 'Why is this finding wrong?' : action.kind === 'override' ? 'Reason (kept in the audit trail)' : action.kind === 'severity' ? 'Note (optional)' : 'Comment';
+
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        {action.kind === 'severity' && (
+          <Field label="New severity" hint={`AI severity: ${SEVERITY_LABELS[action.finding.severity]}. The AI value is kept; this is recorded as the human value.`}>
+            <Select value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
+              {SEVERITY_ORDER.map((s) => (
+                <option key={s} value={s}>
+                  {SEVERITY_LABELS[s]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {action.kind === 'override' && (
+          <Field label="Final result" hint={`AI result: ${aiStatus === 'pending' ? 'not checked' : aiStatus.toUpperCase()}. The AI result is kept and shown next to yours.`}>
+            <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+              <option value="pass">Pass</option>
+              <option value="fail">Fail</option>
+              <option value="review">Review</option>
+            </Select>
+          </Field>
+        )}
+        <Field label={textLabel}>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            required={action.kind !== 'severity'}
+            maxLength={2000}
+            rows={4}
+            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+          />
+        </Field>
+        {error && <Alert>{error}</Alert>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={busy}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

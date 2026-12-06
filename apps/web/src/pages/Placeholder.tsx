@@ -1,12 +1,16 @@
-import { Construction } from 'lucide-react';
+import { SearchX } from 'lucide-react';
+import { Link } from 'react-router';
 
-export function Placeholder({ title, milestone }: { title: string; milestone: number }) {
+export function NotFound() {
   return (
     <div className="p-8">
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <h1 className="text-xl font-semibold tracking-tight">Page not found</h1>
       <div className="mt-6 flex items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
-        <Construction className="size-5 text-slate-400" />
-        This module is built in milestone {milestone}.
+        <SearchX className="size-5 text-slate-400" />
+        This page does not exist.{' '}
+        <Link to="/dashboard" className="text-brand-700 hover:underline">
+          Go to the dashboard
+        </Link>
       </div>
     </div>
   );

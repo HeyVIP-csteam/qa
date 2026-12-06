@@ -1,0 +1,122 @@
+import { env } from 'cloudflare:test';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { ChatMessage, ExecutableRule } from '@icx/shared';
+import { runEngine } from '../src/qa/run';
+import { insertSessionStatement, seedTeamAndAgent } from './fixtures';
+import { loginAs, req } from './auth-helpers';
+
+const rule = (code: string, severity: ExecutableRule['severity'], phrase: string, category: string): ExecutableRule => ({
+  id: code,
+  ruleCode: code,
+  title: `Title ${code}`,
+  sopDefined: true,
+  category,
+  severity,
+  ruleType: 'forbidden_phrase',
+  definition: { phrases: [phrase] } as never,
+  recommendedReply: null,
+});
+const RULES = [rule('SOP-R-001', 'critical', 'free bonus', 'sop_violation'), rule('SOP-R-002', 'minor', 'wait', 'poor_customer_handling')];
+const msgs = (day: number, text: string): ChatMessage[] => [
+  { seq: 1, sender: 'customer', senderName: 'c', content: 'hi', sentAt: new Date(Date.UTC(2026, 9, day, 2)).toISOString() },
+  { seq: 2, sender: 'agent', senderName: 'a', content: text, sentAt: new Date(Date.UTC(2026, 9, day, 2, 1)).toISOString() },
+];
+const R = 'from=2026-10-01&to=2026-10-31';
+
+beforeAll(async () => {
+  await seedTeamAndAgent('rpa');
+  await seedTeamAndAgent('rpb');
+  await env.DB.batch(
+    RULES.map((r) =>
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO sop_rules (id, rule_code, version_id, stable_key, title, sop_defined, category, default_severity, status) VALUES (?1, ?1, NULL, ?1, ?2, 0, 'other', 'minor', 'candidate')`,
+      ).bind(r.id, r.title),
+    ),
+  );
+  // Agent A: waits 3 times (repeat mistake), one free bonus (critical). Agent B: clean.
+  const s: D1PreparedStatement[] = [];
+  const add = async (id: string, agent: string, day: number, text: string) => s.push(await insertSessionStatement({ id, externalId: id.toUpperCase(), agentId: agent, messages: msgs(day, text) }));
+  await add('rp-1', 'agent-rpa', 5, 'please wait');
+  await add('rp-2', 'agent-rpa', 6, 'please wait');
+  await add('rp-3', 'agent-rpa', 13, 'wait, a free bonus for you');
+  await add('rp-4', 'agent-rpb', 13, 'done, thank you');
+  await add('rp-5', 'agent-rpb', 20, 'all good');
+  await env.DB.batch(s);
+  await env.DB.prepare(`DELETE FROM rule_sets`).run();
+  await env.DB.prepare(`INSERT INTO rule_sets (version, rule_ids_json, rules_snapshot_json) VALUES (1, ?1, ?2)`).bind(JSON.stringify(RULES.map((r) => r.id)), JSON.stringify(RULES)).run();
+  await runEngine(env, { limit: 50 });
+});
+
+type Report = { title: string; columns: { key: string }[]; rows: Record<string, unknown>[]; totals: Record<string, unknown> | null; note: string | null };
+const get = async (cookie: string, path: string) => (await (await req(cookie, `/api/reports/${path}`)).json()) as Report;
+
+describe('QA reports', () => {
+  it('period reports add up to the dashboard', async () => {
+    const { cookie } = await loginAs('qa_manager');
+    const daily = await get(cookie, `daily?${R}&teamId=team-rpa`);
+    expect(daily.rows.map((r) => [r.period, r.chats, r.findings])).toEqual([
+      ['2026-10-13', 1, 2],
+      ['2026-10-06', 1, 1],
+      ['2026-10-05', 1, 1],
+    ]);
+    const weekly = await get(cookie, `weekly?${R}`);
+    expect(weekly.rows.map((r) => [r.period, r.chats])).toEqual([
+      ['2026-10-19', 1],
+      ['2026-10-12', 2],
+      ['2026-10-05', 2],
+    ]);
+    const monthly = await get(cookie, `monthly?${R}`);
+    const dash = (await (await req(cookie, `/api/dashboard?${R}`)).json()) as { totals: { chats: number; passRate: number } };
+    expect(monthly.rows[0]).toMatchObject({ period: '2026-10', chats: dash.totals.chats, fail: 1 });
+    expect(monthly.totals!.chats).toBe(5);
+  });
+
+  it('agent, team, category and SOP reports', async () => {
+    const { cookie } = await loginAs('qa_manager');
+    const agents = await get(cookie, `agent?${R}`);
+    const a = agents.rows.find((r) => r.name === 'Agent rpa')!;
+    expect(a).toMatchObject({ chats: 3, fail: 1, critical: 1, minor: 3, drill: { agentId: 'agent-rpa' } });
+    const teams = await get(cookie, `team?${R}`);
+    expect(teams.rows.find((r) => r.name === 'Team rpb')).toMatchObject({ chats: 2, passRate: 1, agents: 1 });
+    const cat = await get(cookie, `category?${R}`);
+    expect(cat.rows.map((r) => [r.label, r.n])).toEqual([['Poor Customer Handling', 3], ['SOP Violation', 1]]);
+    const sop = await get(cookie, `sop?${R}`);
+    expect(sop.rows.map((r) => [r.ruleCode, r.title, r.n, r.agents])).toEqual([['SOP-R-002', 'Title SOP-R-002', 3, 1], ['SOP-R-001', 'Title SOP-R-001', 1, 1]]);
+    expect(sop.note).toContain('40.0%'); // 2 of the 5 chats had no SOP violation
+  });
+
+  it('critical findings and repeat mistakes link to the exact message', async () => {
+    const { cookie } = await loginAs('qa_manager');
+    const crit = await get(cookie, `critical?${R}`);
+    expect(crit.rows).toHaveLength(1);
+    expect(crit.rows[0]).toMatchObject({ ruleCode: 'SOP-R-001', chat: { chatId: 'rp-3', seq: 2 }, matchedText: 'free bonus', human: '—' });
+    const rep = await get(cookie, `repeat?${R}`);
+    expect(rep.rows.map((r) => [r.agent, r.ruleCode, r.n])).toEqual([['Agent rpa', 'SOP-R-002', 3]]);
+    // drill-down from the repeat row
+    const d = (await (await req(cookie, `/api/reports/findings?${R}&agentId=agent-rpa&ruleCode=SOP-R-002`)).json()) as { rows: { chat: { chatId: string } }[] };
+    expect(d.rows.map((r) => r.chat.chatId).sort()).toEqual(['rp-1', 'rp-2', 'rp-3']);
+  });
+
+  it('respects roles: viewers see summaries only; team leaders their team', async () => {
+    const viewer = await loginAs('viewer');
+    const list = (await (await req(viewer.cookie, '/api/reports')).json()) as { types: { type: string }[] };
+    expect(list.types.map((t) => t.type)).toEqual(['daily', 'weekly', 'monthly', 'category', 'sop']);
+    expect((await req(viewer.cookie, `/api/reports/agent?${R}`)).status).toBe(403);
+    expect((await req(viewer.cookie, `/api/reports/findings?${R}`)).status).toBe(403);
+    const leader = await loginAs('team_leader', { teamId: 'team-rpb' });
+    const agents = await get(leader.cookie, `agent?${R}`);
+    expect(agents.rows.map((r) => r.name)).toEqual(['Agent rpb']);
+    expect((await get(leader.cookie, `critical?${R}`)).rows).toHaveLength(0);
+    expect((await req(leader.cookie, '/api/reports/daily?from=2026-01-01&to=2027-06-01')).status).toBe(422);
+  });
+
+  it('records exports for the audit trail (reports.export)', async () => {
+    const m = await loginAs('qa_manager');
+    const r = await req(m.cookie, '/api/reports/exports', { method: 'POST', json: { type: 'agent', format: 'xlsx', from: '2026-10-01', to: '2026-10-31' } });
+    expect(r.status).toBe(201);
+    const row = await env.DB.prepare(`SELECT report_type, export_format FROM qa_reports ORDER BY created_at DESC LIMIT 1`).first();
+    expect(row).toMatchObject({ report_type: 'agent', export_format: 'xlsx' });
+    const viewer = await loginAs('viewer');
+    expect((await req(viewer.cookie, '/api/reports/exports', { method: 'POST', json: { type: 'daily', format: 'pdf', from: '2026-10-01', to: '2026-10-31' } })).status).toBe(403);
+  });
+});

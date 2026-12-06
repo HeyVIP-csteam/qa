@@ -1,0 +1,370 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { CATEGORY_LABELS, SEVERITIES, type Permission } from '@icx/shared';
+import type { AppEnv, AuthUser } from '../env';
+import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
+import { auditStatement } from '../lib/audit';
+import { HttpError, body } from '../lib/http';
+import { getQaThresholds } from './settings';
+
+/**
+ * QA Reports. Aggregate reports read the pre-aggregated daily_stats table (filled by the rule engine),
+ * so even a year of data reads one row per agent per day. Detail reports (critical findings, drill-down)
+ * read qa_findings for the chosen period and link to the exact message. Every report has the same
+ * shape (columns + rows + totals) so the page and the Excel / PDF export use one renderer.
+ */
+export const reportRoutes = new Hono<AppEnv>();
+reportRoutes.use('*', requireAuth, requirePermission('reports.view'));
+
+export const REPORT_TYPES = ['daily', 'weekly', 'monthly', 'agent', 'team', 'category', 'sop', 'critical', 'repeat'] as const;
+export type ReportType = (typeof REPORT_TYPES)[number];
+
+/** Per-agent and message-level reports need more than the summary permission. */
+const NEEDS: Partial<Record<ReportType, Permission[]>> = {
+  agent: ['dashboard.view', 'chats.view'],
+  team: ['dashboard.view', 'chats.view'],
+  repeat: ['dashboard.view', 'chats.view'],
+  critical: ['chats.view'],
+};
+export function canSee(user: AuthUser, type: ReportType): boolean {
+  const need = NEEDS[type];
+  return !need || need.some((p) => user.permissions.includes(p));
+}
+
+type Kind = 'text' | 'int' | 'pct' | 'score' | 'date' | 'chat';
+interface Column {
+  key: string;
+  label: string;
+  kind: Kind;
+}
+interface Drill {
+  from?: string;
+  to?: string;
+  agentId?: string;
+  teamId?: string;
+  ruleCode?: string;
+  category?: string;
+  severity?: string;
+}
+
+const query = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  teamId: z.string().max(64).optional(),
+  agentId: z.string().max(64).optional(),
+});
+type Q = z.infer<typeof query>;
+
+function checkRange(q: Q) {
+  const days = (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000;
+  if (!(days >= 0) || days > 366) throw new HttpError(422, 'REPORT_RANGE_INVALID');
+}
+
+/** WHERE for daily_stats d, with team scope. */
+function statsWhere(user: AuthUser, q: Q) {
+  const where = ['d.date BETWEEN ?1 AND ?2'];
+  const args: unknown[] = [q.from, q.to];
+  const add = (sql: string, v: unknown) => {
+    args.push(v);
+    where.push(sql.replace('?', `?${args.length}`));
+  };
+  const scope = teamScope(user);
+  if (!scope.all) add('d.team_id = ?', scope.teamId ?? '');
+  if (q.teamId) add('d.team_id = ?', q.teamId);
+  if (q.agentId) add('d.agent_id = ?', q.agentId);
+  return { where: where.join(' AND '), args };
+}
+
+const SUMS = `SUM(d.chats) AS chats, SUM(d.pass) AS pass, SUM(d.fail) AS fail, SUM(d.review) AS review, SUM(d.findings) AS findings,
+  SUM(d.critical) AS critical, SUM(d.major) AS major, SUM(d.minor) AS minor, SUM(d.ofi) AS ofi, SUM(d.score_sum) AS scoreSum,
+  SUM(d.sop_checks) AS sopChecks, SUM(d.sop_violations) AS sopViolations`;
+
+type Sums = Record<'chats' | 'pass' | 'fail' | 'review' | 'findings' | 'critical' | 'major' | 'minor' | 'ofi' | 'scoreSum' | 'sopChecks' | 'sopViolations', number | null>;
+function derive(r: Sums) {
+  const n = (v: number | null) => v ?? 0;
+  const evaluated = n(r.pass) + n(r.fail) + n(r.review);
+  return {
+    chats: n(r.chats),
+    pass: n(r.pass),
+    fail: n(r.fail),
+    review: n(r.review),
+    passRate: evaluated ? n(r.pass) / evaluated : null,
+    avgScore: evaluated ? n(r.scoreSum) / evaluated : null,
+    findings: n(r.findings),
+    critical: n(r.critical),
+    major: n(r.major),
+    minor: n(r.minor),
+    ofi: n(r.ofi),
+    sopCompliance: n(r.sopChecks) ? 1 - n(r.sopViolations) / n(r.sopChecks) : null,
+  };
+}
+const METRIC_COLUMNS: Column[] = [
+  { key: 'chats', label: 'Chats checked', kind: 'int' },
+  { key: 'passRate', label: 'Pass rate', kind: 'pct' },
+  { key: 'fail', label: 'Failed', kind: 'int' },
+  { key: 'review', label: 'Review', kind: 'int' },
+  { key: 'avgScore', label: 'Avg score', kind: 'score' },
+  { key: 'findings', label: 'Mistakes', kind: 'int' },
+  { key: 'critical', label: 'Critical', kind: 'int' },
+  { key: 'major', label: 'Major', kind: 'int' },
+  { key: 'minor', label: 'Minor', kind: 'int' },
+  { key: 'sopCompliance', label: 'SOP compliance', kind: 'pct' },
+];
+
+const TITLES: Record<ReportType, string> = {
+  daily: 'Daily QA summary',
+  weekly: 'Weekly QA summary',
+  monthly: 'Monthly QA summary',
+  agent: 'Agent performance',
+  team: 'Team performance',
+  category: 'Mistakes by category',
+  sop: 'SOP compliance by rule',
+  critical: 'Critical findings',
+  repeat: 'Repeat mistakes',
+};
+
+async function ruleTitles(db: D1Database, codes: string[]): Promise<Map<string, { title: string; severity: string; doc: string | null }>> {
+  const m = new Map<string, { title: string; severity: string; doc: string | null }>();
+  if (!codes.length) return m;
+  const { results } = await db
+    .prepare(
+      `SELECT r.rule_code, r.title, r.default_severity, d.code AS doc FROM sop_rules r LEFT JOIN sop_versions v ON v.id = r.version_id
+         LEFT JOIN sop_documents d ON d.id = v.document_id WHERE r.rule_code IN (${codes.map((_, i) => `?${i + 1}`).join(',')}) ORDER BY r.created_at`,
+    )
+    .bind(...codes)
+    .all<{ rule_code: string; title: string; default_severity: string; doc: string | null }>();
+  for (const r of results) m.set(r.rule_code, { title: r.title, severity: r.default_severity, doc: r.doc }); // latest version wins
+  return m;
+}
+
+/** Message-level findings for a period (critical report and every drill-down). */
+async function findings(db: D1Database, user: AuthUser, q: Q & Drill, limit = 500) {
+  const where = ['s.conversation_date BETWEEN ?1 AND ?2'];
+  const args: unknown[] = [q.from, q.to];
+  const add = (sql: string, v: unknown) => {
+    args.push(v);
+    where.push(sql.replace('?', `?${args.length}`));
+  };
+  const scope = teamScope(user);
+  if (!scope.all) add('a.team_id = ?', scope.teamId ?? '');
+  if (q.teamId) add('a.team_id = ?', q.teamId);
+  if (q.agentId) add('s.agent_id = ?', q.agentId);
+  if (q.ruleCode) add('f.rule_code = ?', q.ruleCode);
+  if (q.category) add('f.category = ?', q.category);
+  if (q.severity) add('f.severity = ?', q.severity);
+  const { results } = await db
+    .prepare(
+      `SELECT f.id, f.session_id AS chatId, f.message_seq AS seq, f.rule_code AS ruleCode, f.category, f.severity, f.finding_type AS findingType,
+              f.reason, f.matched_text AS matchedText, f.sop_defined AS sopDefined, s.external_chat_id AS externalChatId, s.conversation_date AS date,
+              s.workspace, a.name AS agent, t.name AS team,
+              (SELECT r.decision FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision IN ('confirmed','rejected') ORDER BY r.created_at DESC LIMIT 1) AS humanDecision,
+              (SELECT r.new_severity FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision = 'severity_changed' ORDER BY r.created_at DESC LIMIT 1) AS humanSeverity
+         FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = a.team_id
+        WHERE ${where.join(' AND ')}
+        ORDER BY s.conversation_date DESC, s.ended_at DESC, f.message_seq LIMIT ${limit + 1}`,
+    )
+    .bind(...args)
+    .all<Record<string, unknown>>();
+  return { rows: results.slice(0, limit), truncated: results.length > limit };
+}
+
+const FINDING_COLUMNS: Column[] = [
+  { key: 'date', label: 'Date', kind: 'date' },
+  { key: 'agent', label: 'Agent', kind: 'text' },
+  { key: 'chat', label: 'Chat / message', kind: 'chat' },
+  { key: 'ruleCode', label: 'Rule', kind: 'text' },
+  { key: 'severityLabel', label: 'Severity', kind: 'text' },
+  { key: 'categoryLabel', label: 'Category', kind: 'text' },
+  { key: 'reason', label: 'What was found', kind: 'text' },
+  { key: 'matchedText', label: 'Quoted text', kind: 'text' },
+  { key: 'human', label: 'Human review', kind: 'text' },
+];
+const SEV_LABEL: Record<string, string> = { critical: 'Critical', major: 'Major', minor: 'Minor', opportunity_for_improvement: 'Opportunity' };
+function findingRow(f: Record<string, unknown>) {
+  const hs = f.humanSeverity ? ` → ${SEV_LABEL[String(f.humanSeverity)]}` : '';
+  return {
+    ...f,
+    chat: { chatId: f.chatId, seq: f.seq, label: `${String(f.externalChatId).slice(0, 14)} #${f.seq}` },
+    severityLabel: `${SEV_LABEL[String(f.severity)] ?? f.severity}${hs}`,
+    categoryLabel: CATEGORY_LABELS[String(f.category)] ?? f.category,
+    human: f.humanDecision === 'rejected' ? 'Rejected' : f.humanDecision === 'confirmed' ? `Confirmed${hs}` : hs ? `Severity changed${hs}` : '—',
+    sopDefined: f.sopDefined === 1,
+  };
+}
+
+reportRoutes.get('/findings', requirePermission('chats.view'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const q = query
+    .extend({
+      ruleCode: z.string().max(60).optional(),
+      category: z.string().max(60).optional(),
+      severity: z.enum(SEVERITIES).optional(),
+    })
+    .parse(c.req.query());
+  checkRange(q);
+  const r = await findings(c.env.DB, user, q);
+  return c.json({ columns: FINDING_COLUMNS, rows: r.rows.map(findingRow), truncated: r.truncated });
+});
+
+reportRoutes.get('/:type', async (c) => {
+  const user = mustUser(c.get('user'));
+  const type = z.enum(REPORT_TYPES).parse(c.req.param('type'));
+  if (!canSee(user, type)) throw new HttpError(403, 'FORBIDDEN');
+  const q = query.parse(c.req.query());
+  checkRange(q);
+  const db = c.env.DB;
+  const { where, args } = statsWhere(user, q);
+  let columns: Column[] = [];
+  let rows: Record<string, unknown>[] = [];
+  let totals: Record<string, unknown> | null = null;
+  let note: string | null = null;
+  let truncated = false;
+
+  const totalRow = async () => derive((await db.prepare(`SELECT ${SUMS} FROM daily_stats d WHERE ${where}`).bind(...args).first<Sums>())!);
+
+  if (type === 'daily' || type === 'weekly' || type === 'monthly') {
+    const period = type === 'daily' ? 'd.date' : type === 'weekly' ? `date(d.date, '-6 days', 'weekday 1')` : 'substr(d.date, 1, 7)';
+    const { results } = await db.prepare(`SELECT ${period} AS period, ${SUMS} FROM daily_stats d WHERE ${where} GROUP BY 1 ORDER BY 1 DESC`).bind(...args).all<Sums & { period: string }>();
+    columns = [{ key: 'period', label: type === 'daily' ? 'Date' : type === 'weekly' ? 'Week of (Mon)' : 'Month', kind: 'text' }, ...METRIC_COLUMNS];
+    rows = results.map((r) => {
+      const range =
+        type === 'daily'
+          ? { from: r.period, to: r.period }
+          : type === 'weekly'
+            ? { from: r.period, to: new Date(Date.parse(r.period) + 6 * 86_400_000).toISOString().slice(0, 10) }
+            : { from: `${r.period}-01`, to: new Date(Date.UTC(Number(r.period.slice(0, 4)), Number(r.period.slice(5, 7)), 0)).toISOString().slice(0, 10) };
+      return { period: r.period, ...derive(r), drill: { from: range.from < q.from ? q.from : range.from, to: range.to > q.to ? q.to : range.to } };
+    });
+    totals = { period: 'Total', ...(await totalRow()) };
+  } else if (type === 'agent' || type === 'team') {
+    const sql =
+      type === 'agent'
+        ? `SELECT d.agent_id AS id, a.name, a.agent_code AS code, t.name AS team, ${SUMS} FROM daily_stats d JOIN agents a ON a.id = d.agent_id
+             LEFT JOIN teams t ON t.id = a.team_id WHERE ${where} GROUP BY d.agent_id ORDER BY SUM(d.chats) DESC`
+        : `SELECT d.team_id AS id, COALESCE(t.name, 'No team') AS name, COUNT(DISTINCT d.agent_id) AS agents, ${SUMS} FROM daily_stats d
+             LEFT JOIN teams t ON t.id = d.team_id WHERE ${where} GROUP BY d.team_id ORDER BY SUM(d.chats) DESC`;
+    const { results } = await db.prepare(sql).bind(...args).all<Sums & { id: string | null; name: string; code?: string; team?: string | null; agents?: number }>();
+    columns =
+      type === 'agent'
+        ? [{ key: 'name', label: 'Agent', kind: 'text' }, { key: 'code', label: 'Agent ID', kind: 'text' }, { key: 'team', label: 'Team', kind: 'text' }, ...METRIC_COLUMNS]
+        : [{ key: 'name', label: 'Team', kind: 'text' }, { key: 'agents', label: 'Agents', kind: 'int' }, ...METRIC_COLUMNS];
+    rows = results.map((r) => ({
+      name: r.name,
+      code: r.code,
+      team: r.team ?? '—',
+      agents: r.agents,
+      ...derive(r),
+      drill: type === 'agent' ? { agentId: r.id } : r.id ? { teamId: r.id } : undefined,
+    }));
+    totals = { name: 'Total', ...(await totalRow()) };
+  } else if (type === 'category') {
+    const { results } = await db
+      .prepare(`SELECT j.key AS category, SUM(j.value) AS n, COUNT(DISTINCT d.agent_id) AS agents FROM daily_stats d, json_each(d.by_category_json) j WHERE ${where} GROUP BY j.key HAVING SUM(j.value) > 0 ORDER BY n DESC`)
+      .bind(...args)
+      .all<{ category: string; n: number; agents: number }>();
+    const total = results.reduce((s, r) => s + r.n, 0);
+    columns = [
+      { key: 'label', label: 'Category', kind: 'text' },
+      { key: 'n', label: 'Mistakes', kind: 'int' },
+      { key: 'share', label: 'Share', kind: 'pct' },
+      { key: 'agents', label: 'Agents involved', kind: 'int' },
+    ];
+    rows = results.map((r) => ({ label: CATEGORY_LABELS[r.category] ?? r.category, n: r.n, share: total ? r.n / total : null, agents: r.agents, drill: { category: r.category } }));
+    totals = { label: 'Total', n: total, share: total ? 1 : null };
+  } else if (type === 'sop') {
+    const { results } = await db
+      .prepare(`SELECT j.key AS ruleCode, SUM(j.value) AS n, COUNT(DISTINCT d.agent_id) AS agents FROM daily_stats d, json_each(d.rule_hits_json) j WHERE ${where} GROUP BY j.key HAVING SUM(j.value) > 0 ORDER BY n DESC`)
+      .bind(...args)
+      .all<{ ruleCode: string; n: number; agents: number }>();
+    const titles = await ruleTitles(db, results.map((r) => r.ruleCode));
+    const t = await totalRow();
+    columns = [
+      { key: 'ruleCode', label: 'Rule', kind: 'text' },
+      { key: 'title', label: 'Title', kind: 'text' },
+      { key: 'doc', label: 'SOP', kind: 'text' },
+      { key: 'severityLabel', label: 'Severity', kind: 'text' },
+      { key: 'n', label: 'Times broken', kind: 'int' },
+      { key: 'agents', label: 'Agents', kind: 'int' },
+      { key: 'perHundred', label: 'Per 100 chats', kind: 'score' },
+    ];
+    rows = results.map((r) => {
+      const info = titles.get(r.ruleCode);
+      return {
+        ruleCode: r.ruleCode,
+        title: info?.title ?? '—',
+        doc: info?.doc ?? (r.ruleCode.startsWith('GEN-') ? 'Not Defined in SOP' : '—'),
+        severityLabel: info ? SEV_LABEL[info.severity] : '—',
+        n: r.n,
+        agents: r.agents,
+        perHundred: t.chats ? (r.n / t.chats) * 100 : null,
+        drill: { ruleCode: r.ruleCode },
+      };
+    });
+    totals = { ruleCode: 'Total', n: rows.reduce((s, r) => s + Number(r.n), 0) };
+    note = `SOP compliance for the period: ${t.sopCompliance == null ? '—' : `${(t.sopCompliance * 100).toFixed(1)}%`} of ${t.chats} checked chats had no SOP violation.`;
+  } else if (type === 'critical') {
+    const r = await findings(db, user, { ...q, severity: 'critical' });
+    columns = FINDING_COLUMNS;
+    rows = r.rows.map(findingRow);
+    truncated = r.truncated;
+    note = 'Severity as found by the rule engine; the Human review column shows reviewers’ decisions.';
+  } else if (type === 'repeat') {
+    const threshold = (await getQaThresholds(db)).repeatMistakeThreshold;
+    const { results } = await db
+      .prepare(
+        `SELECT d.agent_id AS agentId, a.name AS agent, a.agent_code AS code, t.name AS team, j.key AS ruleCode, SUM(j.value) AS n, MAX(d.date) AS lastDate
+           FROM daily_stats d JOIN agents a ON a.id = d.agent_id LEFT JOIN teams t ON t.id = a.team_id, json_each(d.rule_hits_json) j
+          WHERE ${where} GROUP BY d.agent_id, j.key HAVING SUM(j.value) >= ${threshold} ORDER BY n DESC LIMIT 1000`,
+      )
+      .bind(...args)
+      .all<{ agentId: string; agent: string; code: string; team: string | null; ruleCode: string; n: number; lastDate: string }>();
+    const titles = await ruleTitles(db, [...new Set(results.map((r) => r.ruleCode))]);
+    columns = [
+      { key: 'agent', label: 'Agent', kind: 'text' },
+      { key: 'team', label: 'Team', kind: 'text' },
+      { key: 'ruleCode', label: 'Rule', kind: 'text' },
+      { key: 'title', label: 'Title', kind: 'text' },
+      { key: 'n', label: 'Times', kind: 'int' },
+      { key: 'lastDate', label: 'Last time', kind: 'date' },
+    ];
+    rows = results.map((r) => ({ ...r, team: r.team ?? '—', title: titles.get(r.ruleCode)?.title ?? '—', drill: { agentId: r.agentId, ruleCode: r.ruleCode } }));
+    note = `Same agent broke the same rule at least ${threshold} times in the period (threshold in Settings > QA thresholds).`;
+  }
+
+  return c.json({ type, title: TITLES[type], range: { from: q.from, to: q.to }, columns, rows, totals, note, truncated, generatedAt: new Date().toISOString() });
+});
+
+/** Exports are made in the browser; this records who exported what (reports.export) for the audit trail. */
+reportRoutes.post('/exports', requirePermission('reports.export'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const input = await body(
+    c,
+    z.object({
+      type: z.enum(REPORT_TYPES),
+      format: z.enum(['pdf', 'xlsx']),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      filters: z.record(z.string(), z.string().max(100)).default({}),
+    }),
+  );
+  if (!canSee(user, input.type)) throw new HttpError(403, 'FORBIDDEN');
+  const id = crypto.randomUUID();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO qa_reports (id, report_type, period_start, period_end, filters_json, export_format, created_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`).bind(
+      id,
+      input.type,
+      input.from,
+      input.to,
+      JSON.stringify(input.filters),
+      input.format,
+      user.id,
+    ),
+    auditStatement(c, 'report.exported', 'qa_report', id, { type: input.type, format: input.format, from: input.from, to: input.to }),
+  ]);
+  return c.json({ id }, 201);
+});
+
+reportRoutes.get('/', async (c) => {
+  const user = mustUser(c.get('user'));
+  return c.json({ types: REPORT_TYPES.filter((t) => canSee(user, t)).map((t) => ({ type: t, title: TITLES[t] })) });
+});

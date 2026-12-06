@@ -10,8 +10,14 @@ a TypeScript rule-based QA engine. No Anthropic, Google Translation, Supabase or
 | --- | --- |
 | 1. Project architecture | Done: monorepo, API Worker, React shell, UsageGuard, CI, billing-safety gate |
 | 2. Database schema | Done: 24 D1 tables, immutability triggers, defaults, seed generator |
-| 3. Authentication & roles | Next |
-| 4–10 | Planned (see the architecture plan) |
+| 3. Authentication & roles | Done: sign-in, activation/reset links, RBAC, users, permissions, activity logs, agents & teams |
+| 4. Dashboard | Done: KPIs, trends, categories, agent performance, free-tier usage page, settings |
+| 5. ICX chat reader | Done: signs in to ICX Genie with its own account and reads finished chats every minute (Administration > ICX Connection) |
+| 6. Chat monitoring & human review | Done: three-panel view (chat list / chat room / QA panel), Review Queue, confirm / reject / change severity / comment / override with append-only history |
+| 7. SOP management | Done: upload PDF / Word / Excel / TXT (text read in the browser), rule-like sentences highlighted, 8 rule types, test on recent chats, approval (own permission), versions with rule carry-over, general checks (Not Defined in SOP) |
+| 8. Rule-based QA engine | Done: checks every chat against the approved rules every minute (trigger Worker → /api/qa/run), pass / fail / review + score from Settings thresholds, findings, sampling for review, re-check, Dashboard figures |
+| 9. Translation | Done: translate a chat on demand with Workers AI (m2m100; romanised Hindi / Urdu via Llama 3.1 8B fp8; free allowance only, per-user and daily safety limits, pauses with a warning, no paid fallback); translations stored so each chat is paid once |
+| 10. QA reports | Done: 9 reports (daily, weekly, monthly, agent, team, category, SOP compliance, critical findings, repeat mistakes), drill-down to the exact message, Excel export and print-to-PDF made in the browser, exports logged |
 
 ## Repository layout
 
@@ -19,6 +25,8 @@ a TypeScript rule-based QA engine. No Anthropic, Google Translation, Supabase or
 apps/web/            React + Vite + Tailwind app; functions/api/ = Pages Functions; wrangler.jsonc = Pages config
 apps/api/            Hono /api/* app (shared by Pages and the optional Worker build), tests
   src/usage/         UsageGuard + the ONLY modules allowed to call Workers AI or write to R2
+  src/icx/           ICX Genie reader (read-only): client, field extraction, sync, connection test
+apps/cron/           Tiny trigger Worker: calls /api/icx/run every minute (Pages has no scheduler)
 packages/shared/     Types, enums, RBAC matrix, free-tier limits, canonical hashing
 packages/db/         D1 migrations (SQL) and the demo seed generator
 scripts/             check-billing-safety.mjs (CI gate)
@@ -54,11 +62,12 @@ Use `wrangler dev --config wrangler.test.jsonc` if you want local development wi
 
 ## Deployment (Cloudflare Pages)
 
-Everything is ONE Pages project named `icx-qa`:
+The site is ONE Pages project named `csteam-qa`, plus a tiny trigger Worker for the ICX reader:
 
-* `https://icx-qa.pages.dev/` serves the React app (static assets: free, unlimited)
+* `https://csteam-qa.pages.dev/` serves the React app (static assets: free, unlimited)
 * `/api/*` runs Pages Functions (counts toward the free 100,000 requests/day)
 * Pages has no cron; the small clean-up jobs run after ~1 in 50 API requests instead
+* The ICX reader is driven by `apps/cron/worker.js` (a free Worker with an every-minute Cron Trigger)
 
 A custom domain can be added or changed later: Pages project > **Custom domains**.
 
@@ -87,6 +96,21 @@ A custom domain can be added or changed later: Pages project > **Custom domains*
 
 D1, R2 and Workers AI bindings come from `apps/web/wrangler.jsonc`; you do not add them by hand.
 After this, every push to `main` rebuilds and redeploys the site automatically.
+
+### Reading chats from ICX
+
+1. Ask the ICX admin for a **separate Genie account** for the QA system, able to view the INR and PKR
+   workspaces. Never use the busy-message / auto-close account: a second sign-in cancels the first.
+2. Administration > **ICX Connection** > Genie account: enter it > **Test connection**. The result shows
+   the status values ICX uses, a sample chat, and how every message's sender was recognised.
+3. **Create trigger key**, then follow *Set-up steps*: create the Worker `csteam-qa-trigger`, paste
+   `apps/cron/worker.js`, add the secret `TRIGGER_KEY` and the Cron Trigger `* * * * *`.
+   Each minute the Worker calls `/api/icx/run` (read chats) and then `/api/qa/run` (check chats).
+4. Reading settings > tick **Read ICX chats automatically** > Save.
+
+Each run reads one page of the chat list and a few chats (<= 30 ICX requests, a few D1 rows each).
+Only chats with the configured status (default `CLOSED`) are read. Chats are stored once; the
+customer ID is stored only as a salted hash. Nothing is ever sent to ICX customers.
 
 Do **not** seed the remote database with large demo data: imports count against D1's free
 100,000 rows written per day.

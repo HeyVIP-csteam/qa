@@ -1,0 +1,177 @@
+import { Search, UserCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { api, errorMessage } from '../../lib/api';
+import { cn } from '../../lib/cn';
+import { shortDate, StatusBadge, type ChatListItem } from './shared';
+
+export interface Filters {
+  q: string;
+  status: string;
+  workspace: string;
+  agentId: string;
+  from: string;
+  to: string;
+}
+
+interface Facets {
+  workspaces: string[];
+  agents: { id: string; name: string; agentCode: string }[];
+  needsReview: number;
+}
+
+const STATUS_OPTIONS: [string, string][] = [
+  ['', 'All chats'],
+  ['needs_review', 'Needs human review'],
+  ['critical', 'Has a critical finding'],
+  ['fail', 'AI: Fail'],
+  ['review', 'AI: Review'],
+  ['pass', 'AI: Pass'],
+  ['pending', 'Not checked yet'],
+  ['reviewed', 'Reviewed by a person'],
+  ['overridden', 'Result overridden'],
+];
+
+const selectCls = 'h-8 min-w-0 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-brand-500 focus:outline-none';
+
+export function ChatList({
+  filters,
+  onFilters,
+  selectedId,
+  onSelect,
+  reloadKey,
+}: {
+  filters: Filters;
+  onFilters: (f: Filters) => void;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  reloadKey: number;
+}) {
+  const [chats, setChats] = useState<ChatListItem[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [facets, setFacets] = useState<Facets | null>(null);
+  const [q, setQ] = useState(filters.q);
+  const reqId = useRef(0);
+
+  useEffect(() => {
+    void api<Facets>('/chats/facets').then(setFacets, () => undefined);
+  }, [reloadKey]);
+
+  // Debounced search box.
+  useEffect(() => {
+    const t = setTimeout(() => q !== filters.q && onFilters({ ...filters, q }), 300);
+    return () => clearTimeout(t);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const qs = (extra: Record<string, string> = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries({ ...filters, ...extra })) if (v) p.set(k, v);
+    return p.toString();
+  };
+
+  async function load(append: boolean) {
+    const id = ++reqId.current;
+    setLoading(true);
+    try {
+      const r = await api<{ chats: ChatListItem[]; nextCursor: string | null }>(`/chats?${qs(append && cursor ? { cursor } : {})}`);
+      if (id !== reqId.current) return;
+      setChats((prev) => (append ? [...prev, ...r.chats] : r.chats));
+      setCursor(r.nextCursor);
+      setError(null);
+    } catch (e) {
+      if (id === reqId.current) setError(errorMessage(e));
+    } finally {
+      if (id === reqId.current) setLoading(false);
+    }
+  }
+  useEffect(() => {
+    void load(false);
+  }, [filters, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const set = (k: keyof Filters) => (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => onFilters({ ...filters, [k]: e.target.value });
+
+  return (
+    <aside className="flex w-80 shrink-0 flex-col border-r border-slate-200 bg-white" aria-label="Chats">
+      <div className="space-y-2 border-b border-slate-200 p-3">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" aria-hidden />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Chat ID, agent name or ID"
+            aria-label="Search chats"
+            className="h-9 w-full rounded-md border border-slate-300 pl-8 pr-2 text-sm focus:border-brand-500 focus:outline-none"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <select aria-label="Status" className={cn(selectCls, 'col-span-2')} value={filters.status} onChange={set('status')}>
+            {STATUS_OPTIONS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+                {v === 'needs_review' && facets ? ` (${facets.needsReview})` : ''}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Workspace" className={selectCls} value={filters.workspace} onChange={set('workspace')}>
+            <option value="">All workspaces</option>
+            {facets?.workspaces.map((w) => (
+              <option key={w} value={w}>
+                {w}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Agent" className={selectCls} value={filters.agentId} onChange={set('agentId')}>
+            <option value="">All agents</option>
+            {facets?.agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.agentCode.length > 12 ? `${a.agentCode.slice(0, 8)}…` : a.agentCode})
+              </option>
+            ))}
+          </select>
+          <input type="date" aria-label="From date" className={selectCls} value={filters.from} onChange={set('from')} />
+          <input type="date" aria-label="To date" className={selectCls} value={filters.to} onChange={set('to')} />
+        </div>
+      </div>
+
+      <ul className="flex-1 divide-y divide-slate-100 overflow-y-auto">
+        {error && <li className="p-4 text-sm text-red-700">{error}</li>}
+        {!error && !loading && chats.length === 0 && <li className="p-6 text-center text-sm text-slate-500">No chats match these filters.</li>}
+        {chats.map((c) => (
+          <li key={c.id}>
+            <button
+              onClick={() => onSelect(c.id)}
+              aria-current={c.id === selectedId ? 'true' : undefined}
+              className={cn('block w-full px-3 py-2.5 text-left hover:bg-slate-50', c.id === selectedId && 'bg-brand-50 hover:bg-brand-50')}
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="truncate text-sm font-medium text-slate-900">{c.agentName}</span>
+                <span className="shrink-0 text-[11px] text-slate-500">{shortDate(c.endedAt)}</span>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-slate-500">{c.preview || '—'}</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <StatusBadge status={c.humanStatus ?? c.qaStatus} human={!!c.humanStatus} size="sm" />
+                {c.criticalCount > 0 && <span className="text-[11px] font-medium text-slate-700">{c.criticalCount} critical</span>}
+                {c.findingCount > 0 && c.criticalCount === 0 && <span className="text-[11px] text-slate-500">{c.findingCount} finding{c.findingCount > 1 ? 's' : ''}</span>}
+                {c.reviewedAt && !c.humanStatus && (
+                  <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-500">
+                    <UserCheck className="size-3" aria-hidden /> reviewed
+                  </span>
+                )}
+                <span className="ml-auto truncate text-[11px] text-slate-400">{[c.workspace, c.brand].filter(Boolean).join(' · ')}</span>
+              </div>
+            </button>
+          </li>
+        ))}
+        {cursor && (
+          <li className="p-3">
+            <button onClick={() => void load(true)} disabled={loading} className="w-full rounded-md border border-slate-300 py-1.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+              {loading ? 'Loading…' : 'Load more'}
+            </button>
+          </li>
+        )}
+        {loading && chats.length === 0 && <li className="p-6 text-center text-sm text-slate-500">Loading…</li>}
+      </ul>
+    </aside>
+  );
+}

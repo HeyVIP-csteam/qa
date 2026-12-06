@@ -1,0 +1,128 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { detectLanguage, isRomanizedSouthAsian, type ChatMessage } from '@icx/shared';
+import type { AppEnv } from '../env';
+import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
+import { HttpError, body } from '../lib/http';
+import { UsageGuard } from '../usage/guard';
+import { guardedRomanisedTranslate, guardedTranslate } from '../usage/ai';
+import { TRANSLATION_TARGETS, getTranslationSettings } from './settings';
+
+/**
+ * Chat translation with Cloudflare Workers AI (free daily allowance only, through UsageGuard).
+ * The original messages are never changed; translations are stored per chat and target language,
+ * so a chat is paid for once. Long chats are translated in batches (one request per batch) to
+ * stay inside the free plan's per-request limits.
+ */
+export const translateRoutes = new Hono<AppEnv>();
+// Middleware on each route (not '*'): these routes share the /chats prefix with the chat list.
+const guardMw = [requireAuth, requirePermission('chats.translate')] as const;
+
+export const TARGET_CODES: Record<(typeof TRANSLATION_TARGETS)[number], string> = {
+  english: 'en',
+  chinese: 'zh',
+  japanese: 'ja',
+  korean: 'ko',
+  vietnamese: 'vi',
+  thai: 'th',
+  indonesian: 'id',
+  malay: 'ms',
+};
+/** Languages the translation model reads (detected by script). Romanised Hindi / Urdu go to the instruction model instead. */
+const SOURCE_OK = new Set(['en', 'zh', 'ja', 'ko', 'vi', 'th', 'hi', 'bn', 'pa', 'ta', 'kn', 'ur', 'roman']);
+export const BATCH = 12;
+const MAX_CHARS = 2000;
+
+async function loadChat(db: D1Database, user: Parameters<typeof teamScope>[0], id: string) {
+  const row = await db
+    .prepare(`SELECT s.id, s.messages_json, a.team_id FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE s.id = ?1`)
+    .bind(id)
+    .first<{ id: string; messages_json: string | null; team_id: string | null }>();
+  const scope = teamScope(user);
+  if (!row || (!scope.all && row.team_id !== scope.teamId)) throw new HttpError(404, 'CHAT_NOT_FOUND');
+  return { id: row.id, messages: (row.messages_json ? JSON.parse(row.messages_json) : []) as ChatMessage[] };
+}
+
+/** Which messages need the model for this target, and which are skipped (and why). */
+export function plan(messages: ChatMessage[], target: string, done: Record<string, string>) {
+  const todo: { m: ChatMessage; source: string }[] = [];
+  // 'roman' = romanised Hindi / Urdu (translated by the instruction model)
+  const skipped: Record<string, 'same_language' | 'no_text' | 'not_supported'> = {};
+  for (const m of messages) {
+    if (done[m.seq] !== undefined) continue;
+    const text = m.content.trim();
+    if (!text || /^\[[a-z ]{2,30}\]$/i.test(text) || !/\p{L}/u.test(text)) {
+      skipped[m.seq] = 'no_text';
+      continue;
+    }
+    const detected = detectLanguage(text);
+    const source = detected === 'en' && isRomanizedSouthAsian(text) ? 'roman' : detected;
+    if (source === target) skipped[m.seq] = 'same_language';
+    else if (!SOURCE_OK.has(source)) skipped[m.seq] = 'not_supported';
+    else todo.push({ m, source });
+  }
+  return { todo, skipped };
+}
+
+const targetSchema = z.enum(TRANSLATION_TARGETS);
+
+translateRoutes.get('/:id/translation', ...guardMw, async (c) => {
+  const user = mustUser(c.get('user'));
+  const settings = await getTranslationSettings(c.env.DB);
+  const target = targetSchema.catch(settings.defaultTargetLang).parse(c.req.query('target'));
+  const chat = await loadChat(c.env.DB, user, c.req.param('id'));
+  const row = await c.env.DB.prepare(`SELECT translated_json FROM translations WHERE session_id = ?1 AND target_lang = ?2`)
+    .bind(chat.id, target)
+    .first<{ translated_json: string }>();
+  const done = row ? (JSON.parse(row.translated_json) as Record<string, string>) : {};
+  const { todo, skipped } = plan(chat.messages, TARGET_CODES[target], done);
+  return c.json({ target, targets: TRANSLATION_TARGETS, defaultTarget: settings.defaultTargetLang, translations: done, skipped, remaining: todo.length });
+});
+
+translateRoutes.post('/:id/translate', ...guardMw, async (c) => {
+  const user = mustUser(c.get('user'));
+  const db = c.env.DB;
+  const settings = await getTranslationSettings(db);
+  const input = await body(c, z.object({ target: targetSchema.optional() }));
+  const target = input.target ?? settings.defaultTargetLang;
+  const code = TARGET_CODES[target];
+  const chat = await loadChat(db, user, c.req.param('id'));
+  const row = await db.prepare(`SELECT translated_json FROM translations WHERE session_id = ?1 AND target_lang = ?2`).bind(chat.id, target).first<{ translated_json: string }>();
+  const done = row ? (JSON.parse(row.translated_json) as Record<string, string>) : {};
+  const { todo, skipped } = plan(chat.messages, code, done);
+
+  const guard = new UsageGuard(db);
+  const added: Record<string, string> = {};
+  let neurons = 0;
+  let stop: { status: 'paused' | 'unavailable'; reason: string; resetsAt?: string } | null = null;
+  for (const { m, source } of todo.slice(0, BATCH)) {
+    const params = { text: m.content.slice(0, MAX_CHARS), targetLang: code, userId: user.id, perUserDailyNeurons: settings.perUserDailyNeurons };
+    const r = source === 'roman' ? await guardedRomanisedTranslate(c.env.AI, guard, params) : await guardedTranslate(c.env.AI, guard, { ...params, sourceLang: source });
+    if (r.status !== 'translated') {
+      stop = r.status === 'paused' ? { status: 'paused', reason: r.reason, resetsAt: r.resetsAt } : { status: 'unavailable', reason: r.reason };
+      break;
+    }
+    added[m.seq] = r.text.trim();
+    neurons += r.neurons;
+  }
+  if (Object.keys(added).length > 0) {
+    await db
+      .prepare(
+        `INSERT INTO translations (session_id, target_lang, translated_json, neurons, created_by) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (session_id, target_lang) DO UPDATE SET translated_json = json_patch(translations.translated_json, excluded.translated_json),
+           neurons = translations.neurons + excluded.neurons, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+      )
+      .bind(chat.id, target, JSON.stringify(added), neurons, user.id)
+      .run();
+  }
+  const remaining = todo.length - Object.keys(added).length;
+  return c.json({
+    target,
+    translations: { ...done, ...added },
+    skipped,
+    translatedNow: Object.keys(added).length,
+    remaining,
+    status: stop ? stop.status : remaining > 0 ? 'partial' : 'done',
+    ...(stop ? { reason: stop.reason, resetsAt: stop.resetsAt ?? null } : {}),
+  });
+});

@@ -11,6 +11,7 @@ export const PERMISSIONS = [
   'qa.override_session',
   'sop.manage_documents',
   'sop.manage_rules',
+  'sop.approve_rules',
   'reports.view',
   'reports.export',
   'agents.manage',
@@ -20,6 +21,7 @@ export const PERMISSIONS = [
   'usage.view',
   'settings.usage_limits',
   'settings.qa_thresholds',
+  'integrations.manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -38,6 +40,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'users.manage',
     'audit.view',
     'usage.view',
+    'integrations.manage',
   ],
   qa_manager: [
     'dashboard.view',
@@ -49,6 +52,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'qa.override_session',
     'sop.manage_documents',
     'sop.manage_rules',
+    'sop.approve_rules',
     'reports.view',
     'reports.export',
     'usage.view',

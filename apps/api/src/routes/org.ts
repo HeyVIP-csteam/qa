@@ -1,0 +1,192 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { AppEnv } from '../env';
+import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
+import { auditStatement } from '../lib/audit';
+import { HttpError, body, nowIso } from '../lib/http';
+
+/** Teams and agents (the customer-service staff being quality-checked). */
+export const orgRoutes = new Hono<AppEnv>();
+for (const p of ['/teams', '/teams/*', '/agents', '/agents/*', '/people']) orgRoutes.use(p, requireAuth);
+
+const READERS = ['agents.manage', 'chats.view', 'dashboard.view', 'dashboard.view_summary_only', 'reports.view'] as const;
+
+// ---------------------------------------------------------------- teams
+orgRoutes.get('/teams', requirePermission(...READERS), async (c) => {
+  const scope = teamScope(mustUser(c.get('user')));
+  const { results } = await c.env.DB.prepare(
+    `SELECT t.id, t.name, t.status, t.leader_user_id AS leaderUserId, u.name AS leaderName,
+            (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active') AS activeAgents
+       FROM teams t LEFT JOIN users u ON u.id = t.leader_user_id
+      ${scope.all ? '' : 'WHERE t.id = ?1'}
+      ORDER BY t.name`,
+  )
+    .bind(...(scope.all ? [] : [scope.teamId ?? '']))
+    .all();
+  return c.json({ teams: results });
+});
+
+const teamInput = z.object({
+  name: z.string().trim().min(1).max(100),
+  leaderUserId: z.string().min(1).max(64).nullable().optional(),
+  status: z.enum(['active', 'inactive']).optional(),
+});
+
+async function assertLeader(db: D1Database, userId: string | null | undefined) {
+  if (!userId) return;
+  if (!(await db.prepare(`SELECT 1 FROM users WHERE id = ?1 AND status <> 'disabled'`).bind(userId).first())) {
+    throw new HttpError(422, 'LEADER_NOT_FOUND');
+  }
+}
+
+orgRoutes.post('/teams', requirePermission('agents.manage'), async (c) => {
+  const input = await body(c, teamInput);
+  await assertLeader(c.env.DB, input.leaderUserId);
+  if (await c.env.DB.prepare(`SELECT 1 FROM teams WHERE name = ?1`).bind(input.name).first()) throw new HttpError(409, 'TEAM_NAME_IN_USE');
+  const id = crypto.randomUUID();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO teams (id, name, leader_user_id, status) VALUES (?1, ?2, ?3, ?4)`).bind(
+      id,
+      input.name,
+      input.leaderUserId ?? null,
+      input.status ?? 'active',
+    ),
+    auditStatement(c, 'team.created', 'team', id, input),
+  ]);
+  return c.json({ id }, 201);
+});
+
+orgRoutes.patch('/teams/:id', requirePermission('agents.manage'), async (c) => {
+  const id = c.req.param('id');
+  const input = await body(c, teamInput.partial());
+  const t = await c.env.DB.prepare(`SELECT name, leader_user_id, status FROM teams WHERE id = ?1`)
+    .bind(id)
+    .first<{ name: string; leader_user_id: string | null; status: string }>();
+  if (!t) throw new HttpError(404, 'TEAM_NOT_FOUND');
+  await assertLeader(c.env.DB, input.leaderUserId);
+  if (input.name && input.name !== t.name && (await c.env.DB.prepare(`SELECT 1 FROM teams WHERE name = ?1`).bind(input.name).first())) {
+    throw new HttpError(409, 'TEAM_NAME_IN_USE');
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE teams SET name = ?2, leader_user_id = ?3, status = ?4, updated_at = ?5 WHERE id = ?1`).bind(
+      id,
+      input.name ?? t.name,
+      input.leaderUserId === undefined ? t.leader_user_id : input.leaderUserId,
+      input.status ?? t.status,
+      nowIso(),
+    ),
+    auditStatement(c, 'team.updated', 'team', id, { before: t, after: input }),
+  ]);
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- agents
+orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
+  const user = mustUser(c.get('user'));
+  const scope = teamScope(user);
+  const q = z
+    .object({
+      q: z.string().trim().max(100).optional(),
+      teamId: z.string().max(64).optional(),
+      status: z.enum(['active', 'inactive']).optional(),
+    })
+    .parse(c.req.query());
+
+  const where: string[] = [];
+  const args: unknown[] = [];
+  const add = (sql: string, v: unknown) => {
+    args.push(v);
+    where.push(sql.replace('?', `?${args.length}`));
+  };
+  if (!scope.all) add('a.team_id = ?', scope.teamId ?? '');
+  if (q.teamId) add('a.team_id = ?', q.teamId);
+  if (q.status) add('a.status = ?', q.status);
+  if (q.q) {
+    args.push(`%${q.q}%`);
+    where.push(`(a.name LIKE ?${args.length} OR a.agent_code LIKE ?${args.length})`);
+  }
+
+  // Totals come from the pre-aggregated daily_stats table, never from scanning chats.
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.id, a.agent_code AS agentCode, a.name, a.team_id AS teamId, t.name AS teamName,
+            a.supervisor_user_id AS supervisorUserId, s.name AS supervisorName, a.status,
+            COALESCE(SUM(d.chats), 0) AS totalChats,
+            COALESCE(SUM(d.findings), 0) AS totalMistakes,
+            COALESCE(SUM(d.critical), 0) AS criticalMistakes,
+            CASE WHEN COALESCE(SUM(d.chats), 0) > 0 THEN ROUND(SUM(d.score_sum) / SUM(d.chats), 1) END AS qaScore
+       FROM agents a
+       LEFT JOIN teams t ON t.id = a.team_id
+       LEFT JOIN users s ON s.id = a.supervisor_user_id
+       LEFT JOIN daily_stats d ON d.agent_id = a.id
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      GROUP BY a.id
+      ORDER BY a.status, a.name
+      LIMIT 1000`,
+  )
+    .bind(...args)
+    .all();
+  return c.json({ agents: results });
+});
+
+const agentInput = z.object({
+  agentCode: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(100),
+  teamId: z.string().min(1).max(64).nullable().optional(),
+  supervisorUserId: z.string().min(1).max(64).nullable().optional(),
+  status: z.enum(['active', 'inactive']).optional(),
+});
+
+async function assertTeam(db: D1Database, teamId: string | null | undefined) {
+  if (teamId && !(await db.prepare(`SELECT 1 FROM teams WHERE id = ?1`).bind(teamId).first())) throw new HttpError(422, 'TEAM_NOT_FOUND');
+}
+
+orgRoutes.post('/agents', requirePermission('agents.manage'), async (c) => {
+  const input = await body(c, agentInput);
+  await assertTeam(c.env.DB, input.teamId);
+  await assertLeader(c.env.DB, input.supervisorUserId);
+  if (await c.env.DB.prepare(`SELECT 1 FROM agents WHERE agent_code = ?1`).bind(input.agentCode).first()) {
+    throw new HttpError(409, 'AGENT_ID_IN_USE');
+  }
+  const id = crypto.randomUUID();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO agents (id, agent_code, name, team_id, supervisor_user_id, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+    ).bind(id, input.agentCode, input.name, input.teamId ?? null, input.supervisorUserId ?? null, input.status ?? 'active'),
+    auditStatement(c, 'agent.created', 'agent', id, input),
+  ]);
+  return c.json({ id }, 201);
+});
+
+orgRoutes.patch('/agents/:id', requirePermission('agents.manage'), async (c) => {
+  const id = c.req.param('id');
+  // The Agent ID from the source system links imported chats; it cannot be changed here.
+  const input = await body(c, agentInput.omit({ agentCode: true }).partial());
+  const a = await c.env.DB.prepare(`SELECT name, team_id, supervisor_user_id, status FROM agents WHERE id = ?1`)
+    .bind(id)
+    .first<{ name: string; team_id: string | null; supervisor_user_id: string | null; status: string }>();
+  if (!a) throw new HttpError(404, 'AGENT_NOT_FOUND');
+  await assertTeam(c.env.DB, input.teamId);
+  await assertLeader(c.env.DB, input.supervisorUserId);
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE agents SET name = ?2, team_id = ?3, supervisor_user_id = ?4, status = ?5, updated_at = ?6 WHERE id = ?1`,
+    ).bind(
+      id,
+      input.name ?? a.name,
+      input.teamId === undefined ? a.team_id : input.teamId,
+      input.supervisorUserId === undefined ? a.supervisor_user_id : input.supervisorUserId,
+      input.status ?? a.status,
+      nowIso(),
+    ),
+    auditStatement(c, 'agent.updated', 'agent', id, { before: a, after: input }),
+  ]);
+  return c.json({ ok: true });
+});
+
+// Lightweight user list for pickers (team leader / supervisor). Names only.
+orgRoutes.get('/people', requirePermission('agents.manage', 'users.manage'), async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, name, role, team_id AS teamId FROM users WHERE status = 'active' ORDER BY name`,
+  ).all();
+  return c.json({ people: results });
+});

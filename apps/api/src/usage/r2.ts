@@ -15,9 +15,24 @@ export async function guardedR2Put(
   bucket: R2Bucket,
   db: D1Database,
   guard: UsageGuard,
-  p: { key: string; body: ArrayBuffer | Uint8Array | string; kind: FileKind; sha256?: string; userId?: string; contentType?: string },
+  p: {
+    key: string;
+    /** A stream must come with its exact size (e.g. a request body with Content-Length). */
+    body: ArrayBuffer | Uint8Array | string | ReadableStream;
+    size?: number;
+    kind: FileKind;
+    sha256?: string;
+    userId?: string;
+    contentType?: string;
+  },
 ): Promise<PutOutcome> {
-  const size = typeof p.body === 'string' ? new TextEncoder().encode(p.body).byteLength : p.body.byteLength;
+  const size =
+    p.body instanceof ReadableStream
+      ? (p.size ?? NaN)
+      : typeof p.body === 'string'
+        ? new TextEncoder().encode(p.body).byteLength
+        : p.body.byteLength;
+  if (!Number.isFinite(size) || size < 0) throw new Error('guardedR2Put: a stream needs its size');
 
   // Storage is tracked as current bytes stored, using the files table as the source of truth.
   const stored = await db
@@ -34,7 +49,8 @@ export async function guardedR2Put(
   if (!op.ok) return { ok: false, code: 'USAGE_LIMIT_REACHED', metric: 'r2_class_a_ops', resetsAt: op.resetsAt };
 
   try {
-    await bucket.put(p.key, p.body, p.contentType ? { httpMetadata: { contentType: p.contentType } } : undefined);
+    const body = p.body instanceof ReadableStream ? p.body.pipeThrough(new FixedLengthStream(size)) : p.body;
+    await bucket.put(p.key, body, p.contentType ? { httpMetadata: { contentType: p.contentType } } : undefined);
   } catch (err) {
     // A failed request may still be counted by Cloudflare; keep the operation as used.
     await guard.settle(op.reservation, 1);

@@ -21,7 +21,7 @@ describe('seed generator', () => {
     const rows = sql.split('\n').filter((l) => l.startsWith('INSERT OR IGNORE INTO chat_sessions'));
     expect(rows).toHaveLength(25);
     for (const row of rows.slice(0, 5)) {
-      const m = row.match(/'(\[\{.*\}\])', '([0-9a-f]{64})'\);$/);
+      const m = row.match(/'(\[\{.*\}\])', '([0-9a-f]{64})'/);
       expect(m).not.toBeNull();
       const messages = JSON.parse(m![1]!.replaceAll("''", "'")) as ChatMessage[];
       expect(canonicalMessagesJson(messages)).toBe(m![1]!.replaceAll("''", "'"));

@@ -73,3 +73,34 @@ describe('RBAC defaults', () => {
     expect(hasPermission('viewer', 'chats.view')).toBe(false);
   });
 });
+
+import { detectLanguage } from '../src/canonical';
+describe('detectLanguage', () => {
+  it('recognises the main scripts', () => {
+    expect(detectLanguage('您好，请问有什么可以帮您？')).toBe('zh');
+    expect(detectLanguage('Hello, how can I help you today?')).toBe('en');
+    expect(detectLanguage('こんにちは、ご用件は何でしょうか')).toBe('ja');
+    expect(detectLanguage('안녕하세요 무엇을 도와드릴까요')).toBe('ko');
+    expect(detectLanguage('Xin chào, tôi có thể giúp gì cho bạn không ạ')).toBe('vi');
+    expect(detectLanguage('สวัสดีครับ มีอะไรให้ช่วยไหม')).toBe('th');
+    expect(detectLanguage('您好 order 88231904 refund 7 days')).toBe('zh');
+  });
+  it('recognises South Asian scripts used in the INR / PKR workspaces', () => {
+    expect(detectLanguage('नमस्ते, मैं आपकी कैसे मदद कर सकता हूँ?')).toBe('hi');
+    expect(detectLanguage('আমার টাকা এখনো আসেনি')).toBe('bn');
+    expect(detectLanguage('میرا ڈپازٹ ابھی تک نہیں آیا')).toBe('ur');
+    expect(detectLanguage('வணக்கம், உதவி வேண்டும்')).toBe('ta');
+    expect(detectLanguage('Bhai mera deposit nahi aaya')).toBe('en'); // romanised Hindi/Urdu cannot be told apart by script
+    expect(detectLanguage('deposit ID 99812 नहीं आया')).toBe('hi');
+  });
+});
+
+import { isRomanizedSouthAsian } from '../src/canonical';
+describe('isRomanizedSouthAsian', () => {
+  it('spots romanised Hindi / Urdu but not English', () => {
+    for (const t of ['Sir mera deposit abhi tak nahi aaya, 2 ghante ho gaye', 'Bhai paisa nahi aaya', 'kya hua?', 'aapka UTR number kya hai', 'Mujhe withdrawal chahiye jaldi', 'ok bhai'])
+      expect(isRomanizedSouthAsian(t), t).toBe(true);
+    for (const t of ['Please share your UTR number.', 'Do you have the main account?', 'Thank you, have a nice day', 'I will do it', 'ok', '12345', 'मेरा पैसा नहीं आया'])
+      expect(isRomanizedSouthAsian(t), t).toBe(false);
+  });
+});

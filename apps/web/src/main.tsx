@@ -1,37 +1,70 @@
-import { StrictMode } from 'react';
+import type { Permission } from '@icx/shared';
+import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Navigate, RouterProvider, createBrowserRouter } from 'react-router';
-import { AppShell } from './components/AppShell';
-import { Placeholder } from './pages/Placeholder';
+import { AppShell, RequirePermission } from './components/AppShell';
+import { AuthProvider } from './lib/auth';
+import { Account } from './pages/Account';
+import { Agents } from './pages/Agents';
+import { Dashboard } from './pages/Dashboard';
+import { Login } from './pages/Login';
+import { NotFound } from './pages/Placeholder';
+import { SetPassword } from './pages/SetPassword';
 import { Setup } from './pages/Setup';
 import { SystemStatus } from './pages/SystemStatus';
+import { AuditLogs } from './pages/admin/AuditLogs';
+import { IcxConnection } from './pages/admin/IcxConnection';
+import { Monitoring } from './pages/monitoring/Monitoring';
+import { SopDocument } from './pages/sop/SopDocument';
+import { SopList } from './pages/sop/SopList';
+import { Reports } from './pages/reports/Reports';
+import { Permissions } from './pages/admin/Permissions';
+import { Settings } from './pages/admin/Settings';
+import { Usage } from './pages/admin/Usage';
+import { Users } from './pages/admin/Users';
 import './index.css';
 
+const guard = (anyOf: Permission[], el: ReactNode) => <RequirePermission anyOf={anyOf}>{el}</RequirePermission>;
+
 const router = createBrowserRouter([
+  // Public pages
+  { path: '/login', element: <Login /> },
+  { path: '/activate', element: <SetPassword mode="activate" /> },
+  { path: '/reset', element: <SetPassword mode="reset" /> },
+  { path: '/setup', element: <Setup /> },
+  // Signed-in pages
   {
     path: '/',
     element: <AppShell />,
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
-      { path: 'dashboard', element: <Placeholder title="Dashboard" milestone={4} /> },
-      { path: 'monitoring', element: <Placeholder title="Chat Monitoring" milestone={6} /> },
-      { path: 'review', element: <Placeholder title="Review Queue" milestone={6} /> },
-      { path: 'imports', element: <Placeholder title="Chat Import" milestone={5} /> },
-      { path: 'sop', element: <Placeholder title="SOP Management" milestone={7} /> },
-      { path: 'reports', element: <Placeholder title="QA Reports" milestone={10} /> },
-      { path: 'agents', element: <Placeholder title="Agents & Teams" milestone={3} /> },
-      { path: 'admin/users', element: <Placeholder title="Users & Roles" milestone={3} /> },
-      { path: 'admin/usage', element: <Placeholder title="Free-tier Usage" milestone={4} /> },
-      { path: 'admin/settings', element: <Placeholder title="Settings" milestone={4} /> },
+      { path: 'dashboard', element: guard(['dashboard.view', 'dashboard.view_summary_only'], <Dashboard />) },
+      { path: 'monitoring', element: guard(['chats.view'], <Monitoring mode="all" />) },
+      { path: 'monitoring/:chatId', element: guard(['chats.view'], <Monitoring mode="all" />) },
+      { path: 'review', element: guard(['qa.review'], <Monitoring mode="review" />) },
+      { path: 'review/:chatId', element: guard(['qa.review'], <Monitoring mode="review" />) },
+      { path: 'sop', element: guard(['sop.manage_documents', 'sop.manage_rules', 'sop.approve_rules'], <SopList />) },
+      { path: 'sop/:docId', element: guard(['sop.manage_documents', 'sop.manage_rules', 'sop.approve_rules'], <SopDocument />) },
+      { path: 'reports', element: guard(['reports.view'], <Reports />) },
+      { path: 'agents', element: guard(['agents.manage', 'chats.view', 'dashboard.view'], <Agents />) },
+      { path: 'admin/users', element: guard(['users.manage'], <Users />) },
+      { path: 'admin/permissions', element: guard(['permissions.manage'], <Permissions />) },
+      { path: 'admin/audit-logs', element: guard(['audit.view'], <AuditLogs />) },
+      { path: 'admin/icx', element: guard(['integrations.manage'], <IcxConnection />) },
+      { path: 'admin/integrations', element: <Navigate to="/admin/icx" replace /> },
+      { path: 'admin/usage', element: guard(['usage.view'], <Usage />) },
+      { path: 'admin/settings', element: guard(['settings.usage_limits', 'settings.qa_thresholds'], <Settings />) },
+      { path: 'account', element: <Account /> },
       { path: 'system', element: <SystemStatus /> },
-      { path: 'setup', element: <Setup /> },
-      { path: '*', element: <Placeholder title="Not found" milestone={0} /> },
+      { path: '*', element: <NotFound /> },
     ],
   },
 ]);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
   </StrictMode>,
 );

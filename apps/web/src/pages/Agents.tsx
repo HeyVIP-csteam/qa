@@ -1,0 +1,337 @@
+import { Pencil, Plus, Search } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Alert, Badge, Button, Field, Input, Modal, PageHeader, Select } from '../components/ui';
+import { api, errorMessage } from '../lib/api';
+import { useAuth } from '../lib/auth';
+
+interface Agent {
+  id: string;
+  agentCode: string;
+  name: string;
+  teamId: string | null;
+  teamName: string | null;
+  supervisorUserId: string | null;
+  supervisorName: string | null;
+  status: 'active' | 'inactive';
+  totalChats: number;
+  totalMistakes: number;
+  criticalMistakes: number;
+  qaScore: number | null;
+}
+interface Team {
+  id: string;
+  name: string;
+  status: 'active' | 'inactive';
+  leaderUserId: string | null;
+  leaderName: string | null;
+  activeAgents: number;
+}
+interface Person {
+  id: string;
+  name: string;
+  role: string;
+}
+
+export function Agents() {
+  const { can } = useAuth();
+  const manage = can('agents.manage');
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [filters, setFilters] = useState({ q: '', teamId: '', status: '' });
+  const [error, setError] = useState<string | null>(null);
+  const [editAgent, setEditAgent] = useState<Agent | 'new' | null>(null);
+  const [editTeam, setEditTeam] = useState<Team | 'new' | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
+      const [a, t] = await Promise.all([api<{ agents: Agent[] }>(`/agents?${qs}`), api<{ teams: Team[] }>('/teams')]);
+      setAgents(a.agents);
+      setTeams(t.teams);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, [filters]);
+  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    if (manage) api<{ people: Person[] }>('/people').then((r) => setPeople(r.people), () => undefined);
+  }, [manage]);
+
+  return (
+    <div className="space-y-8 p-8">
+      <PageHeader
+        title="Agents & Teams"
+        description="The customer-service agents whose chats are quality-checked. Totals update as chats are imported and evaluated."
+        actions={
+          manage && (
+            <>
+              <Button onClick={() => setEditTeam('new')}>
+                <Plus className="size-4" /> Add team
+              </Button>
+              <Button variant="primary" onClick={() => setEditAgent('new')}>
+                <Plus className="size-4" /> Add agent
+              </Button>
+            </>
+          )
+        }
+      />
+      {error && <Alert>{error}</Alert>}
+
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-slate-700">Teams</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {teams.map((t) => (
+            <div key={t.id} className="rounded-lg border border-slate-200 bg-white p-4">
+              <div className="flex items-start justify-between">
+                <div>
+                  <div className="font-medium">{t.name}</div>
+                  <div className="text-xs text-slate-500">Leader: {t.leaderName ?? '—'}</div>
+                </div>
+                {manage && (
+                  <button className="rounded p-1 text-slate-400 hover:bg-slate-100" onClick={() => setEditTeam(t)} aria-label={`Edit ${t.name}`}>
+                    <Pencil className="size-4" />
+                  </button>
+                )}
+              </div>
+              <div className="mt-3 flex items-center gap-2 text-sm">
+                <span className="text-2xl font-semibold">{t.activeAgents}</span>
+                <span className="text-slate-500">active agents</span>
+                {t.status === 'inactive' && <Badge>inactive</Badge>}
+              </div>
+            </div>
+          ))}
+          {teams.length === 0 && <p className="text-sm text-slate-500">No teams yet.</p>}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" />
+            <Input placeholder="Search name or Agent ID" className="w-64 pl-8" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+          </div>
+          {teams.length > 1 && (
+            <Select className="w-48" value={filters.teamId} onChange={(e) => setFilters({ ...filters, teamId: e.target.value })}>
+              <option value="">All teams</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          )}
+          <Select className="w-36" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </Select>
+        </div>
+        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3 font-medium">Agent ID</th>
+                <th className="px-4 py-3 font-medium">Name</th>
+                <th className="px-4 py-3 font-medium">Team</th>
+                <th className="px-4 py-3 font-medium">Supervisor</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 text-right font-medium">Total chats</th>
+                <th className="px-4 py-3 text-right font-medium">QA score</th>
+                <th className="px-4 py-3 text-right font-medium">Mistakes</th>
+                <th className="px-4 py-3 text-right font-medium">Critical</th>
+                {manage && <th className="px-4 py-3" />}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {agents.map((a) => (
+                <tr key={a.id} className={a.status === 'inactive' ? 'text-slate-400' : ''}>
+                  <td className="px-4 py-2.5 font-mono text-xs">{a.agentCode}</td>
+                  <td className="px-4 py-2.5 font-medium">{a.name}</td>
+                  <td className="px-4 py-2.5">{a.teamName ?? '—'}</td>
+                  <td className="px-4 py-2.5">{a.supervisorName ?? '—'}</td>
+                  <td className="px-4 py-2.5">
+                    <Badge tone={a.status === 'active' ? 'green' : 'slate'}>{a.status}</Badge>
+                  </td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{a.totalChats}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{a.qaScore ?? '—'}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{a.totalMistakes}</td>
+                  <td className={`px-4 py-2.5 text-right tabular-nums ${a.criticalMistakes > 0 ? 'font-semibold text-red-600' : ''}`}>
+                    {a.criticalMistakes}
+                  </td>
+                  {manage && (
+                    <td className="px-4 py-2.5 text-right">
+                      <Button variant="ghost" onClick={() => setEditAgent(a)} title="Edit">
+                        <Pencil className="size-4" />
+                      </Button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+              {agents.length === 0 && (
+                <tr>
+                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                    No agents found. Agents are also created automatically when chats are imported.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {editAgent && (
+        <AgentForm
+          agent={editAgent === 'new' ? null : editAgent}
+          teams={teams}
+          people={people}
+          onClose={() => setEditAgent(null)}
+          onSaved={() => {
+            setEditAgent(null);
+            void load();
+          }}
+        />
+      )}
+      {editTeam && (
+        <TeamForm
+          team={editTeam === 'new' ? null : editTeam}
+          people={people}
+          onClose={() => setEditTeam(null)}
+          onSaved={() => {
+            setEditTeam(null);
+            void load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | null; teams: Team[]; people: Person[]; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({
+    agentCode: agent?.agentCode ?? '',
+    name: agent?.name ?? '',
+    teamId: agent?.teamId ?? '',
+    supervisorUserId: agent?.supervisorUserId ?? '',
+    status: agent?.status ?? 'active',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const payload = { name: f.name, teamId: f.teamId || null, supervisorUserId: f.supervisorUserId || null, status: f.status };
+      if (agent) await api(`/agents/${agent.id}`, { method: 'PATCH', json: payload });
+      else await api('/agents', { json: { ...payload, agentCode: f.agentCode } });
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={agent ? `Edit ${agent.name}` : 'Add agent'} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Agent ID" hint={agent ? 'The Agent ID links imported chats and cannot be changed.' : 'Exactly as it appears in your chat system.'}>
+          <Input required disabled={Boolean(agent)} value={f.agentCode} onChange={(e) => setF({ ...f, agentCode: e.target.value })} />
+        </Field>
+        <Field label="Name">
+          <Input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        </Field>
+        <Field label="Team">
+          <Select value={f.teamId} onChange={(e) => setF({ ...f, teamId: e.target.value })}>
+            <option value="">No team</option>
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Supervisor">
+          <Select value={f.supervisorUserId} onChange={(e) => setF({ ...f, supervisorUserId: e.target.value })}>
+            <option value="">None</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Status">
+          <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as Agent['status'] })}>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive (kept for history)</option>
+          </Select>
+        </Field>
+        {error && <Alert>{error}</Alert>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={busy}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function TeamForm({ team, people, onClose, onSaved }: { team: Team | null; people: Person[]; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ name: team?.name ?? '', leaderUserId: team?.leaderUserId ?? '', status: team?.status ?? 'active' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const payload = { name: f.name, leaderUserId: f.leaderUserId || null, status: f.status };
+      if (team) await api(`/teams/${team.id}`, { method: 'PATCH', json: payload });
+      else await api('/teams', { json: payload });
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={team ? `Edit ${team.name}` : 'Add team'} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Team name">
+          <Input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        </Field>
+        <Field label="Team leader" hint="Give the person the Team Leader role and this team in Users & Roles so they can sign in and see it.">
+          <Select value={f.leaderUserId} onChange={(e) => setF({ ...f, leaderUserId: e.target.value })}>
+            <option value="">None</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Status">
+          <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as Team['status'] })}>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </Select>
+        </Field>
+        {error && <Alert>{error}</Alert>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={busy}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

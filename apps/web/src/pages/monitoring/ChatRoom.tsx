@@ -1,0 +1,264 @@
+import { AlertTriangle, Bot, Check, Copy, Info, Languages } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { api, errorMessage } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import { cn } from '../../lib/cn';
+import { counts, dayLabel, duration, effectiveSeverity, SEVERITY_ORDER, severityColor, timeOnly, type ChatDetail, type Finding, type Message } from './shared';
+
+export function ChatRoom({
+  detail,
+  selectedSeq,
+  onSelectSeq,
+}: {
+  detail: ChatDetail;
+  selectedSeq: number | null;
+  onSelectSeq: (seq: number | null) => void;
+}) {
+  const { chat, messages, findings } = detail;
+  const listRef = useRef<HTMLDivElement>(null);
+  const { can } = useAuth();
+  const [tr, setTr] = useState<TranslationState>(emptyTranslation);
+  useEffect(() => setTr(emptyTranslation), [chat.id]);
+  const bySeq = new Map<number, Finding[]>();
+  for (const f of findings) (bySeq.get(f.messageSeq) ?? bySeq.set(f.messageSeq, []).get(f.messageSeq)!).push(f);
+
+  // Scroll the selected message into view (from a finding click or a ?seq= link).
+  useEffect(() => {
+    if (selectedSeq == null) return;
+    listRef.current?.querySelector(`[data-seq="${selectedSeq}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [selectedSeq, chat.id]);
+  useEffect(() => {
+    if (selectedSeq == null && listRef.current) listRef.current.scrollTop = 0;
+  }, [chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <section className="flex min-w-0 flex-1 flex-col bg-slate-50" aria-label="Chat">
+      <header className="border-b border-slate-200 bg-white px-5 py-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-base font-semibold">
+            {chat.agent.name}
+            <span className="ml-2 text-xs font-normal text-slate-500">
+              {chat.agent.code}
+              {chat.agent.team ? ` · ${chat.agent.team}` : ''}
+            </span>
+          </h2>
+          <CopyId id={chat.externalChatId} />
+        </div>
+        <p className="mt-0.5 text-xs text-slate-500">
+          {[chat.workspace, chat.brand, chat.channel].filter(Boolean).join(' · ')}
+          {chat.workspace || chat.brand || chat.channel ? ' · ' : ''}
+          {new Date(chat.startedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} – {timeOnly(chat.endedAt)} (
+          {duration(chat.startedAt, chat.endedAt)}) · {chat.messageCount} messages
+          {chat.language ? ` · language: ${chat.language}` : ''}
+          {chat.customerRef ? ` · customer #${chat.customerRef}` : ''}
+        </p>
+        {can('chats.translate') && <TranslateBar chatId={chat.id} state={tr} setState={setTr} />}
+      </header>
+
+      <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
+        {chat.archived && (
+          <p className="flex items-center gap-2 rounded-md bg-white p-3 text-sm text-slate-600">
+            <Info className="size-4" aria-hidden /> This chat was archived; its messages are no longer kept in the database.
+          </p>
+        )}
+        {messages.map((m, i) => {
+          const prev = messages[i - 1];
+          const newDay = !prev || new Date(prev.sentAt).toDateString() !== new Date(m.sentAt).toDateString();
+          return (
+            <Fragment key={m.seq}>
+              {newDay && (
+                <div className="sticky top-0 z-10 flex justify-center py-1">
+                  <span className="rounded-full bg-slate-200/90 px-3 py-0.5 text-[11px] font-medium text-slate-600">{dayLabel(m.sentAt)}</span>
+                </div>
+              )}
+              <Bubble
+                m={m}
+                translation={tr.show ? tr.translations[m.seq] : undefined}
+                findings={bySeq.get(m.seq) ?? []}
+                selected={selectedSeq === m.seq}
+                onSelect={() => onSelectSeq(selectedSeq === m.seq ? null : m.seq)}
+              />
+            </Fragment>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function CopyId({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 hover:text-slate-800"
+      onClick={async () => {
+        await navigator.clipboard.writeText(id);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1200);
+      }}
+      title="Copy ICX chat ID"
+    >
+      {id.length > 24 ? `${id.slice(0, 8)}…${id.slice(-6)}` : id}
+      {copied ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+      <span className="sr-only">{copied ? 'Copied' : 'Copy chat ID'}</span>
+    </button>
+  );
+}
+
+function Translated({ text }: { text: string }) {
+  return (
+    <div className="mt-1.5 border-t border-dashed border-slate-300 pt-1 text-[13px] italic text-slate-600">
+      <span className="mr-1 not-italic text-[10px] font-medium uppercase tracking-wide text-slate-400">Machine translation</span>
+      {text}
+    </div>
+  );
+}
+
+function Bubble({ m, translation, findings, selected, onSelect }: { m: Message; translation?: string; findings: Finding[]; selected: boolean; onSelect: () => void }) {
+  const active = findings.filter(counts);
+  const worst = active.map(effectiveSeverity).sort((a, b) => SEVERITY_ORDER.indexOf(a) - SEVERITY_ORDER.indexOf(b))[0];
+  const marker = findings.length > 0 && (
+    <button onClick={onSelect} className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 hover:underline">
+      {worst && <span className="size-2 rounded-sm" style={{ background: severityColor(worst) }} aria-hidden />}
+      {findings.length} finding{findings.length > 1 ? 's' : ''}
+      {active.length < findings.length ? ` (${findings.length - active.length} rejected)` : ''}
+    </button>
+  );
+  const ring = selected ? 'ring-2 ring-brand-500 ring-offset-2 ring-offset-slate-50' : '';
+  const outline = worst ? { boxShadow: `inset 3px 0 0 ${severityColor(worst)}` } : undefined;
+
+  if (m.sender === 'system') {
+    return (
+      <div data-seq={m.seq} className="flex flex-col items-center py-1">
+        <span className={cn('max-w-[80%] rounded-md bg-slate-200/70 px-3 py-1 text-center text-xs text-slate-600', ring)}>
+          {m.content}
+          {translation && <Translated text={translation} />}
+        </span>
+        {marker}
+      </div>
+    );
+  }
+  const mine = m.sender === 'agent';
+  return (
+    <div data-seq={m.seq} className={cn('flex flex-col', mine ? 'items-end' : 'items-start')}>
+      <div
+        onClick={findings.length ? onSelect : undefined}
+        style={outline}
+        className={cn(
+          'max-w-[75%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm shadow-sm',
+          mine ? 'rounded-br-md bg-brand-50 text-slate-900' : m.sender === 'bot' ? 'rounded-bl-md border border-dashed border-slate-300 bg-white text-slate-700' : 'rounded-bl-md bg-white text-slate-900',
+          findings.length > 0 && 'cursor-pointer',
+          ring,
+        )}
+      >
+        <div className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-slate-500">
+          {m.sender === 'bot' && <Bot className="size-3" aria-hidden />}
+          {m.senderName}
+          <span className="font-normal text-slate-400">#{m.seq}</span>
+        </div>
+        {m.content}
+        {translation && <Translated text={translation} />}
+        <div className="mt-0.5 text-right text-[10px] text-slate-400">{timeOnly(m.sentAt)}</div>
+      </div>
+      {marker}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ translation
+
+interface TranslationState {
+  loaded: boolean;
+  target: string;
+  targets: string[];
+  translations: Record<string, string>;
+  skipped: Record<string, string>;
+  remaining: number;
+  busy: boolean;
+  show: boolean;
+  warning: string | null;
+}
+const emptyTranslation: TranslationState = { loaded: false, target: '', targets: [], translations: {}, skipped: {}, remaining: 0, busy: false, show: true, warning: null };
+
+const fmtReset = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'the daily reset (08:00 Taipei)');
+function pauseText(reason: string, resetsAt?: string | null) {
+  if (reason === 'USER_LIMIT_REACHED') return `You have used your personal translation limit for today. It resets at ${fmtReset(resetsAt)}.`;
+  if (reason === 'AI_BINDING_MISSING') return 'Translation is not available: Workers AI is not connected to this site.';
+  if (reason === 'PROVIDER_ERROR') return 'The translation service did not answer. Try again in a moment.';
+  return `Today's free translation allowance is used up, so translation is paused until ${fmtReset(resetsAt)}. No paid service is used.`;
+}
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function TranslateBar({ chatId, state, setState }: { chatId: string; state: TranslationState; setState: (f: (s: TranslationState) => TranslationState) => void }) {
+  // Cached translations are free: load them when the chat opens.
+  useEffect(() => {
+    let alive = true;
+    api<{ target: string; targets: string[]; translations: Record<string, string>; skipped: Record<string, string>; remaining: number }>(`/chats/${chatId}/translation`).then(
+      (r) => alive && setState((s) => ({ ...s, loaded: true, target: r.target, targets: r.targets, translations: r.translations, skipped: r.skipped, remaining: r.remaining })),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [chatId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function changeTarget(target: string) {
+    setState((s) => ({ ...s, target, translations: {}, warning: null }));
+    const r = await api<{ translations: Record<string, string>; skipped: Record<string, string>; remaining: number }>(`/chats/${chatId}/translation?target=${target}`);
+    setState((s) => ({ ...s, translations: r.translations, skipped: r.skipped, remaining: r.remaining }));
+  }
+
+  async function run() {
+    setState((s) => ({ ...s, busy: true, show: true, warning: null }));
+    try {
+      for (let i = 0; i < 25; i++) {
+        const r = await api<{ status: string; translations: Record<string, string>; skipped: Record<string, string>; remaining: number; reason?: string; resetsAt?: string | null }>(
+          `/chats/${chatId}/translate`,
+          { json: { target: state.target } },
+        );
+        setState((s) => ({ ...s, translations: r.translations, skipped: r.skipped, remaining: r.remaining, warning: r.reason ? pauseText(r.reason, r.resetsAt) : null }));
+        if (r.status !== 'partial') break;
+      }
+    } catch (e) {
+      setState((s) => ({ ...s, warning: errorMessage(e) }));
+    } finally {
+      setState((s) => ({ ...s, busy: false }));
+    }
+  }
+
+  if (!state.loaded) return null;
+  const count = Object.keys(state.translations).length;
+  const unsupported = Object.values(state.skipped).filter((v) => v === 'not_supported').length;
+  return (
+    <div className="mt-2 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Languages className="size-4 text-slate-500" aria-hidden />
+        <select aria-label="Translate to" value={state.target} disabled={state.busy} onChange={(e) => void changeTarget(e.target.value)} className="h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs">
+          {state.targets.map((t) => (
+            <option key={t} value={t}>
+              {cap(t)}
+            </option>
+          ))}
+        </select>
+        {state.remaining > 0 && (
+          <button onClick={() => void run()} disabled={state.busy} className="rounded-md bg-brand-600 px-2.5 py-1 font-medium text-white hover:bg-brand-700 disabled:opacity-60">
+            {state.busy ? `Translating… ${count} done` : count ? `Translate the rest (${state.remaining})` : `Translate (${state.remaining} messages)`}
+          </button>
+        )}
+        {count > 0 && (
+          <label className="flex items-center gap-1 text-slate-600">
+            <input type="checkbox" className="size-3.5 accent-brand-600" checked={state.show} onChange={(e) => setState((s) => ({ ...s, show: e.target.checked }))} />
+            Show translations ({count})
+          </label>
+        )}
+        {state.remaining === 0 && count === 0 && <span className="text-slate-500">Nothing to translate: the messages are already in {cap(state.target)}.</span>}
+        {unsupported > 0 && <span className="text-slate-500">{unsupported} message(s) are in a language the translator does not support.</span>}
+      </div>
+      {state.warning && (
+        <p role="alert" className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden /> {state.warning}
+        </p>
+      )}
+    </div>
+  );
+}

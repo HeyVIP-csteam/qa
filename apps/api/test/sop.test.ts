@@ -1,0 +1,186 @@
+import { env } from 'cloudflare:test';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { app } from '../src/app';
+import { loginAs, req } from './auth-helpers';
+
+const V1_TEXT = {
+  format: 'docx',
+  pageCount: null,
+  blocks: [
+    { id: 'b1', page: null, section: null, kind: 'heading', text: 'Deposit not received' },
+    { id: 'b2', page: null, section: 'Deposit not received', kind: 'paragraph', text: 'Agents must ask the customer for the UTR number. Refunds take 7 working days.' },
+    { id: 'b3', page: null, section: 'Deposit not received', kind: 'paragraph', text: 'Never promise a bonus to the customer.' },
+  ],
+};
+// v2: the refund sentence changed, the UTR and bonus sentences stayed.
+const V2_TEXT = {
+  ...V1_TEXT,
+  blocks: [
+    V1_TEXT.blocks[0],
+    { id: 'b2', page: null, section: 'Deposit not received', kind: 'paragraph', text: 'Agents must ask the customer for the UTR number. Refunds take 5 working days.' },
+    V1_TEXT.blocks[2],
+  ],
+};
+const SHA = 'a'.repeat(64);
+
+let manager: string;
+let reviewer: string;
+let admin: string;
+let docId: string;
+let v1: string;
+
+const latestRuleSet = async () => {
+  const r = await env.DB.prepare(`SELECT version, rules_snapshot_json FROM rule_sets ORDER BY version DESC LIMIT 1`).first<{ version: number; rules_snapshot_json: string }>();
+  return { version: r?.version ?? 0, codes: r ? (JSON.parse(r.rules_snapshot_json) as { ruleCode: string }[]).map((x) => x.ruleCode) : [] };
+};
+
+beforeAll(async () => {
+  manager = (await loginAs('qa_manager')).cookie;
+  reviewer = (await loginAs('qa_reviewer')).cookie;
+  admin = (await loginAs('admin')).cookie;
+});
+
+describe('SOP documents and versions', () => {
+  it('creates a document; the first version goes live; the original file is stored and downloadable', async () => {
+    const d = await req(admin, '/api/sop/documents', { method: 'POST', json: { code: 'dep', title: 'Deposit issues', category: 'Payments' } });
+    expect(d.status).toBe(201);
+    docId = ((await d.json()) as { id: string }).id;
+    expect((await req(admin, '/api/sop/documents', { method: 'POST', json: { code: 'DEP', title: 'x' } })).status).toBe(409);
+
+    const v = await req(admin, `/api/sop/documents/${docId}/versions`, { method: 'POST', json: { fileName: 'Deposit SOP.docx', fileType: 'docx', fileSize: 11, sha256: SHA, text: V1_TEXT } });
+    expect(v.status).toBe(201);
+    const vb = (await v.json()) as { id: string; versionNo: number; status: string; uploadPath: string };
+    expect(vb).toMatchObject({ versionNo: 1, status: 'active' });
+    v1 = vb.id;
+
+    const bytes = new TextEncoder().encode('hello world');
+    const up = await app.request(
+      vb.uploadPath,
+      { method: 'PUT', headers: { cookie: admin, 'content-type': 'application/octet-stream', 'x-icx-upload': '1', 'content-length': String(bytes.length) }, body: bytes },
+      env,
+    );
+    expect(up.status).toBe(200);
+    const dl = await req(admin, `/api/sop/versions/${v1}/file`);
+    expect(await dl.text()).toBe('hello world');
+    expect(dl.headers.get('content-disposition')).toContain('Deposit%20SOP.docx');
+    // Raw uploads without the upload header are refused (CSRF guard).
+    expect((await app.request(vb.uploadPath, { method: 'PUT', headers: { cookie: admin, 'content-type': 'application/octet-stream' }, body: bytes }, env)).status).toBe(415);
+
+    const text = (await (await req(manager, `/api/sop/versions/${v1}/text`)).json()) as { blocks: unknown[] };
+    expect(text.blocks).toHaveLength(3);
+    const detail = (await (await req(manager, `/api/sop/documents/${docId}`)).json()) as { versions: { clauseCount: number; candidateCount: number; hasFile: boolean }[] };
+    expect(detail.versions[0]).toMatchObject({ clauseCount: 4, candidateCount: 3, hasFile: true });
+  });
+
+  it('refuses a version with no text (e.g. a scanned PDF)', async () => {
+    const r = await req(admin, `/api/sop/documents/${docId}/versions`, {
+      method: 'POST',
+      json: { fileName: 'scan.pdf', fileType: 'pdf', fileSize: 10, sha256: SHA, text: { format: 'pdf', pageCount: 3, blocks: [{ id: 'b1', page: 1, section: null, kind: 'paragraph', text: '   ' }] } },
+    });
+    expect(r.status).toBe(422);
+    expect(await r.json()).toMatchObject({ error: 'SOP_NO_TEXT' });
+  });
+});
+
+describe('SOP rules', () => {
+  let utrRule: string;
+  let refundRule: string;
+  let bonusRule: string;
+
+  it('never accepts a source sentence that is not in the SOP', async () => {
+    const r = await req(manager, `/api/sop/versions/${v1}/rules`, {
+      method: 'POST',
+      json: { excerpt: 'Agents may offer a 10% bonus.', title: 'x', category: 'sop_violation', severity: 'major' },
+    });
+    expect(r.status).toBe(422);
+    expect(await r.json()).toMatchObject({ error: 'EXCERPT_NOT_IN_SOP' });
+  });
+
+  it('creates rules with codes per document; a rule without a type stays a candidate', async () => {
+    const mk = async (json: object) => (await (await req(manager, `/api/sop/versions/${v1}/rules`, { method: 'POST', json })).json()) as { id: string; ruleCode: string };
+    const a = await mk({
+      excerpt: 'Agents must ask the customer for the UTR number.',
+      title: 'Ask for UTR',
+      category: 'incorrect_process',
+      severity: 'major',
+      ruleType: 'trigger_response',
+      definition: { triggers: ['deposit not received', 'deposit nahi'], responses: ['UTR'] },
+    });
+    const b = await mk({ excerpt: 'Refunds take 7 working days.', title: 'Refund time', category: 'wrong_information', severity: 'critical', ruleType: 'fact_value', definition: { topics: ['refund'], correctValues: ['7 working days'] } });
+    const c = await mk({ excerpt: 'never promise a bonus to the customer', title: 'No bonus promises', category: 'sop_violation', severity: 'critical' });
+    expect([a.ruleCode, b.ruleCode, c.ruleCode]).toEqual(['SOP-DEP-001', 'SOP-DEP-002', 'SOP-DEP-003']);
+    utrRule = a.id;
+    refundRule = b.id;
+    bonusRule = c.id;
+    const bad = await req(manager, `/api/sop/versions/${v1}/rules`, { method: 'POST', json: { excerpt: 'Refunds take 7 working days.', title: 'x', category: 'other', severity: 'minor', ruleType: 'forbidden_phrase', definition: { phrases: [] } } });
+    expect(bad.status).toBe(422);
+    expect(await bad.json()).toMatchObject({ error: 'RULE_DEFINITION_INVALID' });
+  });
+
+  it('approval needs sop.approve_rules and puts the rule into the rule set', async () => {
+    expect((await req(reviewer, `/api/sop/rules/${utrRule}/approve`, { method: 'POST' })).status).toBe(403);
+    expect((await req(manager, `/api/sop/rules/${bonusRule}/approve`, { method: 'POST' })).status).toBe(409); // candidate: no type yet
+    expect((await req(manager, `/api/sop/rules/${utrRule}/approve`, { method: 'POST' })).status).toBe(200);
+    expect((await req(manager, `/api/sop/rules/${refundRule}/approve`, { method: 'POST' })).status).toBe(200);
+    expect((await latestRuleSet()).codes).toEqual(['SOP-DEP-001', 'SOP-DEP-002']);
+    // A user who can only write rules cannot approve them.
+    await env.DB.prepare(`DELETE FROM role_permissions WHERE role = 'qa_manager' AND permission = 'sop.approve_rules'`).run();
+    const writer = (await loginAs('qa_manager')).cookie;
+    expect((await req(writer, `/api/sop/rules/${utrRule}/approve`, { method: 'POST' })).status).toBe(403);
+    await env.DB.prepare(`INSERT INTO role_permissions (role, permission) VALUES ('qa_manager', 'sop.approve_rules')`).run();
+  });
+
+  it('editing an approved rule takes it out of effect until approved again', async () => {
+    const r = await req(manager, `/api/sop/rules/${refundRule}`, {
+      method: 'PUT',
+      json: { title: 'Refund time', category: 'wrong_information', severity: 'critical', ruleType: 'fact_value', definition: { topics: ['refund'], correctValues: ['7 working days'], wrongValues: ['3 days'] } },
+    });
+    expect(await r.json()).toMatchObject({ status: 'draft' });
+    expect((await latestRuleSet()).codes).toEqual(['SOP-DEP-001']);
+    await req(manager, `/api/sop/rules/${refundRule}/approve`, { method: 'POST' });
+  });
+
+  it('a new SOP version carries rules over; rules whose sentence changed must be re-confirmed', async () => {
+    const v = (await (await req(admin, `/api/sop/documents/${docId}/versions`, { method: 'POST', json: { fileName: 'Deposit SOP v2.docx', fileType: 'docx', fileSize: 5, sha256: SHA, text: V2_TEXT } })).json()) as { id: string; status: string };
+    expect(v.status).toBe('draft');
+    const before = await latestRuleSet();
+    const a = (await (await req(manager, `/api/sop/versions/${v.id}/activate`, { method: 'POST' })).json()) as { carried: number; reconfirm: number };
+    expect(a).toMatchObject({ carried: 2, reconfirm: 1 });
+    const after = await latestRuleSet();
+    expect(after.version).toBeGreaterThan(before.version);
+    expect(after.codes).toEqual(['SOP-DEP-001']); // the refund rule waits for re-confirmation
+    const detail = (await (await req(manager, `/api/sop/documents/${docId}`)).json()) as { versions: { status: string }[]; rules: { ruleCode: string; versionNo: number; status: string; needsReconfirm: boolean }[] };
+    expect(detail.versions.map((x) => x.status)).toEqual(['active', 'inactive']);
+    const v2rules = detail.rules.filter((r) => r.versionNo === 2);
+    expect(v2rules.map((r) => [r.ruleCode, r.status, r.needsReconfirm])).toEqual([
+      ['SOP-DEP-001', 'approved', false],
+      ['SOP-DEP-002', 'draft', true],
+      ['SOP-DEP-003', 'candidate', false],
+    ]);
+    const reconfirm = (await (await req(manager, '/api/sop/rules?status=reconfirm')).json()) as { rules: unknown[] };
+    expect(reconfirm.rules).toHaveLength(1);
+  });
+
+  it('general checks are labelled Not Defined in SOP, off by default, and capped at Minor', async () => {
+    const list = (await (await req(manager, '/api/sop/rules?general=1')).json()) as { rules: { id: string; sopDefined: boolean; status: string }[] };
+    expect(list.rules.map((r) => r.id).sort()).toEqual(['gen-closing', 'gen-first-response', 'gen-greeting', 'gen-hygiene']);
+    expect(list.rules.every((r) => !r.sopDefined && r.status === 'draft')).toBe(true);
+    const up = await req(manager, '/api/sop/rules/gen-greeting', {
+      method: 'PUT',
+      json: { title: 'Greet', category: 'missing_greeting', severity: 'critical', ruleType: 'required_phrase', definition: { phrases: ['hello'], scope: 'first' } },
+    });
+    expect(up.status).toBe(422);
+    expect((await req(manager, '/api/sop/rules/gen-greeting/approve', { method: 'POST' })).status).toBe(200);
+    expect((await latestRuleSet()).codes).toContain('GEN-GREETING');
+    expect(await (await req(manager, '/api/sop/rules/gen-greeting/retire', { method: 'POST' })).json()).toMatchObject({ status: 'draft' });
+    expect((await latestRuleSet()).codes).not.toContain('GEN-GREETING');
+  });
+
+  it('deleting a document takes its rules out of effect', async () => {
+    expect((await req(reviewer, `/api/sop/documents/${docId}`, { method: 'DELETE' })).status).toBe(403);
+    expect((await req(admin, `/api/sop/documents/${docId}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await latestRuleSet()).codes).toEqual([]);
+    const audit = await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_logs WHERE action LIKE 'sop.%'`).first<{ n: number }>();
+    expect(audit!.n).toBeGreaterThan(8);
+  });
+});

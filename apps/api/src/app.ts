@@ -2,11 +2,24 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import type { AppEnv } from './env';
+import { requireAuth, requirePermission } from './auth/middleware';
+import { authRoutes } from './auth/routes';
 import { HOUSEKEEPING_SAMPLE_RATE, runHousekeeping } from './housekeeping';
-import { applyNextMigration, migrationStatus } from './db/migrate';
+import { HttpError } from './lib/http';
+import { adminRoutes } from './routes/admin';
+import { dashboardRoutes } from './routes/dashboard';
+import { chatRoutes } from './routes/chats';
+import { icxRoutes } from './routes/icx';
+import { settingsRoutes } from './routes/settings';
+import { orgRoutes } from './routes/org';
+import { setupRoutes } from './routes/setup';
+import { sopRoutes } from './routes/sop';
+import { qaRoutes } from './routes/qa';
+import { reportRoutes } from './routes/reports';
+import { translateRoutes } from './routes/translate';
 import { UsageGuard } from './usage/guard';
 
-export const VERSION = '0.1.0';
+export const VERSION = '1.0.0';
 
 export const app = new Hono<AppEnv>().basePath('/api');
 
@@ -15,6 +28,7 @@ app.use('*', async (c, next) => {
   c.set('requestId', crypto.randomUUID());
   await next();
   c.header('x-request-id', c.get('requestId'));
+  c.header('cache-control', 'no-store');
 });
 // Opportunistic housekeeping (Cloudflare Pages has no cron). Never blocks or fails the request.
 app.use('*', async (c, next) => {
@@ -34,6 +48,18 @@ app.use('*', (c, next) => {
   if (allowed.length === 0) return next();
   return cors({ origin: allowed, credentials: true })(c, next);
 });
+// CSRF defence in depth (cookies are already SameSite=Strict): state-changing requests must be JSON.
+app.use('*', async (c, next) => {
+  const m = c.req.method;
+  if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') {
+    const ct = c.req.header('content-type') ?? '';
+    const hasBody = (c.req.header('content-length') ?? '0') !== '0' || c.req.raw.body !== null;
+    // File uploads send raw bytes; the custom header cannot be set by another site without CORS approval.
+    const upload = c.req.header('x-icx-upload') === '1' && ct === 'application/octet-stream';
+    if (hasBody && !upload && !ct.includes('application/json')) return c.json({ error: 'JSON_REQUIRED' }, 415);
+  }
+  await next();
+});
 
 app.get('/health', async (c) => {
   let db: 'ok' | 'error' = 'ok';
@@ -50,19 +76,29 @@ app.get('/health', async (c) => {
       plan: 'workers-free',
       db,
       translation: c.env.AI ? 'configured' : 'not_configured',
+      auth: c.env.PASSWORD_PEPPER && c.env.PASSWORD_PEPPER.length >= 16 ? 'configured' : 'not_configured',
       time: new Date().toISOString(),
     },
     db === 'ok' ? 200 : 503,
   );
 });
 
-/**
- * Banner status for every page: which metrics are in warning or paused state.
- * Returns states only (no internal figures); the full usage page arrives with authentication (milestone 3).
- */
-app.get('/usage/banner', async (c) => {
-  const guard = new UsageGuard(c.env.DB);
-  const status = await guard.status();
+app.route('/setup', setupRoutes);
+app.route('/auth', authRoutes);
+app.route('/admin', adminRoutes);
+app.route('/dashboard', dashboardRoutes);
+app.route('/settings', settingsRoutes);
+app.route('/icx', icxRoutes);
+app.route('/chats', translateRoutes);
+app.route('/chats', chatRoutes);
+app.route('/sop', sopRoutes);
+app.route('/qa', qaRoutes);
+app.route('/reports', reportRoutes);
+app.route('/', orgRoutes);
+
+/** Banner on every page: which free-tier metrics are in warning or paused state (states only). */
+app.get('/usage/banner', requireAuth, async (c) => {
+  const status = await new UsageGuard(c.env.DB).status();
   return c.json({
     alerts: status
       .filter((s) => s.state !== 'ok')
@@ -76,42 +112,17 @@ app.get('/usage/banner', async (c) => {
   });
 });
 
-// ---------------------------------------------------------------- database setup
-// Lets an administrator create/update the D1 tables from the browser (/setup) with no CLI.
-// Protected by the SETUP_TOKEN secret; disabled entirely when that secret is not set.
-
-function timingSafeEqual(a: string, b: string): boolean {
-  const x = new TextEncoder().encode(a);
-  const y = new TextEncoder().encode(b);
-  let diff = x.length ^ y.length;
-  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
-  return diff === 0;
-}
-
-app.use('/setup/*', async (c, next) => {
-  const expected = c.env.SETUP_TOKEN;
-  if (!expected || expected.length < 16) return c.json({ error: 'SETUP_DISABLED' }, 404);
-  const given = c.req.header('x-setup-token') ?? '';
-  if (!timingSafeEqual(given, expected)) return c.json({ error: 'INVALID_SETUP_TOKEN' }, 403);
-  await next();
-});
-
-app.get('/setup/status', async (c) => c.json(await migrationStatus(c.env.DB)));
-
-app.post('/setup/migrate', async (c) => {
-  const result = await applyNextMigration(c.env.DB);
-  if (result.applied) {
-    await c.env.DB.prepare(
-      `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, ip) VALUES (NULL, 'database.migrate', 'migration', ?1, ?2)`,
-    )
-      .bind(result.applied, c.req.header('cf-connecting-ip') ?? null)
-      .run();
-  }
-  return c.json(result);
+/** Full figures for the Free-tier Usage page. */
+app.get('/usage/status', requireAuth, requirePermission('usage.view'), async (c) => {
+  return c.json({ metrics: await new UsageGuard(c.env.DB).status() });
 });
 
 app.notFound((c) => c.json({ error: 'NOT_FOUND' }, 404));
 app.onError((err, c) => {
-  console.error(JSON.stringify({ requestId: c.get('requestId'), error: err.message }));
+  if (err instanceof HttpError) {
+    return c.json({ error: err.code, ...(err.detail !== undefined ? { detail: err.detail } : {}) }, err.status);
+  }
+  if (err.name === 'ZodError') return c.json({ error: 'VALIDATION_FAILED' }, 422);
+  console.error(JSON.stringify({ requestId: c.get('requestId'), error: err.message, stack: err.stack }));
   return c.json({ error: 'INTERNAL_ERROR', requestId: c.get('requestId') }, 500);
 });

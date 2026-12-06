@@ -1,0 +1,35 @@
+import { Hono } from 'hono';
+import type { AppEnv } from '../env';
+import { requireAuth, requirePermission } from '../auth/middleware';
+import { auditStatement } from '../lib/audit';
+import { latestRuleSet, runEngine } from '../qa/run';
+import { verifyTriggerKey } from './icx';
+
+/** The rule-based QA engine: run by the trigger Worker every minute, or by hand. */
+export const qaRoutes = new Hono<AppEnv>();
+
+qaRoutes.post('/run', async (c) => {
+  await verifyTriggerKey(c);
+  return c.json(await runEngine(c.env));
+});
+
+qaRoutes.get('/status', requireAuth, requirePermission('chats.view', 'sop.manage_rules', 'sop.approve_rules', 'integrations.manage'), async (c) => {
+  const db = c.env.DB;
+  const today = new Date().toISOString().slice(0, 10);
+  const [pending, checkedToday, rs] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE qa_status = 'pending'`).first<{ n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE evaluated_at >= ?1`).bind(today).first<{ n: number }>(),
+    latestRuleSet(db),
+  ]);
+  return c.json({
+    pending: pending?.n ?? 0,
+    checkedToday: checkedToday?.n ?? 0,
+    ruleSet: rs ? { version: rs.version, ruleCount: rs.rules.length } : null,
+  });
+});
+
+qaRoutes.post('/run-now', requireAuth, requirePermission('qa.reevaluate'), async (c) => {
+  const r = await runEngine(c.env);
+  await auditStatement(c, 'qa.engine_run_manual', 'qa_engine', null, { checked: r.checked }).run();
+  return c.json(r);
+});

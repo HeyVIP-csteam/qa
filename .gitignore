@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+*.local
+coverage/
+packages/db/seed/*.sql
+!packages/db/seed/.gitkeep

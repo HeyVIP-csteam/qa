@@ -1,0 +1,400 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { SEVERITIES, type Severity } from '@icx/shared';
+import type { AppEnv, AuthUser } from '../env';
+import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
+import { auditStatement } from '../lib/audit';
+import { HttpError, body, nowIso } from '../lib/http';
+import { getReaderConfig } from '../icx/config';
+import { recheckChat } from '../qa/run';
+
+/**
+ * Chat Monitoring (three-panel view) and Human QA Review.
+ *
+ *  - The AI result (qa_status, qa_score, qa_findings) is never changed by people.
+ *  - Every human action is a new, append-only row in qa_reviews (the audit trail).
+ *  - The human verdict on a chat (override) is mirrored in chat_sessions.human_status so lists and
+ *    reports can filter on it without reading the review history.
+ *  - Team leaders only see chats of agents in their own team.
+ */
+export const chatRoutes = new Hono<AppEnv>();
+chatRoutes.use('*', requireAuth, requirePermission('chats.view'));
+
+const PAGE = 50;
+
+const listQuery = z.object({
+  q: z.string().trim().max(100).optional(),
+  status: z.enum(['pending', 'pass', 'fail', 'review', 'needs_review', 'reviewed', 'overridden', 'critical']).optional(),
+  workspace: z.string().trim().max(16).optional(),
+  agentId: z.string().max(64).optional(),
+  teamId: z.string().max(64).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Opaque cursor from the previous page: "<ended_at>|<id>". */
+  cursor: z.string().max(200).optional(),
+});
+
+/** Chats that a human should look at: the engine asked for review, or the chat was sampled; not yet reviewed. */
+const NEEDS_REVIEW = `((s.qa_status = 'review' OR s.sampled_for_review = 1) AND s.reviewed_at IS NULL)`;
+
+chatRoutes.get('/', async (c) => {
+  const user = mustUser(c.get('user'));
+  const q = listQuery.parse(c.req.query());
+  const where: string[] = [];
+  const args: unknown[] = [];
+  const arg = (v: unknown) => {
+    args.push(v);
+    return `?${args.length}`;
+  };
+  const scope = teamScope(user);
+  if (!scope.all) where.push(`a.team_id = ${arg(scope.teamId ?? '')}`);
+  if (q.teamId) where.push(`a.team_id = ${arg(q.teamId)}`);
+  if (q.agentId) where.push(`s.agent_id = ${arg(q.agentId)}`);
+  if (q.workspace) where.push(`s.workspace = ${arg(q.workspace)}`);
+  if (q.from) where.push(`s.ended_at >= ${arg(`${q.from}T00:00:00`)}`);
+  if (q.to) where.push(`s.ended_at < ${arg(nextDay(q.to))}`);
+  if (q.q) {
+    const exact = arg(q.q);
+    const like = arg(`%${q.q}%`);
+    where.push(`(s.external_chat_id = ${exact} OR a.agent_code = ${exact} OR a.name LIKE ${like})`);
+  }
+  switch (q.status) {
+    case 'pending':
+    case 'pass':
+    case 'fail':
+    case 'review':
+      where.push(`s.qa_status = ${arg(q.status)}`);
+      break;
+    case 'needs_review':
+      where.push(NEEDS_REVIEW);
+      break;
+    case 'reviewed':
+      where.push(`s.reviewed_at IS NOT NULL`);
+      break;
+    case 'overridden':
+      where.push(`s.human_status IS NOT NULL`);
+      break;
+    case 'critical':
+      where.push(`s.critical_count > 0`);
+      break;
+  }
+  if (q.cursor) {
+    const [endedAt, id] = q.cursor.split('|');
+    if (!endedAt || !id) throw new HttpError(422, 'VALIDATION_FAILED');
+    const e = arg(endedAt);
+    where.push(`(s.ended_at < ${e} OR (s.ended_at = ${e} AND s.id < ${arg(id)}))`);
+  }
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT s.id, s.external_chat_id AS externalChatId, s.source, s.workspace, s.brand, s.channel, s.started_at AS startedAt,
+            s.ended_at AS endedAt, s.language, s.message_count AS messageCount, s.qa_status AS qaStatus, s.qa_score AS qaScore,
+            s.finding_count AS findingCount, s.critical_count AS criticalCount, s.human_status AS humanStatus,
+            s.reviewed_at AS reviewedAt, s.sampled_for_review AS sampled,
+            a.id AS agentId, a.name AS agentName, a.agent_code AS agentCode,
+            substr(json_extract(s.messages_json, '$[#-1].content'), 1, 100) AS preview
+       FROM chat_sessions s INDEXED BY idx_chat_sessions_ended
+       JOIN agents a ON a.id = s.agent_id
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY s.ended_at DESC, s.id DESC
+      LIMIT ${PAGE + 1}`,
+  )
+    .bind(...args)
+    .all<{ id: string; endedAt: string; sampled: number }>();
+  const more = results.length > PAGE;
+  const chats = results.slice(0, PAGE).map((r) => ({ ...r, sampled: r.sampled === 1 }));
+  const last = chats[chats.length - 1];
+  return c.json({ chats, nextCursor: more && last ? `${last.endedAt}|${last.id}` : null });
+});
+
+/** Values for the filter controls. Workspaces come from the ICX settings, never from scanning chats. */
+chatRoutes.get('/facets', async (c) => {
+  const user = mustUser(c.get('user'));
+  const scope = teamScope(user);
+  const [config, agents, needs] = await Promise.all([
+    getReaderConfig(c.env.DB),
+    c.env.DB.prepare(`SELECT id, name, agent_code AS agentCode FROM agents ${scope.all ? '' : 'WHERE team_id = ?1'} ORDER BY name LIMIT 1000`)
+      .bind(...(scope.all ? [] : [scope.teamId ?? '']))
+      .all(),
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE ${NEEDS_REVIEW}${scope.all ? '' : ' AND a.team_id = ?1'}`,
+    )
+      .bind(...(scope.all ? [] : [scope.teamId ?? '']))
+      .first<{ n: number }>(),
+  ]);
+  return c.json({ workspaces: config.workspaces.map((w) => w.key), agents: agents.results, needsReview: needs?.n ?? 0 });
+});
+
+interface SessionRow {
+  id: string;
+  external_chat_id: string;
+  source: string;
+  workspace: string | null;
+  brand: string | null;
+  channel: string | null;
+  customer_ref: string | null;
+  started_at: string;
+  ended_at: string;
+  language: string | null;
+  message_count: number;
+  messages_json: string | null;
+  archive_key: string | null;
+  qa_status: string;
+  qa_score: number | null;
+  finding_count: number;
+  critical_count: number;
+  rule_set_version: number | null;
+  evaluated_at: string | null;
+  sampled_for_review: number;
+  human_status: string | null;
+  reviewed_at: string | null;
+  reviewer_name: string | null;
+  agent_id: string;
+  agent_name: string;
+  agent_code: string;
+  team_id: string | null;
+  team_name: string | null;
+}
+
+async function loadSession(db: D1Database, user: AuthUser, id: string): Promise<SessionRow> {
+  const row = await db
+    .prepare(
+      `SELECT s.*, a.id AS agent_id, a.name AS agent_name, a.agent_code, a.team_id, t.name AS team_name, u.name AS reviewer_name
+         FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
+         LEFT JOIN teams t ON t.id = a.team_id LEFT JOIN users u ON u.id = s.reviewed_by
+        WHERE s.id = ?1`,
+    )
+    .bind(id)
+    .first<SessionRow>();
+  const scope = teamScope(user);
+  // Out-of-scope chats look exactly like missing ones.
+  if (!row || (!scope.all && row.team_id !== scope.teamId)) throw new HttpError(404, 'CHAT_NOT_FOUND');
+  return row;
+}
+
+interface FindingRow {
+  id: string;
+  message_seq: number;
+  rule_code: string;
+  sop_defined: number;
+  category: string;
+  severity: Severity;
+  finding_type: string;
+  confidence: number;
+  matched_text: string | null;
+  reason: string;
+  evidence_json: string;
+  recommended_reply: string | null;
+  rule_set_version: number;
+  created_at: string;
+}
+interface ReviewRow {
+  id: string;
+  finding_id: string | null;
+  decision: string;
+  new_severity: Severity | null;
+  new_status: string | null;
+  comment: string | null;
+  override_reason: string | null;
+  created_at: string;
+  reviewer_id: string;
+  reviewer_name: string;
+}
+
+/** Human state of one finding, from its review history (latest decision wins). */
+export function humanState(reviews: ReviewRow[]): { decision: 'confirmed' | 'rejected' | null; severity: Severity | null } {
+  let decision: 'confirmed' | 'rejected' | null = null;
+  let severity: Severity | null = null;
+  for (const r of reviews) {
+    if (r.decision === 'confirmed' || r.decision === 'rejected') decision = r.decision;
+    if (r.decision === 'severity_changed' && r.new_severity) severity = r.new_severity;
+  }
+  return { decision, severity };
+}
+
+chatRoutes.get('/:id', async (c) => {
+  const user = mustUser(c.get('user'));
+  const s = await loadSession(c.env.DB, user, c.req.param('id'));
+  const [findings, reviews] = await c.env.DB.batch([
+    c.env.DB.prepare(`SELECT * FROM qa_findings WHERE session_id = ?1 ORDER BY message_seq, created_at`).bind(s.id),
+    c.env.DB.prepare(
+      `SELECT r.*, u.name AS reviewer_name FROM qa_reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.session_id = ?1 ORDER BY r.created_at, r.id`,
+    ).bind(s.id),
+  ]);
+  const allReviews = reviews!.results as unknown as ReviewRow[];
+  const byFinding = new Map<string, ReviewRow[]>();
+  for (const r of allReviews) if (r.finding_id) (byFinding.get(r.finding_id) ?? byFinding.set(r.finding_id, []).get(r.finding_id)!).push(r);
+  const view = (r: ReviewRow) => ({
+    id: r.id,
+    decision: r.decision,
+    newSeverity: r.new_severity,
+    newStatus: r.new_status,
+    comment: r.comment,
+    overrideReason: r.override_reason,
+    reviewer: r.reviewer_name,
+    at: r.created_at,
+  });
+
+  let messages: unknown[] = [];
+  try {
+    messages = s.messages_json ? (JSON.parse(s.messages_json) as unknown[]) : [];
+  } catch {
+    messages = [];
+  }
+
+  return c.json({
+    chat: {
+      id: s.id,
+      externalChatId: s.external_chat_id,
+      source: s.source,
+      workspace: s.workspace,
+      brand: s.brand,
+      channel: s.channel,
+      customerRef: s.customer_ref ? s.customer_ref.slice(0, 8) : null,
+      startedAt: s.started_at,
+      endedAt: s.ended_at,
+      language: s.language,
+      messageCount: s.message_count,
+      archived: !s.messages_json && !!s.archive_key,
+      agent: { id: s.agent_id, name: s.agent_name, code: s.agent_code, team: s.team_name },
+    },
+    messages,
+    ai: {
+      status: s.qa_status,
+      score: s.qa_score,
+      findingCount: s.finding_count,
+      criticalCount: s.critical_count,
+      ruleSetVersion: s.rule_set_version,
+      evaluatedAt: s.evaluated_at,
+      sampled: s.sampled_for_review === 1,
+    },
+    human: { status: s.human_status, reviewedAt: s.reviewed_at, reviewedBy: s.reviewer_name },
+    findings: (findings!.results as unknown as FindingRow[]).map((f) => {
+      const history = byFinding.get(f.id) ?? [];
+      let evidence: unknown = {};
+      try {
+        evidence = JSON.parse(f.evidence_json);
+      } catch {
+        /* keep {} */
+      }
+      return {
+        id: f.id,
+        messageSeq: f.message_seq,
+        ruleCode: f.rule_code,
+        sopDefined: f.sop_defined === 1,
+        category: f.category,
+        severity: f.severity,
+        findingType: f.finding_type,
+        confidence: f.confidence,
+        matchedText: f.matched_text,
+        reason: f.reason,
+        evidence,
+        recommendedReply: f.recommended_reply,
+        ruleSetVersion: f.rule_set_version,
+        createdAt: f.created_at,
+        human: humanState(history),
+        reviews: history.map(view),
+      };
+    }),
+    chatReviews: allReviews.filter((r) => !r.finding_id).map(view),
+    can: {
+      review: user.permissions.includes('qa.review'),
+      override: user.permissions.includes('qa.override_session'),
+      recheck: user.permissions.includes('qa.reevaluate'),
+    },
+    reviewedFindings: allReviews.some((r) => !!r.finding_id),
+  });
+});
+
+const findingReview = z
+  .object({
+    decision: z.enum(['confirmed', 'rejected', 'severity_changed', 'commented']),
+    newSeverity: z.enum(SEVERITIES).optional(),
+    comment: z.string().trim().max(2000).optional(),
+  })
+  .refine((v) => v.decision !== 'severity_changed' || !!v.newSeverity, { message: 'newSeverity is required', path: ['newSeverity'] })
+  .refine((v) => v.decision !== 'commented' || !!v.comment, { message: 'comment is required', path: ['comment'] })
+  .refine((v) => v.decision !== 'rejected' || !!v.comment, { message: 'say why the finding is rejected', path: ['comment'] });
+
+chatRoutes.post('/:id/findings/:findingId/reviews', requirePermission('qa.review'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const s = await loadSession(c.env.DB, user, c.req.param('id'));
+  const input = await body(c, findingReview);
+  const f = await c.env.DB.prepare(`SELECT id, severity FROM qa_findings WHERE id = ?1 AND session_id = ?2`)
+    .bind(c.req.param('findingId'), s.id)
+    .first<{ id: string; severity: Severity }>();
+  if (!f) throw new HttpError(404, 'FINDING_NOT_FOUND');
+  const id = crypto.randomUUID();
+  const now = nowIso();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO qa_reviews (id, finding_id, session_id, reviewer_id, decision, new_severity, comment, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+    ).bind(id, f.id, s.id, user.id, input.decision, input.decision === 'severity_changed' ? input.newSeverity! : null, input.comment || null, now),
+    markReviewed(c.env.DB, s.id, user.id, now, input.decision !== 'commented'),
+    auditStatement(c, `qa.finding_${input.decision}`, 'qa_finding', f.id, {
+      sessionId: s.id,
+      chat: s.external_chat_id,
+      aiSeverity: f.severity,
+      ...(input.newSeverity ? { newSeverity: input.newSeverity } : {}),
+    }),
+  ]);
+  return c.json({ id }, 201);
+});
+
+const chatReview = z
+  .object({
+    decision: z.enum(['reviewed', 'commented', 'overridden']),
+    newStatus: z.enum(['pass', 'fail', 'review']).optional(),
+    overrideReason: z.string().trim().max(2000).optional(),
+    comment: z.string().trim().max(2000).optional(),
+  })
+  .refine((v) => v.decision !== 'overridden' || (!!v.newStatus && !!v.overrideReason), { message: 'new status and reason are required', path: ['overrideReason'] })
+  .refine((v) => v.decision !== 'commented' || !!v.comment, { message: 'comment is required', path: ['comment'] });
+
+chatRoutes.post('/:id/reviews', requirePermission('qa.review', 'qa.override_session'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const s = await loadSession(c.env.DB, user, c.req.param('id'));
+  const input = await body(c, chatReview);
+  if (input.decision === 'overridden' && !user.permissions.includes('qa.override_session')) throw new HttpError(403, 'FORBIDDEN');
+  if (input.decision !== 'overridden' && !user.permissions.includes('qa.review')) throw new HttpError(403, 'FORBIDDEN');
+  const id = crypto.randomUUID();
+  const now = nowIso();
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT INTO qa_reviews (id, finding_id, session_id, reviewer_id, decision, new_status, comment, override_reason, created_at)
+       VALUES (?1, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+    ).bind(id, s.id, user.id, input.decision, input.decision === 'overridden' ? input.newStatus! : null, input.comment || null, input.overrideReason || null, now),
+    markReviewed(c.env.DB, s.id, user.id, now, input.decision !== 'commented'),
+    auditStatement(c, `qa.chat_${input.decision}`, 'chat_session', s.id, {
+      chat: s.external_chat_id,
+      aiStatus: s.qa_status,
+      ...(input.decision === 'overridden' ? { humanStatus: input.newStatus, previousHumanStatus: s.human_status } : {}),
+    }),
+  ];
+  if (input.decision === 'overridden') {
+    stmts.push(c.env.DB.prepare(`UPDATE chat_sessions SET human_status = ?2 WHERE id = ?1`).bind(s.id, input.newStatus!));
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ id }, 201);
+});
+
+/** Check this chat again with the rules currently in effect. */
+chatRoutes.post('/:id/recheck', requirePermission('qa.reevaluate'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const s = await loadSession(c.env.DB, user, c.req.param('id'));
+  const r = await recheckChat(c.env, s.id);
+  await auditStatement(c, 'qa.chat_rechecked', 'chat_session', s.id, { chat: s.external_chat_id, previousStatus: s.qa_status, ...r }).run();
+  return c.json(r);
+});
+
+/** A decision (not a plain comment) marks the chat as reviewed by this person. */
+function markReviewed(db: D1Database, sessionId: string, userId: string, at: string, decisive: boolean): D1PreparedStatement {
+  return decisive
+    ? db.prepare(`UPDATE chat_sessions SET reviewed_at = ?2, reviewed_by = ?3 WHERE id = ?1`).bind(sessionId, at, userId)
+    : db.prepare(`SELECT 1`);
+}
+
+function nextDay(d: string): string {
+  const t = new Date(`${d}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + 1);
+  return t.toISOString().slice(0, 10);
+}

@@ -55,5 +55,62 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- Default RBAC matrix (mirrors packages/shared/src/permissions.ts; a test keeps them in sync)\nINSERT INTO role_permissions (role, permission) VALUES\n  ('super_admin', 'dashboard.view'),\n  ('super_admin', 'dashboard.view_summary_only'),\n  ('super_admin', 'chats.view'),\n  ('super_admin', 'chats.translate'),\n  ('super_admin', 'imports.create'),\n  ('super_admin', 'qa.reevaluate'),\n  ('super_admin', 'qa.review'),\n  ('super_admin', 'qa.override_session'),\n  ('super_admin', 'sop.manage_documents'),\n  ('super_admin', 'sop.manage_rules'),\n  ('super_admin', 'reports.view'),\n  ('super_admin', 'reports.export'),\n  ('super_admin', 'agents.manage'),\n  ('super_admin', 'users.manage'),\n  ('super_admin', 'permissions.manage'),\n  ('super_admin', 'audit.view'),\n  ('super_admin', 'usage.view'),\n  ('super_admin', 'settings.usage_limits'),\n  ('super_admin', 'settings.qa_thresholds'),\n  ('admin', 'dashboard.view'),\n  ('admin', 'chats.view'),\n  ('admin', 'chats.translate'),\n  ('admin', 'imports.create'),\n  ('admin', 'sop.manage_documents'),\n  ('admin', 'reports.view'),\n  ('admin', 'reports.export'),\n  ('admin', 'agents.manage'),\n  ('admin', 'users.manage'),\n  ('admin', 'audit.view'),\n  ('admin', 'usage.view'),\n  ('qa_manager', 'dashboard.view'),\n  ('qa_manager', 'chats.view'),\n  ('qa_manager', 'chats.translate'),\n  ('qa_manager', 'imports.create'),\n  ('qa_manager', 'qa.reevaluate'),\n  ('qa_manager', 'qa.review'),\n  ('qa_manager', 'qa.override_session'),\n  ('qa_manager', 'sop.manage_documents'),\n  ('qa_manager', 'sop.manage_rules'),\n  ('qa_manager', 'reports.view'),\n  ('qa_manager', 'reports.export'),\n  ('qa_manager', 'usage.view'),\n  ('qa_manager', 'settings.qa_thresholds'),\n  ('qa_reviewer', 'dashboard.view'),\n  ('qa_reviewer', 'chats.view'),\n  ('qa_reviewer', 'chats.translate'),\n  ('qa_reviewer', 'qa.reevaluate'),\n  ('qa_reviewer', 'qa.review'),\n  ('qa_reviewer', 'reports.view'),\n  ('qa_reviewer', 'reports.export'),\n  ('team_leader', 'dashboard.view'),\n  ('team_leader', 'chats.view'),\n  ('team_leader', 'chats.translate'),\n  ('team_leader', 'reports.view'),\n  ('team_leader', 'reports.export'),\n  ('viewer', 'dashboard.view_summary_only'),\n  ('viewer', 'reports.view')",
       "-- Default QA judgement rules (editable by QA Manager / Super Admin)\nINSERT INTO app_settings (key, value_json) VALUES\n  ('qa_thresholds', '{\"failOnConfirmedCritical\":true,\"failMajorCount\":2,\"reviewConfidenceBelow\":0.7,\"deductions\":{\"critical\":40,\"major\":15,\"minor\":5,\"opportunity_for_improvement\":0},\"passSampleRate\":0.05,\"repeatMistakeThreshold\":3}'),\n  ('retention', '{\"hotDays\":180}'),\n  ('translation', '{\"defaultTargetLang\":\"en\",\"perUserDailyNeurons\":1500}')"
     ]
+  },
+  {
+    "name": "0003_integrations.sql",
+    "queries": [
+      "-- Chat ingestion API: the ICX customer-service system pushes finished conversations to /api/ingest/chats.\n\nCREATE TABLE api_keys (\n  id               TEXT PRIMARY KEY,\n  name             TEXT NOT NULL,\n  key_prefix       TEXT NOT NULL,                 -- first characters, shown in the UI to identify the key\n  key_hash         TEXT NOT NULL UNIQUE,          -- SHA-256 of the full key; the key itself is shown once and never stored\n  source           TEXT NOT NULL DEFAULT 'icx',   -- stored on chat_sessions.source (duplicate detection is per source)\n  created_by       TEXT REFERENCES users(id) ON DELETE SET NULL,\n  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  last_used_at     TEXT,\n  revoked_at       TEXT,\n  revoked_by       TEXT REFERENCES users(id) ON DELETE SET NULL\n)",
+      "-- One row per day and key (one write per request), instead of one row per request.\nCREATE TABLE ingest_daily (\n  date             TEXT NOT NULL,\n  api_key_id       TEXT NOT NULL,\n  requests         INTEGER NOT NULL DEFAULT 0,\n  received         INTEGER NOT NULL DEFAULT 0,\n  inserted         INTEGER NOT NULL DEFAULT 0,\n  duplicates       INTEGER NOT NULL DEFAULT 0,\n  conflicts        INTEGER NOT NULL DEFAULT 0,\n  invalid          INTEGER NOT NULL DEFAULT 0,\n  quota_refusals   INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY (date, api_key_id)\n) WITHOUT ROWID",
+      "-- Rejected or conflicting conversations, kept 30 days for troubleshooting.\nCREATE TABLE ingest_errors (\n  id               INTEGER PRIMARY KEY AUTOINCREMENT,\n  api_key_id       TEXT,\n  chat_id          TEXT,\n  kind             TEXT NOT NULL CHECK (kind IN ('invalid', 'conflict')),\n  reason           TEXT NOT NULL,\n  received_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "CREATE INDEX idx_ingest_errors_time ON ingest_errors (received_at)",
+      "INSERT INTO role_permissions (role, permission) VALUES\n  ('super_admin', 'integrations.manage'),\n  ('admin', 'integrations.manage')"
+    ]
+  },
+  {
+    "name": "0004_icx_reader.sql",
+    "queries": [
+      "-- ICX reader: the QA system signs in to ICX Genie with its own account and reads finished chats\n-- (same endpoints the ICX web app uses). Replaces the push API of 0003, which is no longer used.\n\nDROP TABLE IF EXISTS api_keys",
+      "DROP TABLE IF EXISTS ingest_daily",
+      "DROP INDEX IF EXISTS idx_ingest_errors_time",
+      "DROP TABLE IF EXISTS ingest_errors",
+      "-- Where a chat came from inside ICX (shown in Chat Monitoring and usable as report filters).\nALTER TABLE chat_sessions ADD COLUMN workspace TEXT",
+      "-- e.g. INR, PKR\nALTER TABLE chat_sessions ADD COLUMN brand TEXT",
+      "-- bot name of the chat\nALTER TABLE chat_sessions ADD COLUMN channel TEXT",
+      "-- telegram, whatsapp, facebook, ...\n\n-- Small key/value store: encrypted Genie credentials and token, trigger-key hash, run lock.\nCREATE TABLE icx_state (\n  key              TEXT PRIMARY KEY,\n  value            TEXT NOT NULL,\n  updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n) WITHOUT ROWID",
+      "-- Discovery cursor per workspace. The session list is read newest-first, one page per run.\nCREATE TABLE icx_workspace_state (\n  workspace_id     TEXT PRIMARY KEY,\n  high_water_ms    INTEGER,          -- newest last-message time fully scanned\n  scan_top_ms      INTEGER,          -- newest time seen in the scan in progress\n  scan_offset      INTEGER NOT NULL DEFAULT 0,\n  last_list_at     TEXT,\n  last_ok_at       TEXT,\n  last_error       TEXT,\n  last_error_at    TEXT\n) WITHOUT ROWID",
+      "-- Chats found in ICX and waiting to be read (one row per ICX session).\nCREATE TABLE icx_queue (\n  session_id       TEXT PRIMARY KEY,\n  workspace_key    TEXT NOT NULL,\n  activity_ms      INTEGER NOT NULL,\n  meta_json        TEXT NOT NULL,    -- customer id, assignee, bot, channel, status, start time\n  status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','failed')),\n  attempts         INTEGER NOT NULL DEFAULT 0,\n  next_try_ms      INTEGER NOT NULL DEFAULT 0,\n  last_error       TEXT,\n  updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n) WITHOUT ROWID",
+      "CREATE INDEX idx_icx_queue_pending ON icx_queue (status, next_try_ms)",
+      "-- ICX user id -> display name (agent names), learned from chats and /users/{id}.\nCREATE TABLE icx_users (\n  user_id          TEXT PRIMARY KEY,\n  name             TEXT NOT NULL,\n  updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n) WITHOUT ROWID",
+      "-- One row per day (one write per run), not one per run.\nCREATE TABLE icx_sync_daily (\n  date             TEXT PRIMARY KEY,\n  runs             INTEGER NOT NULL DEFAULT 0,\n  listed           INTEGER NOT NULL DEFAULT 0,\n  queued           INTEGER NOT NULL DEFAULT 0,\n  stored           INTEGER NOT NULL DEFAULT 0,\n  duplicates       INTEGER NOT NULL DEFAULT 0,\n  conflicts        INTEGER NOT NULL DEFAULT 0,\n  failed           INTEGER NOT NULL DEFAULT 0,\n  icx_requests     INTEGER NOT NULL DEFAULT 0,\n  last_run_at      TEXT\n) WITHOUT ROWID",
+      "-- Problems while reading, kept 30 days.\nCREATE TABLE icx_errors (\n  id               INTEGER PRIMARY KEY AUTOINCREMENT,\n  session_id       TEXT,\n  workspace_key    TEXT,\n  kind             TEXT NOT NULL,   -- login, list, history, conflict, invalid, config\n  reason           TEXT NOT NULL,\n  at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "CREATE INDEX idx_icx_errors_time ON icx_errors (at)",
+      "INSERT OR IGNORE INTO app_settings (key, value_json) VALUES ('icx_reader', '{\"enabled\":false,\"workspaces\":[{\"key\":\"INR\",\"id\":\"d27fa953-9e8e-4957-a6be-930405ab80cf\",\"enabled\":true},{\"key\":\"PKR\",\"id\":\"cd812f84-7279-4bb9-9d91-a47acf69f263\",\"enabled\":true}],\"statuses\":[\"CLOSED\"],\"backfillHours\":24,\"overlapHours\":12,\"sessionsPerRun\":4}')"
+    ]
+  },
+  {
+    "name": "0005_monitoring.sql",
+    "queries": [
+      "-- Chat monitoring and human QA review.\n-- The AI (rule engine) result stays in qa_status / qa_score and is never changed by people.\n-- The human verdict is kept beside it; the full history is in qa_reviews (append-only).\n\nALTER TABLE chat_sessions ADD COLUMN human_status TEXT CHECK (human_status IN ('pass','fail','review'))",
+      "ALTER TABLE chat_sessions ADD COLUMN reviewed_at TEXT",
+      "ALTER TABLE chat_sessions ADD COLUMN reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL",
+      "-- Chat list: newest finished chats first, read page by page without scanning the table.\nCREATE INDEX idx_chat_sessions_ended ON chat_sessions (ended_at)",
+      "-- Review history per chat.\nCREATE INDEX idx_qa_reviews_session ON qa_reviews (session_id)"
+    ]
+  },
+  {
+    "name": "0006_sop.sql",
+    "queries": [
+      "-- SOP management: rule authoring, approval and versions.\n\n-- Separate permission to approve rules (puts them into effect). Grant it to any role in Permissions.\nINSERT OR IGNORE INTO role_permissions (role, permission) VALUES\n  ('super_admin', 'sop.approve_rules'),\n  ('qa_manager', 'sop.approve_rules')",
+      "ALTER TABLE sop_versions ADD COLUMN clause_count INTEGER",
+      "ALTER TABLE sop_versions ADD COLUMN candidate_count INTEGER",
+      "ALTER TABLE sop_versions ADD COLUMN note TEXT",
+      "ALTER TABLE sop_rules ADD COLUMN clause_id TEXT",
+      "-- sentence the rule was made from\nALTER TABLE sop_rules ADD COLUMN created_by TEXT REFERENCES users(id) ON DELETE SET NULL",
+      "ALTER TABLE sop_rules ADD COLUMN updated_by TEXT REFERENCES users(id) ON DELETE SET NULL",
+      "ALTER TABLE sop_rules ADD COLUMN carried_from TEXT",
+      "-- rule id in the previous SOP version\nALTER TABLE sop_rules ADD COLUMN needs_reconfirm INTEGER NOT NULL DEFAULT 0 CHECK (needs_reconfirm IN (0,1))",
+      "CREATE INDEX idx_sop_rules_version ON sop_rules (version_id)",
+      "-- General checks that are NOT in any SOP. Off (\"draft\") until someone turns them on.\n-- They are labelled \"Not Defined in SOP\" and capped at Minor (enforced by a CHECK in 0001).\nINSERT OR IGNORE INTO sop_rules (id, rule_code, version_id, stable_key, title, sop_defined, category, default_severity, rule_type, definition_json, status) VALUES\n  ('gen-greeting', 'GEN-GREETING', NULL, 'gen-greeting', 'Greet the customer in the first reply', 0, 'missing_greeting', 'minor', 'required_phrase',\n   '{\"phrases\":[\"hello\",\"hi\",\"good morning\",\"good afternoon\",\"good evening\",\"welcome\",\"namaste\",\"assalam\",\"您好\",\"你好\"],\"scope\":\"first\"}', 'draft'),\n  ('gen-closing', 'GEN-CLOSING', NULL, 'gen-closing', 'Close the chat politely', 0, 'missing_closing', 'minor', 'required_phrase',\n   '{\"phrases\":[\"anything else\",\"have a nice day\",\"have a good day\",\"thank you for contacting\",\"thanks for contacting\",\"祝您\"],\"scope\":\"last\"}', 'draft'),\n  ('gen-first-response', 'GEN-FIRST-RESPONSE', NULL, 'gen-first-response', 'First reply within 2 minutes', 0, 'poor_customer_handling', 'minor', 'response_time',\n   '{\"measure\":\"first_response\",\"maxSeconds\":120}', 'draft'),\n  ('gen-hygiene', 'GEN-HYGIENE', NULL, 'gen-hygiene', 'No all-capitals, empty or repeated messages', 0, 'unprofessional_communication', 'opportunity_for_improvement', 'message_hygiene',\n   '{\"checks\":[\"all_caps\",\"empty\",\"duplicate\"],\"maxLength\":1000}', 'draft')"
+    ]
   }
 ];

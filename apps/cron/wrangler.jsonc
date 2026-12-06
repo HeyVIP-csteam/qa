@@ -1,0 +1,11 @@
+// Optional: lets the trigger Worker be deployed from GitHub (Workers > Import a repository,
+// root directory apps/cron). It can also be created in the dashboard by pasting worker.js.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "csteam-qa-trigger",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": { "TARGET_URL": "https://csteam-qa.pages.dev" }
+  // TRIGGER_KEY is a secret: set it in the dashboard, never here.
+}

@@ -1,0 +1,457 @@
+/**
+ * The ICX reader. Each run (every minute from the trigger Worker, or "Sync now") does a small,
+ * bounded amount of work so it fits the free plan (10 ms CPU, <= 50 outbound requests):
+ *
+ *  1. Discovery: read ONE page of one workspace's session list (finished chats, newest first) and
+ *     queue the chats not seen before. A cursor walks down the list across runs until it reaches
+ *     chats already scanned (minus an overlap window for chats that close late).
+ *  2. Reading: take a few queued chats, read their full message history, and store each chat once
+ *     in chat_sessions (same duplicate rules as everywhere else; original content is immutable).
+ *
+ * Nothing is ever sent to ICX customers. A run lock stops two runs overlapping.
+ */
+import type { SenderType } from '@icx/shared';
+import type { Env } from '../env';
+import { prepareSession, storeSessions, MAX_MESSAGE_LENGTH, type PreparedSession } from '../ingest/core';
+import { UsageGuard } from '../usage/guard';
+import { IcxClient, IcxError, type FetchFn } from './client';
+import {
+  HISTORY_MAX_PAGES,
+  HISTORY_PAGE_SIZE,
+  LIST_PAGE_SIZE,
+  MAX_ATTEMPTS,
+  MAX_SCAN_PAGES,
+  RUN_LOCK_MS,
+  getReaderConfig,
+  type ReaderConfig,
+  type Workspace,
+} from './config';
+import {
+  activityMs,
+  actorIds,
+  assignNoticeName,
+  assigneeName,
+  attachmentLabel,
+  botName,
+  channelOf,
+  extractAssignee,
+  extractText,
+  extractTime,
+  keysOf,
+  messageKey,
+  messageSessionId,
+  plainText,
+  primaryCustomerId,
+  senderName,
+  senderTypeFor,
+  sessionFromDetail,
+  sessionStartMs,
+  sessionStatus,
+} from './extract';
+import { STATE_KEYS } from './secrets';
+
+/** What is kept from a list entry until the chat is read (no message content, no customer name). */
+export interface QueueMeta {
+  customerId: string;
+  assignee: string;
+  assigneeName: string;
+  bot: string;
+  channel: string;
+  status: string;
+  startMs: number | null;
+}
+
+export interface RunResult {
+  ran: boolean;
+  reason?: 'disabled' | 'locked' | 'no_account' | 'usage_paused' | 'not_configured';
+  workspace?: string;
+  listed: number;
+  queued: number;
+  stored: number;
+  duplicates: number;
+  conflicts: number;
+  failed: number;
+  unresolvedSenders: number;
+  icxRequests: number;
+  scanComplete?: boolean;
+  errors: string[];
+}
+
+const emptyResult = (): RunResult => ({ ran: false, listed: 0, queued: 0, stored: 0, duplicates: 0, conflicts: 0, failed: 0, unresolvedSenders: 0, icxRequests: 0, errors: [] });
+
+export function metaFromSession(s: unknown): QueueMeta {
+  return {
+    customerId: primaryCustomerId(s),
+    assignee: extractAssignee(s),
+    assigneeName: assigneeName(s),
+    bot: botName(s),
+    channel: channelOf(s),
+    status: sessionStatus(s),
+    startMs: sessionStartMs(s),
+  };
+}
+
+export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; manual?: boolean } = {}): Promise<RunResult> {
+  const db = env.DB;
+  const now = opts.now ?? Date.now();
+  const out = emptyResult();
+  const config = await getReaderConfig(db);
+  if (!config.enabled && !opts.manual) return { ...out, reason: 'disabled' };
+  if (!env.PASSWORD_PEPPER || !env.CUSTOMER_ID_SALT) return { ...out, reason: 'not_configured' };
+
+  const hasAccount = await db.prepare(`SELECT 1 AS x FROM icx_state WHERE key = ?1`).bind(STATE_KEYS.credentials).first();
+  if (!hasAccount) return { ...out, reason: 'no_account' };
+
+  const guard = new UsageGuard(db);
+  // A chat is ~10 rows written; stop well before the D1 daily write allowance.
+  if (!(await guard.canUse('d1_rows_written', 200))) return { ...out, reason: 'usage_paused' };
+
+  // Run lock (also limits "Sync now" spam to one run at a time).
+  const lock = await db
+    .prepare(
+      `INSERT INTO icx_state (key, value, updated_at) VALUES (?1, ?2, ?3)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+       WHERE CAST(icx_state.value AS INTEGER) < ?4`,
+    )
+    .bind(STATE_KEYS.lock, String(now + RUN_LOCK_MS), new Date(now).toISOString(), now)
+    .run();
+  if (!lock.meta.changes) return { ...out, reason: 'locked' };
+
+  out.ran = true;
+  const client = new IcxClient(db, env.PASSWORD_PEPPER, { fetch: opts.fetch });
+  const finalStmts: D1PreparedStatement[] = [];
+  const logError = (kind: string, reason: string, sessionId: string | null = null, ws: string | null = null) => {
+    out.errors.push(`${kind}: ${reason}`);
+    finalStmts.push(db.prepare(`INSERT INTO icx_errors (session_id, workspace_key, kind, reason) VALUES (?1, ?2, ?3, ?4)`).bind(sessionId, ws, kind, reason.slice(0, 500)));
+  };
+
+  try {
+    const pending = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending'`).first<{ n: number }>();
+    // Discovery every run while the queue is short; when there is a backlog, read first.
+    if ((pending?.n ?? 0) < config.sessionsPerRun * 10) {
+      await discover(db, client, config, now, out, finalStmts, logError);
+    }
+    await readQueued(env, db, client, config, guard, now, out, finalStmts, logError);
+  } catch (e) {
+    if (e instanceof IcxError) logError(e.kind, e.message);
+    else logError('internal', (e as Error).message);
+  } finally {
+    out.icxRequests = client.requests;
+    const day = new Date(now).toISOString().slice(0, 10);
+    finalStmts.push(
+      db
+        .prepare(
+          `INSERT INTO icx_sync_daily (date, runs, listed, queued, stored, duplicates, conflicts, failed, icx_requests, last_run_at)
+           VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+           ON CONFLICT(date) DO UPDATE SET runs = runs + 1, listed = listed + excluded.listed, queued = queued + excluded.queued,
+             stored = stored + excluded.stored, duplicates = duplicates + excluded.duplicates, conflicts = conflicts + excluded.conflicts,
+             failed = failed + excluded.failed, icx_requests = icx_requests + excluded.icx_requests, last_run_at = excluded.last_run_at`,
+        )
+        .bind(day, out.listed, out.queued, out.stored, out.duplicates, out.conflicts, out.failed, out.icxRequests, new Date(now).toISOString()),
+      db.prepare(`UPDATE icx_state SET value = '0' WHERE key = ?1`).bind(STATE_KEYS.lock),
+    );
+    await db.batch(finalStmts);
+  }
+  return out;
+}
+
+type LogError = (kind: string, reason: string, sessionId?: string | null, ws?: string | null) => void;
+
+interface WsState {
+  workspace_id: string;
+  high_water_ms: number | null;
+  scan_top_ms: number | null;
+  scan_offset: number;
+  last_list_at: string | null;
+}
+
+async function discover(db: D1Database, client: IcxClient, config: ReaderConfig, now: number, out: RunResult, finalStmts: D1PreparedStatement[], logError: LogError) {
+  const enabled = config.workspaces.filter((w) => w.enabled);
+  if (enabled.length === 0) return;
+  const { results } = await db
+    .prepare(`SELECT workspace_id, high_water_ms, scan_top_ms, scan_offset, last_list_at FROM icx_workspace_state WHERE workspace_id IN (${enabled.map((_, i) => `?${i + 1}`).join(',')})`)
+    .bind(...enabled.map((w) => w.id))
+    .all<WsState>();
+  const byId = new Map(results.map((r) => [r.workspace_id, r]));
+  // Rotate: the workspace listed longest ago goes first.
+  const ws: Workspace = enabled.slice().sort((a, b) => (byId.get(a.id)?.last_list_at ?? '').localeCompare(byId.get(b.id)?.last_list_at ?? ''))[0]!;
+  const st: WsState = byId.get(ws.id) ?? { workspace_id: ws.id, high_water_ms: null, scan_top_ms: null, scan_offset: 0, last_list_at: null };
+  out.workspace = ws.key;
+  const nowIso = new Date(now).toISOString();
+
+  let page: unknown[];
+  try {
+    page = await client.listSessions(ws.id, st.scan_offset, config.statuses);
+  } catch (e) {
+    const msg = e instanceof IcxError ? e.message : (e as Error).message;
+    logError(e instanceof IcxError ? e.kind : 'list', msg, null, ws.key);
+    finalStmts.push(
+      db
+        .prepare(
+          `INSERT INTO icx_workspace_state (workspace_id, scan_offset, last_list_at, last_error, last_error_at) VALUES (?1, ?2, ?3, ?4, ?3)
+           ON CONFLICT(workspace_id) DO UPDATE SET last_list_at = excluded.last_list_at, last_error = excluded.last_error, last_error_at = excluded.last_error_at`,
+        )
+        .bind(ws.id, st.scan_offset, nowIso, msg.slice(0, 300)),
+    );
+    if (e instanceof IcxError && (e.kind === 'login' || e.kind === 'config')) throw e; // nothing else can work this run
+    return;
+  }
+
+  const cutoff = st.high_water_ms != null ? st.high_water_ms - config.overlapHours * 3_600_000 : now - config.backfillHours * 3_600_000;
+  const wanted = new Set(config.statuses);
+  let top = st.scan_top_ms ?? 0;
+  let reachedOld = page.length < LIST_PAGE_SIZE;
+  const queueStmts: D1PreparedStatement[] = [];
+  for (const s of page) {
+    const id = s && typeof s === 'object' && 'id' in s ? String((s as { id: unknown }).id ?? '') : '';
+    if (!id) continue;
+    out.listed++;
+    const act = activityMs(s);
+    if (act) {
+      top = Math.max(top, act);
+      if (act < cutoff) {
+        reachedOld = true;
+        continue;
+      }
+    }
+    const meta = metaFromSession(s);
+    // Never read a chat that is still open, even if ICX ignored the status filter.
+    if (meta.status && !wanted.has(meta.status)) continue;
+    queueStmts.push(
+      db
+        .prepare(
+          `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json) VALUES (?1, ?2, ?3, ?4)
+           ON CONFLICT(session_id) DO UPDATE SET activity_ms = excluded.activity_ms, meta_json = excluded.meta_json, status = 'pending',
+             attempts = 0, next_try_ms = 0, last_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE excluded.activity_ms > icx_queue.activity_ms AND icx_queue.status <> 'pending'`,
+        )
+        .bind(id, ws.key, act || now, JSON.stringify(meta)),
+    );
+  }
+  if (queueStmts.length) {
+    const res = await db.batch(queueStmts);
+    out.queued = res.reduce((n, r) => n + (r.meta.changes ? 1 : 0), 0);
+  }
+
+  const pagesDeep = st.scan_offset / LIST_PAGE_SIZE + 1;
+  const complete = reachedOld || pagesDeep >= MAX_SCAN_PAGES;
+  out.scanComplete = complete;
+  const newHigh = complete ? Math.max(st.high_water_ms ?? 0, top) || null : st.high_water_ms;
+  finalStmts.push(
+    db
+      .prepare(
+        `INSERT INTO icx_workspace_state (workspace_id, high_water_ms, scan_top_ms, scan_offset, last_list_at, last_ok_at, last_error)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, NULL)
+         ON CONFLICT(workspace_id) DO UPDATE SET high_water_ms = excluded.high_water_ms, scan_top_ms = excluded.scan_top_ms,
+           scan_offset = excluded.scan_offset, last_list_at = excluded.last_list_at, last_ok_at = excluded.last_ok_at, last_error = NULL`,
+      )
+      .bind(ws.id, newHigh, complete ? null : top || null, complete ? 0 : st.scan_offset + LIST_PAGE_SIZE, nowIso),
+  );
+}
+
+interface QueueRow {
+  session_id: string;
+  workspace_key: string;
+  meta_json: string;
+  attempts: number;
+}
+
+async function readQueued(
+  env: Env,
+  db: D1Database,
+  client: IcxClient,
+  config: ReaderConfig,
+  guard: UsageGuard,
+  now: number,
+  out: RunResult,
+  finalStmts: D1PreparedStatement[],
+  logError: LogError,
+) {
+  const { results: rows } = await db
+    .prepare(`SELECT session_id, workspace_key, meta_json, attempts FROM icx_queue WHERE status = 'pending' AND next_try_ms <= ?1 ORDER BY activity_ms LIMIT ?2`)
+    .bind(now, config.sessionsPerRun)
+    .all<QueueRow>();
+  if (rows.length === 0) return;
+
+  const metas = rows.map((r) => JSON.parse(r.meta_json) as QueueMeta);
+  const assignees = [...new Set(metas.map((m) => m.assignee).filter(Boolean))];
+  const names = new Map<string, string>();
+  if (assignees.length) {
+    const { results } = await db
+      .prepare(`SELECT user_id, name FROM icx_users WHERE user_id IN (${assignees.map((_, i) => `?${i + 1}`).join(',')})`)
+      .bind(...assignees)
+      .all<{ user_id: string; name: string }>();
+    for (const r of results) names.set(r.user_id, r.name);
+  }
+
+  const prepared: { row: QueueRow; session: PreparedSession }[] = [];
+  const learned = new Map<string, string>();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    try {
+      const built = await readOne(client, row.session_id, metas[i]!, names, learned);
+      out.unresolvedSenders += built.unresolved;
+      const p = await prepareSession(built.raw, i);
+      if (!p.ok) {
+        logError('invalid', p.result.reason ?? 'invalid chat', row.session_id, row.workspace_key);
+        finalStmts.push(queueUpdate(db, row.session_id, 'failed', MAX_ATTEMPTS, now, p.result.reason ?? 'invalid'));
+        out.failed++;
+        continue;
+      }
+      p.session.workspace = row.workspace_key;
+      p.session.brand = metas[i]!.bot || null;
+      p.session.channel = metas[i]!.channel || null;
+      prepared.push({ row, session: p.session });
+    } catch (e) {
+      if (e instanceof IcxError && e.kind === 'budget') break; // out of requests for this run; try again next run
+      const kind = e instanceof IcxError ? e.kind : 'internal';
+      const msg = (e as Error).message;
+      const attempts = row.attempts + 1;
+      logError(kind, msg, row.session_id, row.workspace_key);
+      finalStmts.push(queueUpdate(db, row.session_id, attempts >= MAX_ATTEMPTS ? 'failed' : 'pending', attempts, now + 2 ** attempts * 60_000, msg));
+      if (attempts >= MAX_ATTEMPTS) out.failed++;
+      if (e instanceof IcxError && (e.kind === 'login' || e.kind === 'config')) break;
+    }
+  }
+
+  for (const [id, name] of learned) {
+    finalStmts.push(
+      db.prepare(`INSERT INTO icx_users (user_id, name) VALUES (?1, ?2) ON CONFLICT(user_id) DO UPDATE SET name = excluded.name, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`).bind(id, name),
+      // Agents created earlier with a placeholder name get the real one.
+      db.prepare(`UPDATE agents SET name = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code = ?1 AND name LIKE 'Agent %'`).bind(id, name),
+    );
+  }
+  if (prepared.length === 0) return;
+
+  const results = await storeSessions(db, guard, 'icx', env.CUSTOMER_ID_SALT!, prepared.map((p) => p.session));
+  for (const r of results) {
+    const p = prepared.find((x) => x.session.index === r.index)!;
+    if (r.status === 'inserted') out.stored++;
+    else if (r.status === 'duplicate') out.duplicates++;
+    else if (r.status === 'conflict') {
+      out.conflicts++;
+      logError('conflict', r.reason ?? 'conflict', p.row.session_id, p.row.workspace_key);
+    }
+    finalStmts.push(queueUpdate(db, p.row.session_id, 'done', p.row.attempts, now, r.status === 'conflict' ? 'conflict: original kept' : null));
+  }
+}
+
+function queueUpdate(db: D1Database, id: string, status: 'pending' | 'done' | 'failed', attempts: number, nextTry: number, error: string | null) {
+  return db
+    .prepare(`UPDATE icx_queue SET status = ?2, attempts = ?3, next_try_ms = ?4, last_error = ?5, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE session_id = ?1`)
+    .bind(id, status, attempts, nextTry, error ? error.slice(0, 300) : null);
+}
+
+export interface BuiltChat {
+  raw: {
+    chatId: string;
+    agent: { id: string; name: string };
+    customer: { id: string } | null;
+    messages: { sender: SenderType; senderName?: string; content: string; sentAt: string }[];
+  };
+  unresolved: number;
+  truncated: boolean;
+  filteredOut: number;
+  pages: number;
+  /** For the connection test: field names of a raw message, whether messages carry a session id, per-message rule. */
+  messageFields: string[];
+  carriesSessionId: boolean;
+  rules: string[];
+}
+
+/** Read one chat's history and turn it into the stored shape. */
+export async function readOne(client: IcxClient, sessionId: string, meta: QueueMeta, names: Map<string, string>, learned: Map<string, string>): Promise<BuiltChat> {
+  let customerId = meta.customerId;
+  let session: unknown = { id: sessionId, customer_id: customerId };
+  if (!customerId || !meta.assignee) {
+    const detail = sessionFromDetail(await client.sessionDetail(sessionId));
+    if (detail) {
+      session = detail;
+      const m2 = metaFromSession(detail);
+      customerId ||= m2.customerId;
+      meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, startMs: meta.startMs ?? m2.startMs };
+    }
+  }
+  if (!customerId) throw new IcxError('history', 'customer ID not found for this chat');
+  session = { ...(session as object), customer_id: customerId };
+
+  // History, newest first, until the start of this chat or the page cap.
+  const startBound = meta.startMs != null ? meta.startMs - 60_000 : null;
+  const all: unknown[] = [];
+  let pages = 0;
+  let truncated = false;
+  for (let p = 0; p < HISTORY_MAX_PAGES; p++) {
+    const batch = await client.historyPage(sessionId, customerId, p * HISTORY_PAGE_SIZE);
+    pages++;
+    all.push(...batch);
+    if (batch.length < HISTORY_PAGE_SIZE) break;
+    const oldest = Math.min(...batch.map((m) => extractTime(m) ?? Infinity));
+    if (startBound != null && oldest < startBound) break;
+    if (p === HISTORY_MAX_PAGES - 1) truncated = true;
+  }
+
+  // Keep only this chat's messages: by session id when messages carry one, else by start time.
+  const seen = new Set<string>();
+  let filteredOut = 0;
+  const hasSessionIds = all.some((m) => messageSessionId(m));
+  const msgs = all.filter((m) => {
+    const key = messageKey(m);
+    if (key && seen.has(key)) return false;
+    if (key) seen.add(key);
+    const keep = hasSessionIds ? messageSessionId(m) === sessionId : startBound == null || (extractTime(m) ?? Infinity) >= startBound;
+    if (!keep) filteredOut++;
+    return keep;
+  });
+
+  // Who is the agent: the assignee; else the most frequent agent sender.
+  const agentIds = new Set<string>(meta.assignee ? [meta.assignee] : []);
+  const typed = msgs
+    .map((m) => ({ m, t: extractTime(m) }))
+    .filter((x): x is { m: unknown; t: number } => x.t != null)
+    .sort((a, b) => a.t - b.t)
+    .map(({ m, t }) => ({ m, t, ...senderTypeFor(session, m, agentIds) }));
+  let agentId = meta.assignee;
+  if (!agentId) {
+    const counts = new Map<string, number>();
+    for (const x of typed) if (x.sender === 'agent') for (const id of actorIds(x.m).slice(0, 1)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    agentId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  }
+
+  // Agent name: cache, session, assignment notice, a message by the agent, then /users/{id}.
+  let agentName = agentId ? names.get(agentId) ?? learned.get(agentId) ?? '' : 'Unassigned';
+  if (!agentName && meta.assigneeName) agentName = meta.assigneeName;
+  if (!agentName) for (const x of typed) if ((agentName = assignNoticeName(x.m, agentId))) break;
+  if (!agentName) for (const x of typed) if (x.sender === 'agent' && actorIds(x.m).includes(agentId) && (agentName = senderName(x.m))) break;
+  if (!agentName) {
+    try {
+      agentName = await client.userName(agentId);
+    } catch (e) {
+      if (e instanceof IcxError && e.kind === 'budget') throw e;
+    }
+  }
+  if (agentId && agentName && agentName !== names.get(agentId)) learned.set(agentId, agentName);
+  if (!agentName) agentName = `Agent ${agentId.slice(0, 8)}`;
+
+  let unresolved = 0;
+  const messages = typed.map((x) => {
+    if (x.unresolved) unresolved++;
+    const text = plainText(extractText(x.m)) || attachmentLabel(x.m);
+    const name =
+      x.sender === 'agent' ? senderName(x.m) || names.get(actorIds(x.m)[0] ?? '') || agentName
+      : x.sender === 'bot' ? meta.bot || 'Bot'
+      : x.sender === 'customer' ? 'Customer'
+      : x.unresolved ? 'Unknown sender' : 'System';
+    return { sender: x.sender, senderName: name.slice(0, 100), content: text.slice(0, MAX_MESSAGE_LENGTH), sentAt: new Date(x.t).toISOString() };
+  });
+
+  return {
+    raw: { chatId: sessionId, agent: { id: agentId || 'UNASSIGNED', name: agentName }, customer: { id: customerId }, messages },
+    unresolved,
+    truncated,
+    filteredOut,
+    pages,
+    messageFields: keysOf(all[0]),
+    carriesSessionId: hasSessionIds,
+    rules: typed.map((x) => x.rule),
+  };
+}

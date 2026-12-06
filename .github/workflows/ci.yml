@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Billing-safety check (no paid services, no paid-only settings)
+        run: pnpm check:billing
+      - name: Embedded migrations up to date
+        run: pnpm check:migrations
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  # Cloudflare Pages builds and deploys the site itself (Git integration). This job only applies new
+  # D1 migrations after CI passes. Runs when the repository variable CF_DEPLOY is "true" and the
+  # secrets CLOUDFLARE_API_TOKEN (D1 edit permission) and CLOUDFLARE_ACCOUNT_ID exist.
+  migrate:
+    needs: ci
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.CF_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Apply D1 migrations
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: apps/web
+          command: d1 migrations apply DB --remote
