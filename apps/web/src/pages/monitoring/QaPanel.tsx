@@ -250,16 +250,16 @@ function FindingCard({
 
       {canReview && (
         <div className="flex flex-wrap gap-1.5 pt-1">
-          <SmallBtn onClick={onConfirm} disabled={busy === `confirm-${f.id}` || f.human.decision === 'confirmed'}>
+          <SmallBtn tone="green" onClick={onConfirm} disabled={busy === `confirm-${f.id}` || f.human.decision === 'confirmed'}>
             <CheckCircle2 className="size-3.5" /> Confirm
           </SmallBtn>
-          <SmallBtn onClick={() => onAction('reject')} disabled={rejected}>
+          <SmallBtn tone="red" onClick={() => onAction('reject')} disabled={rejected}>
             <XCircle className="size-3.5" /> Reject
           </SmallBtn>
-          <SmallBtn onClick={() => onAction('severity')}>
+          <SmallBtn tone="orange" onClick={() => onAction('severity')}>
             <PencilLine className="size-3.5" /> Severity
           </SmallBtn>
-          <SmallBtn onClick={() => onAction('comment')}>
+          <SmallBtn tone="blue" onClick={() => onAction('comment')}>
             <MessageSquarePlus className="size-3.5" /> Comment
           </SmallBtn>
         </div>
@@ -269,9 +269,16 @@ function FindingCard({
   );
 }
 
-function SmallBtn({ children, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+const SMALL_TONES = {
+  green: 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+  red: 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-800 dark:bg-red-950 dark:text-red-200',
+  orange: 'border-orange-300 bg-orange-50 text-orange-700 hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-200',
+  blue: 'border-brand-300 bg-brand-50 text-brand-700 hover:bg-brand-100',
+  plain: 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+};
+function SmallBtn({ children, tone = 'plain', ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: keyof typeof SMALL_TONES }) {
   return (
-    <button {...p} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+    <button {...p} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40 ${SMALL_TONES[tone]}`}>
       {children}
     </button>
   );
