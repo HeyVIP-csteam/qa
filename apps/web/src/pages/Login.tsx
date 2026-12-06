@@ -10,7 +10,7 @@ export function AuthCard({ title, children }: { title: string; children: React.R
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center justify-center gap-2">
           <div className="grid size-8 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
-          <span className="text-base font-semibold tracking-tight">ICX QA System</span>
+          <span className="text-base font-semibold tracking-wide">ICX QA SYSTEM</span>
         </div>
         <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-lg font-semibold">{title}</h1>

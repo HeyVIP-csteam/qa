@@ -89,7 +89,7 @@ export function AppShell() {
     <>
       <div className="flex h-14 items-center gap-2 border-b border-slate-200 px-5">
         <div className="grid size-7 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
-        <span className="text-sm font-semibold tracking-tight">ICX QA System</span>
+        <span className="text-sm font-semibold tracking-wide">ICX QA SYSTEM</span>
       </div>
       <nav className="flex-1 space-y-6 overflow-y-auto p-3">
         <NavGroup items={main} />
@@ -140,7 +140,7 @@ export function AppShell() {
             <Menu className="size-5" />
           </button>
           <div className="grid size-6 place-items-center rounded-md bg-brand-600 text-[10px] font-bold text-white">QA</div>
-          <span className="text-sm font-semibold tracking-tight">ICX QA System</span>
+          <span className="text-sm font-semibold tracking-wide">ICX QA SYSTEM</span>
         </div>
         <UsageBanner />
         <main className="flex-1 overflow-y-auto">
