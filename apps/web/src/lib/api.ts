@@ -29,6 +29,7 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: 'You do not have permission to do this.',
   VALIDATION_FAILED: 'Please check the highlighted fields.',
   SOP_CODE_IN_USE: 'Another SOP already uses this code.',
+  SOP_RULE_EXISTS: 'This rule sentence is already in the SOP.',
   SOP_NOT_FOUND: 'This SOP does not exist (or was deleted).',
   SOP_NO_TEXT: 'No text was found in this file. If it is a scanned PDF, upload the Word or text version instead.',
   SOP_TOO_LARGE: 'This document has too much text (over 2 million characters). Split it into several SOPs.',

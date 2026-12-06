@@ -214,3 +214,18 @@ describe('Excel template upload: every row becomes a rule', () => {
     expect(await (await req(owner, `/api/sop/versions/${v2.id}/import`, { method: 'POST' })).json()).toMatchObject({ created: 0, skipped: 2 });
   });
 });
+
+describe('Add single SOP', () => {
+  it('adds one typed rule, in effect at once for an approver, and refuses the same sentence twice', async () => {
+    const owner = (await loginAs('super_admin')).cookie;
+    const json = { title: 'Ask are we still connected', category: 'sop_violation', severity: 'minor', ruleType: 'forbidden_phrase', definition: { phrases: ['go away'] }, topic: 'Closing', sentence: 'Agents must never tell the customer to go away.' };
+    const r = await req(owner, '/api/sop/single', { method: 'POST', json });
+    expect(r.status).toBe(201);
+    const b = (await r.json()) as { ruleCode: string; status: string };
+    expect(b).toMatchObject({ status: 'approved' });
+    expect((await latestRuleSet()).codes).toContain(b.ruleCode);
+    const row = await env.DB.prepare(`SELECT section, sop_excerpt FROM sop_rules WHERE rule_code = ?1`).bind(b.ruleCode).first();
+    expect(row).toMatchObject({ section: 'Closing', sop_excerpt: json.sentence });
+    expect((await req(owner, '/api/sop/single', { method: 'POST', json })).status).toBe(409);
+  });
+});

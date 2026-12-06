@@ -47,11 +47,14 @@ interface TestChat {
 export function RuleEditor({
   rule,
   newFrom,
+  single,
   onClose,
   onSaved,
 }: {
   rule?: Rule;
   newFrom?: { versionId: string; documentLabel: string; clause: SopClause };
+  /** "Add single SOP": the topic and the SOP sentence are typed here. */
+  single?: { topics: string[] };
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -65,6 +68,8 @@ export function RuleEditor({
   const [ruleType, setRuleType] = useState<RuleType | ''>(rule?.ruleType ?? fromFile?.ruleType ?? '');
   const [def, setDef] = useState<Def>(rule?.definition ?? (fromFile?.ruleType ? { ...DEFAULTS[fromFile.ruleType], ...fromFile.definition } : {}));
   const [reply, setReply] = useState(rule?.recommendedReply ?? fromFile?.recommendedReply ?? '');
+  const [topic, setTopic] = useState('');
+  const [sentence, setSentence] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -87,6 +92,11 @@ export function RuleEditor({
     setError(null);
     try {
       const payload = { title, category, severity, ruleType: ruleType || null, definition: ruleType ? def : undefined, recommendedReply: reply || null };
+      if (single) {
+        await api('/sop/single', { json: { ...payload, topic: topic || undefined, sentence } });
+        await onSaved();
+        return;
+      }
       let id = rule?.id;
       if (rule) await api(`/sop/rules/${rule.id}`, { method: 'PUT', json: payload });
       else
@@ -147,7 +157,7 @@ export function RuleEditor({
       : null;
 
   return (
-    <Modal title={rule ? `${rule.ruleCode} · ${rule.title}` : 'New rule from the SOP'} onClose={onClose} wide>
+    <Modal title={rule ? `${rule.ruleCode} · ${rule.title}` : single ? 'Add single SOP' : 'New rule from the SOP'} onClose={onClose} wide>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           {rule && <Badge tone={STATUS_TONE[status]}>{general && status === 'draft' ? 'Off' : STATUS_LABEL[status]}</Badge>}
@@ -157,6 +167,27 @@ export function RuleEditor({
         </div>
 
         {fromFile && <Alert tone="info">Settings filled in from the SOP file's columns. Check them, then save.</Alert>}
+        {single && (
+          <div className="grid grid-cols-[14rem_1fr] gap-3">
+            <Field label="Topic" hint="e.g. Deposit, Withdrawal">
+              <Input value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={100} list="sop-topics" />
+              <datalist id="sop-topics">
+                {single.topics.map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
+            </Field>
+            <Field label="Rule (SOP sentence)" hint="The sentence quoted in every finding.">
+              <textarea
+                value={sentence}
+                onChange={(e) => setSentence(e.target.value)}
+                rows={2}
+                maxLength={3000}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+              />
+            </Field>
+          </div>
+        )}
         {source ? (
           <figure className="rounded-md border-l-4 border-brand-500 bg-brand-50/60 px-3 py-2">
             <blockquote className="text-sm text-slate-800">“{source.text}”</blockquote>
@@ -255,7 +286,7 @@ export function RuleEditor({
             Close
           </Button>
           {editable && (
-            <Button onClick={save} loading={busy === 'save'} disabled={!title.trim() || (!!rule && !dirty)}>
+            <Button onClick={save} loading={busy === 'save'} disabled={!title.trim() || (!!rule && !dirty) || (!!single && sentence.trim().length < 6)}>
               {direct && ruleType && parsed?.ok ? 'Save (in effect)' : rule ? (status === 'approved' ? 'Save (needs approval again)' : 'Save changes') : 'Save rule'}
             </Button>
           )}

@@ -547,6 +547,94 @@ sopRoutes.post('/versions/:vid/import', requirePermission('sop.manage_rules'), a
   return c.json({ ...out, ruleSet });
 });
 
+/** Shown as the file name of a rule added by hand (no file was uploaded). */
+export const ADDED_BY_HAND = '(added by hand)';
+
+/**
+ * "Add single SOP": one rule typed in the page. It is stored like a one-sentence SOP (so the rule still
+ * quotes its source), takes effect at once for someone who may approve rules, and is listed with the others.
+ */
+sopRoutes.post('/single', requirePermission('sop.manage_rules'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const db = c.env.DB;
+  const input = await body(
+    c,
+    ruleFields.extend({
+      topic: z.string().trim().max(100).optional(),
+      sentence: z.string().trim().min(6).max(3000),
+    }),
+  );
+  const def = checkDefinition(input);
+  // Same sentence already a rule (not deleted)? Do not add it twice.
+  const { results: existing } = await db.prepare(`SELECT sop_excerpt FROM sop_rules WHERE sop_defined = 1 AND status != 'retired' AND sop_excerpt IS NOT NULL`).all<{ sop_excerpt: string }>();
+  if (existing.some((r) => normalizeText(r.sop_excerpt) === normalizeText(input.sentence))) throw new HttpError(409, 'SOP_RULE_EXISTS');
+
+  const docId = crypto.randomUUID();
+  let code = '';
+  const n = (await db.prepare(`SELECT COUNT(*) AS n FROM sop_documents WHERE code LIKE 'M%'`).first<{ n: number }>())?.n ?? 0;
+  for (let k = n + 1; k < n + 60 && !code; k++) {
+    try {
+      await db.prepare(`INSERT INTO sop_documents (id, code, title, category, created_by) VALUES (?1, ?2, ?3, NULL, ?4)`).bind(docId, `M${k}`, input.title, user.id).run();
+      code = `M${k}`;
+    } catch (e) {
+      if (!/UNIQUE/.test(String(e))) throw e;
+    }
+  }
+  if (!code) throw new HttpError(409, 'SOP_CODE_IN_USE');
+
+  const text: SopText = { format: 'txt', pageCount: null, blocks: [{ id: 'b1', page: null, section: input.topic || null, kind: 'paragraph', text: input.sentence }] };
+  const versionId = crypto.randomUUID();
+  const base = `sop/${docId}/v1-${versionId.slice(0, 8)}`;
+  const body2 = JSON.stringify(text);
+  const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body2)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const put = await guardedR2Put(c.env.BUCKET, db, new UsageGuard(db), { key: `${base}/text.json`, body: body2, kind: 'sop_text', userId: user.id, contentType: 'application/json' });
+  if (!put.ok) {
+    await db.prepare(`DELETE FROM sop_documents WHERE id = ?1`).bind(docId).run();
+    throw new HttpError(429, 'USAGE_LIMIT_REACHED', { metric: put.metric });
+  }
+  const canApprove = user.permissions.includes('sop.approve_rules');
+  const status = def.json ? (canApprove ? 'approved' : 'draft') : 'candidate';
+  const now = nowIso();
+  const ruleId = crypto.randomUUID();
+  const ruleCode = `SOP-${code}-001`;
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO sop_versions (id, document_id, version_no, file_name, file_type, file_key, file_sha256, text_key, page_count, status,
+           activated_by, activated_at, created_by, clause_count, candidate_count, note)
+         VALUES (?1, ?2, 1, ?3, 'txt', ?4, ?5, ?6, NULL, 'active', ?7, ?8, ?7, 1, 1, NULL)`,
+      )
+      .bind(versionId, docId, ADDED_BY_HAND, `${base}/original.txt`, sha, `${base}/text.json`, user.id, now),
+    db
+      .prepare(
+        `INSERT INTO sop_rules (id, rule_code, version_id, stable_key, title, sop_defined, sop_excerpt, page, section, category, default_severity,
+           rule_type, definition_json, recommended_reply, status, clause_id, created_by, updated_by, approved_by, approved_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'b1.1', ?14, ?14, ?15, ?16)`,
+      )
+      .bind(
+        ruleId,
+        ruleCode,
+        versionId,
+        crypto.randomUUID(),
+        input.title,
+        input.sentence,
+        input.topic || null,
+        input.category,
+        input.severity,
+        def.type,
+        def.json,
+        input.recommendedReply || null,
+        status,
+        user.id,
+        status === 'approved' ? user.id : null,
+        status === 'approved' ? now : null,
+      ),
+    auditStatement(c, 'sop.rule_added_by_hand', 'sop_rule', ruleId, { ruleCode, title: input.title, status }),
+  ]);
+  const ruleSet = status === 'approved' ? await publishRuleSet(db, user.id) : null;
+  return c.json({ id: ruleId, ruleCode, status, ruleSet }, 201);
+});
+
 async function getRule(db: D1Database, id: string) {
   const r = await db.prepare(`SELECT id, rule_code, sop_defined, status FROM sop_rules WHERE id = ?1`).bind(id).first<{ id: string; rule_code: string; sop_defined: number; status: string }>();
   if (!r) throw new HttpError(404, 'RULE_NOT_FOUND');

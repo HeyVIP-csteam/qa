@@ -40,6 +40,7 @@ export function SopList() {
   const [rules, setRules] = useState<Rule[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [addingOne, setAddingOne] = useState(false);
   const [editing, setEditing] = useState<Rule | null>(null);
   const { can } = useAuth();
 
@@ -68,11 +69,7 @@ export function SopList() {
         actions={
           <div className="flex items-center gap-2">
             <ExportMenu docs={docs} onError={setError} />
-            {can('sop.manage_documents') && (
-              <Button variant="primary" onClick={() => setCreating(true)}>
-                <Plus className="size-4" /> Upload SOP
-              </Button>
-            )}
+            {can('sop.manage_documents') && can('sop.manage_rules') && <AddMenu onUpload={() => setCreating(true)} onSingle={() => setAddingOne(true)} />}
           </div>
         }
       />
@@ -146,7 +143,7 @@ export function SopList() {
                   </td>
                 </tr>
               )}
-              {docs.map((d) => (
+              {docs.filter((d) => d.activeFileName !== '(added by hand)').map((d) => (
                 <tr key={d.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3">
                     <Link to={`/sop/${d.id}`} className="font-medium text-brand-700 hover:underline">
@@ -186,6 +183,17 @@ export function SopList() {
         </div>
       )}
 
+      {addingOne && (
+        <RuleEditor
+          single={{ topics: [...new Set(rules.map((r) => r.section).filter((x): x is string => !!x))] }}
+          onClose={() => setAddingOne(false)}
+          onSaved={async () => {
+            setAddingOne(false);
+            setParams({});
+            await load();
+          }}
+        />
+      )}
       {creating && (
         <NewSopModal
           docCount={docs.length}
@@ -264,6 +272,7 @@ function NewSopModal({ docCount, onClose, onDone }: { docCount: number; onClose:
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ created: number; inEffect: number; waiting: number; skipped: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -327,18 +336,44 @@ function NewSopModal({ docCount, onClose, onDone }: { docCount: number; onClose:
     );
 
   return (
-    <Modal title="Upload SOP" onClose={onClose}>
+    <Modal title="Upload file" onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         <p className="text-sm text-slate-600">
           Excel in the SOP template layout: every row becomes its own rule, grouped by Topic. Only new rows are added; rows already in the system are skipped.
         </p>
-        <Field label="File" hint="Excel (.xlsx) from the template. PDF, Word (.docx) and .txt also work, but then you pick the rules by hand.">
-          <label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-slate-300 px-3 py-3 text-sm text-slate-600 hover:bg-slate-50">
-            {file ? <FileText className="size-4" /> : <Upload className="size-4" />}
-            {file ? `${file.name} (${(file.size / 1024).toFixed(0)} KB)` : 'Choose a file'}
-            <input type="file" className="sr-only" accept=".xlsx,.pdf,.docx,.txt" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </label>
-        </Field>
+        <div>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f) setFile(f);
+            }}
+            className={cn(
+              'flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-4 py-8 text-center text-sm transition-colors',
+              dragging ? 'border-brand-500 bg-brand-50' : 'border-slate-300 bg-slate-50',
+            )}
+          >
+            {file ? <FileText className="size-6 text-brand-600" /> : <Upload className="size-6 text-slate-400" />}
+            {file ? (
+              <span className="font-medium text-slate-800">
+                {file.name} ({(file.size / 1024).toFixed(0)} KB)
+              </span>
+            ) : (
+              <span className="text-slate-600">Drag the file here</span>
+            )}
+            <label className="cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100">
+              {file ? 'Choose another file' : 'Select file'}
+              <input type="file" className="sr-only" accept=".xlsx,.pdf,.docx,.txt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            </label>
+          </div>
+          <p className="mt-1.5 text-xs text-slate-500">Excel (.xlsx) from the template. PDF, Word (.docx) and .txt also work, but then you pick the rules by hand. Up to 20 MB.</p>
+        </div>
         {error && <Alert>{error}</Alert>}
         <div className="flex items-center justify-end gap-2">
           {step && <span className="mr-auto text-xs text-slate-500">{step}</span>}
@@ -471,6 +506,49 @@ function ExportMenu({ docs, onError }: { docs: DocRow[]; onError: (e: string | n
             <span>
               <b className="block font-medium">Export SOP</b>
               <span className="text-xs text-slate-500">All documents and rules (source sentence, status, severity) as Excel</span>
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Add SOP" dropdown: one rule typed in the page, or a file. */
+function AddMenu({ onUpload, onSingle }: { onUpload: () => void; onSingle: () => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as HTMLElement).closest('[data-add-menu]')) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+  const item = 'flex w-full items-start gap-2.5 rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100';
+  return (
+    <div className="relative" data-add-menu>
+      <Button variant="primary" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+        <Plus className="size-4" /> Add SOP <ChevronDown className="size-3.5" />
+      </Button>
+      {open && (
+        <div role="menu" className="absolute right-0 z-20 mt-1 w-72 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+          <button type="button" role="menuitem" className={item} onClick={() => (setOpen(false), onSingle())}>
+            <Plus className="mt-0.5 size-4 shrink-0 text-slate-500" />
+            <span>
+              <b className="block font-medium">Add single SOP</b>
+              <span className="text-xs text-slate-500">Type one rule here</span>
+            </span>
+          </button>
+          <button type="button" role="menuitem" className={item} onClick={() => (setOpen(false), onUpload())}>
+            <Upload className="mt-0.5 size-4 shrink-0 text-slate-500" />
+            <span>
+              <b className="block font-medium">Upload file</b>
+              <span className="text-xs text-slate-500">Excel template: every row becomes a rule</span>
             </span>
           </button>
         </div>
