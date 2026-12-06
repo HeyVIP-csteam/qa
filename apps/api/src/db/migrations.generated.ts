@@ -150,5 +150,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Greeting in the first reply, in every language the agents use (English, Hindi, Urdu, Telugu, Tamil, Bengali; script or Latin letters).\nUPDATE sop_rules SET definition_json = '{\"phrases\": [\"hello\", \"hi\", \"namaste\", \"assalam\", \"dear player\", \"dear\", \"welcome\", \"welcome to\", \"swagat\", \"swagatam\", \"namaskar\", \"namaskaram\", \"vanakkam\", \"khush aamdeed\", \"salam\", \"నమస్కారం\", \"స్వాగతం\", \"नमस्ते\", \"नमस्कार\", \"स्वागत\", \"السلام علیکم\", \"السلام\", \"خوش آمدید\", \"வணக்கம்\", \"வரவேற்கிறோம்\", \"নমস্কার\", \"স্বাগতম\"], \"scope\": \"first\"}', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE sop_defined = 1 AND status != 'retired' AND rule_type = 'required_phrase'\n   AND sop_excerpt = 'Agents must greet the customer in their first reply.'"
     ]
+  },
+  {
+    "name": "0012_closing_languages.sql",
+    "queries": [
+      "-- Closing: \"anything else\" in every language the agents use, checked in the last two agent replies.\nUPDATE sop_rules SET definition_json = '{\"phrases\": [\"anything else\", \"any further assistance\", \"further assistance\", \"anything more\", \"have a nice day\", \"have a good day\", \"thank you for contacting\", \"thank you for reaching out\", \"aur kuch\", \"kuch aur\", \"inkemaina\", \"inkedaina\", \"inka emaina\", \"inkenaina\", \"vere ethavathu\", \"और कुछ\", \"कुछ और\", \"اور کچھ\", \"کچھ اور\", \"ఇంకేమైనా\", \"ఇంకేదైనా\", \"வேறு ஏதாவது\", \"আর কিছু\"], \"scope\": \"last\"}', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE sop_defined = 1 AND status != 'retired' AND rule_type = 'required_phrase'\n   AND sop_excerpt LIKE 'Before closing the chat, agents must ask whether there is anything else they can help with%';"
+    ]
   }
 ];

@@ -219,10 +219,11 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
       }
       // The closing wording is not expected when the customer went silent after the welcome ("Are we still connected?" ends the chat).
       if (d.scope === 'last' && silent) break;
-      const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? [agent[agent.length - 1]!] : agent;
+      // "last": the closing is often split over the last two replies ("Anything else?" then a thank-you message).
+      const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? agent.slice(-2) : agent;
       if (!scope.some((m) => findAny(m.content, d.phrases))) {
         const at = scope[scope.length - 1]!;
-        const where = d.scope === 'first' ? 'the first agent reply' : d.scope === 'last' ? 'the last agent reply' : 'any agent reply';
+        const where = d.scope === 'first' ? 'the first agent reply' : d.scope === 'last' ? 'the last two agent replies' : 'any agent reply';
         hits.push({ messageSeq: at.seq, matchedText: null, reason: `Required wording not found in ${where} (expected e.g. “${d.phrases[0]}”).`, findingType: 'potential', confidence: 0.7 });
       }
       break;
