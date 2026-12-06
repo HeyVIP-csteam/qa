@@ -452,7 +452,8 @@ export function silentAfterWelcome(messages: readonly ChatMessage[]): boolean {
 /** "Anything else I can help with?" in the languages the agents use: the agent treats the problem as solved. */
 const RESOLVED_HINTS = [
   'anything else', 'any further assistance', 'further assistance', 'anything more', 'aur kuch', 'kuch aur', 'inkemaina', 'inkedaina', 'inka emaina',
-  'और कुछ', 'कुछ और', 'اور کچھ', 'کچھ اور', 'ఇంకేమైనా', 'ఇంకేదైనా', 'வேறு ஏதாவது', 'আর কিছু',
+  'और कुछ', 'कुछ और', 'اور کچھ', 'کچھ اور', 'ఇంకేమైనా', 'ఇంకేదైనా', 'வேறு ஏதாவது', 'আর কিছু', 'something else', 'anything further', 'kisi aur', 'aur koi',
+  'koi aur', 'aur kisi', 'aur madad', 'vere edaina', 'inka vere', 'किसी और', 'कोई और', 'کسی اور', 'کوئی اور', 'ఇంకా ఏమైనా', 'వేరే ఏదైనా',
 ];
 
 /** The language of a message: en, hi, ur, te, ta, bn … (any script, or romanised); "hi-ur" when romanised Hindi / Urdu cannot be told apart. */
