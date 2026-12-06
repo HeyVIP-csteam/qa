@@ -37,8 +37,10 @@ import {
   extractAssignee,
   extractText,
   extractTime,
+  formAnswers,
   keysOf,
   messageKey,
+  summarizeFields,
   messageSessionId,
   plainText,
   primaryCustomerId,
@@ -357,6 +359,8 @@ export interface BuiltChat {
   messageFields: string[];
   carriesSessionId: boolean;
   rules: string[];
+  /** Field summaries of the last 10 messages (connection test only). */
+  lastFieldSummaries: Record<string, string>[];
 }
 
 /** Read one chat's history and turn it into the stored shape. */
@@ -435,10 +439,12 @@ export async function readOne(client: IcxClient, sessionId: string, meta: QueueM
   let unresolved = 0;
   const messages = typed.map((x) => {
     if (x.unresolved) unresolved++;
-    const text = plainText(extractText(x.m)) || attachmentLabel(x.m);
+    const form = /form/i.test(String((x.m as Record<string, unknown>)?.type ?? (x.m as Record<string, unknown>)?.message_type ?? '')) ? formAnswers(x.m) : '';
+    const text = form ? `📋 Form submitted\n${form}` : plainText(extractText(x.m)) || attachmentLabel(x.m);
     const name =
       x.sender === 'agent' ? senderName(x.m) || names.get(actorIds(x.m)[0] ?? '') || agentName
       : x.sender === 'bot' ? meta.bot || 'Bot'
+      : x.sender === 'workflow' ? 'Workflow'
       : x.sender === 'customer' ? 'Customer'
       : x.unresolved ? 'Unknown sender' : 'System';
     return { sender: x.sender, senderName: name.slice(0, 100), content: text.slice(0, MAX_MESSAGE_LENGTH), sentAt: new Date(x.t).toISOString() };
@@ -453,5 +459,6 @@ export async function readOne(client: IcxClient, sessionId: string, meta: QueueM
     messageFields: keysOf(all[0]),
     carriesSessionId: hasSessionIds,
     rules: typed.map((x) => x.rule),
+    lastFieldSummaries: typed.slice(-10).map((x) => summarizeFields(x.m)),
   };
 }

@@ -1,4 +1,4 @@
-import { AlertTriangle, Bot, Check, Copy, Info, Languages } from 'lucide-react';
+import { AlertTriangle, Bot, Check, Copy, Headset, Info, Languages, User, Workflow } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -138,22 +138,31 @@ function Bubble({ m, translation, findings, selected, onSelect }: { m: Message; 
       </div>
     );
   }
-  const mine = m.sender === 'agent';
+  // Customer on the left; everything sent by our side (agent, bot, workflow automation) on the right.
+  const ours = m.sender !== 'customer';
+  const style = {
+    agent: { cls: 'bg-brand-50 text-slate-900', icon: Headset, tag: 'Agent' },
+    bot: { cls: 'border border-dashed border-slate-300 bg-white text-slate-700', icon: Bot, tag: 'Bot' },
+    workflow: { cls: 'border border-slate-300 bg-slate-100 text-slate-700', icon: Workflow, tag: 'Workflow' },
+    customer: { cls: 'bg-white text-slate-900', icon: User, tag: 'Customer' },
+  }[m.sender as 'agent' | 'bot' | 'workflow' | 'customer'];
+  const Icon = style.icon;
   return (
-    <div data-seq={m.seq} className={cn('flex flex-col', mine ? 'items-end' : 'items-start')}>
+    <div data-seq={m.seq} className={cn('flex flex-col', ours ? 'items-end' : 'items-start')}>
       <div
         onClick={findings.length ? onSelect : undefined}
         style={outline}
         className={cn(
           'max-w-[75%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm shadow-sm',
-          mine ? 'rounded-br-md bg-brand-50 text-slate-900' : m.sender === 'bot' ? 'rounded-bl-md border border-dashed border-slate-300 bg-white text-slate-700' : 'rounded-bl-md bg-white text-slate-900',
+          ours ? 'rounded-br-md' : 'rounded-bl-md',
+          style.cls,
           findings.length > 0 && 'cursor-pointer',
           ring,
         )}
       >
         <div className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-slate-500">
-          {m.sender === 'bot' && <Bot className="size-3" aria-hidden />}
-          {m.senderName}
+          <Icon className="size-3" aria-hidden />
+          {m.sender === 'agent' || m.sender === 'customer' ? m.senderName : `${style.tag}${m.senderName && m.senderName !== style.tag ? ` · ${m.senderName}` : ''}`}
           <span className="font-normal text-slate-400">#{m.seq}</span>
         </div>
         {m.content}

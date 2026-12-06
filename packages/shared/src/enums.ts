@@ -36,7 +36,8 @@ export type QaStatus = (typeof QA_STATUSES)[number];
 export const FINDING_TYPES = ['confirmed', 'potential', 'needs_review'] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];
 
-export const SENDER_TYPES = ['customer', 'agent', 'system', 'bot'] as const;
+/** workflow = ICX workflow automation messages (automatic replies set up by the team). */
+export const SENDER_TYPES = ['customer', 'agent', 'bot', 'workflow', 'system'] as const;
 export type SenderType = (typeof SENDER_TYPES)[number];
 
 export const RULE_TYPES = [

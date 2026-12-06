@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { canonicalMessagesJson, detectLanguage, sha256Hex, type ChatMessage, type SenderType } from '@icx/shared';
+import { SENDER_TYPES, canonicalMessagesJson, detectLanguage, sha256Hex, type ChatMessage, type SenderType } from '@icx/shared';
 import type { UsageGuard } from '../usage/guard';
 import { trackedBatch } from '../usage/d1';
 
@@ -23,7 +23,7 @@ export const sessionSchema = z.object({
   messages: z
     .array(
       z.object({
-        sender: z.enum(['agent', 'customer', 'system', 'bot']),
+        sender: z.enum(SENDER_TYPES),
         senderName: z.string().trim().max(100).optional(),
         content: z.string().max(MAX_MESSAGE_LENGTH),
         sentAt: isoWithZone,
@@ -72,7 +72,7 @@ export async function prepareSession(raw: unknown, index: number): Promise<{ ok:
     return { ok: false, result: { index, chatId: s.chatId, status: 'invalid', reason: 'messages: every message is empty' } };
   }
 
-  const defaultName: Record<SenderType, string> = { agent: s.agent.name, customer: 'Customer', system: 'System', bot: 'Bot' };
+  const defaultName: Record<SenderType, string> = { agent: s.agent.name, customer: 'Customer', system: 'System', bot: 'Bot', workflow: 'Workflow' };
   // Stable sort by time; messages sent in the same instant keep the order they were sent in.
   const ordered = s.messages
     .map((m, i) => ({ m, i, t: Date.parse(m.sentAt) }))

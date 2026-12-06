@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../src/app';
 import { IcxClient } from '../src/icx/client';
-import { resolveSide, senderTypeFor, plainText } from '../src/icx/extract';
+import { formAnswers, resolveSide, senderTypeFor, plainText, summarizeFields } from '../src/icx/extract';
 import { STATE_KEYS, openJson, sealJson } from '../src/icx/secrets';
 import { runSync } from '../src/icx/sync';
 import { loginAs, req } from './auth-helpers';
@@ -148,6 +148,36 @@ describe('field extraction (ported from the busy-message script)', () => {
     // ... which the QA reader resolves when the sender is a known agent
     expect(senderTypeFor(s, { customer_id: 'c1', sender_id: 'a1' }, new Set(['a1']))).toEqual({ sender: 'agent', unresolved: false, rule: 'assignee-id' });
     expect(senderTypeFor(s, { customer_id: 'c1', sender_id: 'x' }, new Set(['a1']))).toEqual({ sender: 'system', unresolved: true, rule: 'unresolved:customer-metadata-unresolved' });
+  });
+
+  it('tells workflow automation, bot, system and agent messages apart', () => {
+    const s = { id: 's', customer_id: 'c1' };
+    const none = new Set<string>();
+    expect(senderTypeFor(s, { sender: 'workflow', content: 'Auto reply' }, none).sender).toBe('workflow');
+    expect(senderTypeFor(s, { bot_id: 'b', workflow_id: 'w1', content: 'Hi!' }, none).sender).toBe('workflow');
+    expect(senderTypeFor(s, { type: 'automation_message', content: 'x' }, none).sender).toBe('workflow');
+    expect(senderTypeFor(s, { bot_id: 'b', content: 'Please wait' }, none).sender).toBe('bot');
+    expect(senderTypeFor(s, { bot_id: 'b', type: 'system_notification', content: '' }, none).sender).toBe('system');
+    expect(senderTypeFor(s, { sender_id: 'c1', type: 'form_builder_submit' }, none).sender).toBe('customer');
+    expect(senderTypeFor(s, { sender: 'agent', content: 'Hello' }, none).sender).toBe('agent');
+  });
+
+  it('reads the answers of a submitted form', () => {
+    expect(formAnswers({ type: 'form_builder_submit', form_data: { 'User ID': 'A123', 'UTR number': '412398771233', Amount: 2000 } })).toBe(
+      'User ID: A123\nUTR number: 412398771233\nAmount: 2000',
+    );
+    expect(formAnswers({ type: 'form_builder_submit', content: JSON.stringify({ fields: [{ label: 'Phone', value: '98765' }, { label: 'Bank', value: { label: 'SBI' } }] }) })).toBe(
+      'Phone: 98765\nBank: SBI',
+    );
+    expect(formAnswers({ type: 'form_builder_submit', payload: { answers: [{ question: 'Deposit time', answer: '10:30' }] } })).toBe('Deposit time: 10:30');
+    expect(formAnswers({ type: 'form_builder_submit', id: 'x' })).toBe('');
+  });
+
+  it('summarises fields for the connection test without message text', () => {
+    const f = summarizeFields({ id: 'b35fa25e-7b84-4a0a-879a-d575cddff143', content: 'secret text here', type: 'form_builder_submit', form_data: { phone: '123', utr: '456' }, bot: { id: 'x', name: 'WINBDT' } });
+    expect(f).toMatchObject({ id: 'id:b35fa25e', content: 'text(16)', type: 'form_builder_submit', form_data: '{phone,utr}', bot: '{id,name} name=WINBDT' });
+    expect(JSON.stringify(f)).not.toContain('secret');
+    expect(JSON.stringify(f)).not.toContain('456');
   });
 
   it('turns HTML message bodies into plain text', () => {

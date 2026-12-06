@@ -6,7 +6,7 @@
 import type { Env } from '../env';
 import { IcxClient, type FetchFn } from './client';
 import { getReaderConfig } from './config';
-import { keysOf, sessionStatus } from './extract';
+import { keysOf, sessionStatus, summarizeFields } from './extract';
 import { metaFromSession, readOne } from './sync';
 
 export interface ProbeWorkspace {
@@ -18,6 +18,8 @@ export interface ProbeWorkspace {
   /** Newest chats matching the configured statuses. */
   matching: number;
   sessionFields: string[];
+  /** Field values of the sample chat (content-free summary), to find brand / channel fields. */
+  sessionSummary?: Record<string, string>;
   sample?: {
     sessionId: string;
     channel: string;
@@ -31,7 +33,7 @@ export interface ProbeWorkspace {
     messageCount: number;
     senders: Record<string, number>;
     unresolvedSenders: number;
-    preview: { time: string; sender: string; rule: string; name: string; text: string }[];
+    preview: { time: string; sender: string; rule: string; name: string; text: string; fields: Record<string, string> }[];
   };
 }
 
@@ -73,6 +75,7 @@ export async function probeConnection(env: Env, opts: { fetch?: FetchFn } = {}):
       if (first?.id) {
         const id = String(first.id);
         const meta = metaFromSession(first);
+        pw.sessionSummary = summarizeFields(first);
         const learned = new Map<string, string>();
         const built = await readOne(client, id, meta, new Map(), learned);
         const senders: Record<string, number> = {};
@@ -96,6 +99,7 @@ export async function probeConnection(env: Env, opts: { fetch?: FetchFn } = {}):
             rule: built.rules[built.rules.length - arr.length + i] ?? '',
             name: m.senderName ?? '',
             text: m.content.slice(0, 120),
+            fields: built.lastFieldSummaries[built.lastFieldSummaries.length - arr.length + i] ?? {},
           })),
         };
       }

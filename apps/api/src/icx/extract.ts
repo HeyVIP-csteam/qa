@@ -157,10 +157,13 @@ export function resolveSide(session: unknown, m: unknown): { side: Side; label: 
  * counted, so they are visible in the connection test.
  */
 export function senderTypeFor(session: unknown, m: unknown, agentIds: Set<string>): { sender: SenderType; unresolved: boolean; rule: string } {
+  // Workflow automation and system events first: they can carry bot or agent IDs too.
+  if (isWorkflowMessage(m)) return { sender: 'workflow', unresolved: false, rule: 'workflow' };
   const { side, label } = resolveSide(session, m);
   if (side === 'agent') return { sender: 'agent', unresolved: false, rule: label };
   if (side === 'customer') return { sender: 'customer', unresolved: false, rule: label };
-  if (side === 'nonhuman') return { sender: label === 'system' || label === 'workflow' || label === 'automation' ? 'system' : 'bot', unresolved: false, rule: label };
+  if (isSystemEvent(m)) return { sender: 'system', unresolved: false, rule: 'system-event' };
+  if (side === 'nonhuman') return { sender: label === 'system' ? 'system' : 'bot', unresolved: false, rule: label };
   if (actorIds(m).some((id) => agentIds.has(id))) return { sender: 'agent', unresolved: false, rule: 'assignee-id' };
   if (isNotification(m)) return { sender: 'system', unresolved: false, rule: 'notification' };
   return { sender: 'system', unresolved: true, rule: `unresolved:${label}` };
@@ -342,4 +345,124 @@ export function userNameFromResponse(data: unknown): string {
 /** Top-level keys of an object, for the connection test (never values). */
 export function keysOf(o: unknown): string[] {
   return isObj(o) ? Object.keys(o).sort().slice(0, 80) : [];
+}
+
+/**
+ * For the connection test: every top-level field of an object with a short, content-free summary of
+ * its value (texts are cut, IDs shortened, objects listed by their keys), so we can see how ICX marks
+ * senders, workflows, brands and channels without showing message text.
+ */
+const CONTENT_KEYS = new Set(['content', 'text', 'message', 'body', 'message_text', 'content_text', 'html', 'caption']);
+export function summarizeFields(o: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!isObj(o)) return out;
+  for (const [k, v] of Object.entries(o).slice(0, 60)) {
+    if (CONTENT_KEYS.has(k)) {
+      const json = typeof v === 'string' && /^\s*[[{]/.test(v) ? safeJson(v) : null;
+      out[k] = json !== null ? `json${shape(json, 2)}` : typeof v === 'string' ? `text(${v.length})` : isObj(v) || Array.isArray(v) ? shape(v, 2) : typeof v;
+      continue;
+    }
+    if (v === null || v === undefined) out[k] = 'null';
+    else if (typeof v === 'string') out[k] = /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(v) ? `id:${v.slice(0, 8)}` : v.length > 40 ? `${v.slice(0, 40)}…` : v;
+    else if (typeof v === 'number' || typeof v === 'boolean') out[k] = String(v);
+    else if (Array.isArray(v)) out[k] = `[${v.length}]`;
+    else if (isObj(v)) {
+      const name = v.name ?? v.title ?? v.type ?? v.code;
+      out[k] = `${shape(v, 2)}${typeof name === 'string' ? ` name=${name.slice(0, 30)}` : ''}`;
+    } else out[k] = typeof v;
+  }
+  return out;
+}
+
+/** Workflow / automation messages (ICX workflow automation), recognised by sender, type or a workflow reference. */
+export function isWorkflowMessage(m: unknown): boolean {
+  if (!isObj(m)) return false;
+  const explicit = extractSender(m);
+  if (['workflow', 'automation', 'flow', 'auto', 'autoreply', 'auto_reply'].includes(explicit)) return true;
+  const type = String(m.type ?? m.message_type ?? m.messageType ?? m.source_type ?? m.sourceType ?? '').toLowerCase();
+  if (/workflow|automation|auto_?reply|flow_/.test(type)) return true;
+  for (const k of ['workflow_id', 'workflowId', 'automation_id', 'automationId', 'flow_id', 'flowId', 'workflow_execution_id', 'workflowExecutionId']) if (normId(m[k])) return true;
+  for (const k of ['workflow', 'automation', 'flow']) if (isObj(m[k])) return true;
+  const meta = m.metadata ?? m.meta ?? m.extra;
+  if (isObj(meta)) for (const k of ['workflow_id', 'workflowId', 'automation_id', 'flow_id', 'workflow']) if (meta[k]) return true;
+  return false;
+}
+
+/** System events shown as messages ("system_notification", assignment notices …). */
+export function isSystemEvent(m: unknown): boolean {
+  if (!isObj(m)) return false;
+  const type = String(m.type ?? m.message_type ?? m.messageType ?? '').toLowerCase();
+  return /system|notification|event|assign|transfer|close|resolve/.test(type) || !!(m.notification_data || m.notificationData);
+}
+
+function safeJson(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+}
+
+/** Structure only (keys, nesting, array sizes), never values. */
+function shape(v: unknown, depth: number): string {
+  if (Array.isArray(v)) return `[${v.length}${v.length && depth > 0 ? ` of ${shape(v[0], depth - 1)}` : ''}]`;
+  if (!isObj(v)) return typeof v;
+  const keys = Object.keys(v).slice(0, 14);
+  if (depth <= 0) return `{${keys.join(',')}}`;
+  return `{${keys.map((k) => (isObj(v[k]) || Array.isArray(v[k]) ? `${k}:${shape(v[k], depth - 1)}` : k)).join(',')}}`;
+}
+
+/**
+ * Answers of a form the customer submitted (ICX form builder), as "Label: value" lines.
+ * Looks in the usual places: a form / data / payload object, or a JSON body; accepts
+ * {label: value}, [{label|name|question|key, value|answer}] and {fields: [...]} shapes.
+ */
+export function formAnswers(m: unknown): string {
+  if (!isObj(m)) return '';
+  const candidates: unknown[] = [];
+  for (const k of ['form_data', 'formData', 'form', 'form_values', 'formValues', 'answers', 'fields', 'data', 'payload', 'metadata', 'meta', 'extra', 'content']) {
+    const v = m[k];
+    if (typeof v === 'string' && /^\s*[[{]/.test(v)) candidates.push(safeJson(v));
+    else if (v && typeof v === 'object') candidates.push(v);
+  }
+  for (const c of candidates) {
+    const lines = toLines(c, 0);
+    if (lines.length) return lines.slice(0, 30).join('\n');
+  }
+  return '';
+}
+
+const LABEL_KEYS = ['label', 'name', 'question', 'title', 'key', 'field', 'field_name', 'fieldName'];
+const VALUE_KEYS = ['value', 'answer', 'response', 'input', 'text', 'values', 'selected'];
+function toLines(v: unknown, depth: number): string[] {
+  if (depth > 3 || v == null) return [];
+  if (Array.isArray(v)) {
+    const out: string[] = [];
+    for (const item of v) {
+      if (isObj(item)) {
+        const label = LABEL_KEYS.map((k) => item[k]).find((x) => typeof x === 'string' && x.trim());
+        const value = VALUE_KEYS.map((k) => item[k]).find((x) => x !== undefined && x !== null && x !== '');
+        if (label !== undefined && value !== undefined) out.push(`${String(label).trim()}: ${fmtVal(value)}`);
+        else out.push(...toLines(item, depth + 1));
+      }
+    }
+    return out;
+  }
+  if (!isObj(v)) return [];
+  for (const k of ['fields', 'answers', 'values', 'items', 'form_data', 'formData', 'form', 'data', 'submission']) {
+    if (v[k] && typeof v[k] === 'object') {
+      const inner = toLines(v[k], depth + 1);
+      if (inner.length) return inner;
+    }
+  }
+  // A flat {label: value} object: only primitive values, ignoring IDs and technical keys.
+  const flat = Object.entries(v).filter(
+    ([k, x]) => (typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean') && !/(^|_)(id|type|created_at|updated_at|timestamp|status|version)$/i.test(k),
+  );
+  return depth > 0 || flat.length >= 2 ? flat.slice(0, 30).map(([k, x]) => `${k}: ${fmtVal(x)}`) : [];
+}
+function fmtVal(x: unknown): string {
+  if (Array.isArray(x)) return x.map(fmtVal).join(', ');
+  if (isObj(x)) return String(x.label ?? x.value ?? x.name ?? JSON.stringify(x)).slice(0, 200);
+  return String(x).slice(0, 200);
 }

@@ -85,10 +85,18 @@ interface ProbeResult {
       messageCount: number;
       senders: Record<string, number>;
       unresolvedSenders: number;
-      preview: { time: string; sender: string; rule: string; name: string; text: string }[];
+      preview: { time: string; sender: string; rule: string; name: string; text: string; fields: Record<string, string> }[];
     };
+    sessionSummary?: Record<string, string>;
   }[];
 }
+
+/** key=value list; the long, always-present fields last. */
+const fmtFields = (f: Record<string, string>) =>
+  Object.entries(f)
+    .sort(([a], [b]) => Number(/^(id|created_at|updated_at|customer_id|session_id)$/.test(a)) - Number(/^(id|created_at|updated_at|customer_id|session_id)$/.test(b)))
+    .map(([k, v]) => `${k}=${v}`)
+    .join('  ');
 
 const REASONS: Record<string, string> = {
   disabled: 'Reading is switched off.',
@@ -675,13 +683,27 @@ function ProbeView({ probe, statuses, onClose }: { probe: ProbeResult; statuses:
                       </table>
                     </div>
                     <details className="text-xs text-slate-500">
-                      <summary className="cursor-pointer">Field names returned by ICX (for troubleshooting)</summary>
+                      <summary className="cursor-pointer">Field names and values returned by ICX (for troubleshooting)</summary>
                       <p className="mt-1">
                         <b>Chat:</b> {w.sessionFields.join(', ')}
                       </p>
                       <p className="mt-1">
                         <b>Message:</b> {w.sample.messageFields.join(', ')} · messages carry a chat ID: {w.sample.messagesCarrySessionId ? 'yes' : 'no'}
                       </p>
+                      {w.sessionSummary && (
+                        <>
+                          <p className="mt-2 font-semibold text-slate-700">Chat field values (no message text)</p>
+                          <p className="font-mono text-[11px] leading-relaxed text-slate-600">{fmtFields(w.sessionSummary)}</p>
+                        </>
+                      )}
+                      <p className="mt-2 font-semibold text-slate-700">Message field values, newest messages (no message text)</p>
+                      <ol className="space-y-1">
+                        {w.sample.preview.map((p, i) => (
+                          <li key={i} className="font-mono text-[11px] leading-relaxed text-slate-600">
+                            <b className="text-slate-800">{p.sender}</b> · {fmtFields(p.fields)}
+                          </li>
+                        ))}
+                      </ol>
                     </details>
                   </div>
                 )}

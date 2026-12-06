@@ -31,7 +31,7 @@ export interface ChatListItem {
 
 export interface Message {
   seq: number;
-  sender: 'customer' | 'agent' | 'system' | 'bot';
+  sender: 'customer' | 'agent' | 'bot' | 'workflow' | 'system';
   senderName: string;
   content: string;
   sentAt: string;
