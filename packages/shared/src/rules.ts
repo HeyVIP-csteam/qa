@@ -16,8 +16,12 @@ const phrases = z.array(phrase).min(1).max(50);
 export const RULE_DEFINITION_SCHEMAS = {
   required_phrase: z.object({
     phrases,
-    /** Which agent messages must contain one of the phrases. */
-    scope: z.enum(['any', 'first', 'last']).default('any'),
+    /**
+     * Which agent messages must contain one of the phrases. if_customer_silent: only when the customer
+     * sent nothing after the agent's first reply (welcome); the agent must then say it before the chat ends
+     * (e.g. "Are we still connected?").
+     */
+    scope: z.enum(['any', 'first', 'last', 'if_customer_silent']).default('any'),
   }),
   forbidden_phrase: z.object({
     phrases,
@@ -190,6 +194,22 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
     case 'required_phrase': {
       const d = rule.definition as RuleDefinition<'required_phrase'>;
       if (agent.length === 0) return [];
+      if (d.scope === 'if_customer_silent') {
+        const first = messages.findIndex((m) => m.sender === 'agent');
+        const after = messages.slice(first + 1);
+        if (after.some((m) => m.sender === 'customer' && m.content.trim())) break; // the customer replied
+        if (!agent.some((m) => findAny(m.content, d.phrases))) {
+          const at = agent[agent.length - 1]!;
+          hits.push({
+            messageSeq: at.seq,
+            matchedText: null,
+            reason: `The customer did not reply after the agent's first message, and the chat ended without asking “${d.phrases[0]}”.`,
+            findingType: 'confirmed',
+            confidence: 0.9,
+          });
+        }
+        break;
+      }
       const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? [agent[agent.length - 1]!] : agent;
       if (!scope.some((m) => findAny(m.content, d.phrases))) {
         const at = scope[scope.length - 1]!;

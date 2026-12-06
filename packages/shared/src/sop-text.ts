@@ -150,7 +150,7 @@ export function ruleFromHint(h: RuleHint): RuleFromHint {
     out.definition = { phrases: w1, scope: /workflow/.test(check) ? 'after_workflow' : 'any' };
   } else if (/must say|required/.test(check)) {
     out.ruleType = 'required_phrase';
-    out.definition = { phrases: w1, scope: /first/.test(check) ? 'first' : /last/.test(check) ? 'last' : 'any' };
+    out.definition = { phrases: w1, scope: /not reply|no reply|silent/.test(check) ? 'if_customer_silent' : /first/.test(check) ? 'first' : /last/.test(check) ? 'last' : 'any' };
   } else if (/trigger/.test(check)) {
     out.ruleType = 'trigger_response';
     out.definition = { triggers: w1, responses: w2, withinAgentMessages: Number(h.setting) || 3 };

@@ -135,3 +135,21 @@ describe('rule settings from the Excel template', () => {
     expect(ruleFromHint({ check: 'something else' }).ruleType).toBeUndefined();
   });
 });
+
+describe('customer silent after the welcome message', () => {
+  it('requires "are we still connected" before closing', async () => {
+    const { parseRuleDefinition: p, evaluateRule: ev } = await import('../src/rules');
+    const def = p('required_phrase', { phrases: ['are we still connected'], scope: 'if_customer_silent' });
+    if (!def.ok) throw new Error(def.error);
+    const r = { ruleType: 'required_phrase' as const, definition: def.value };
+    const c = (...m: [ChatMessage['sender'], string][]) => m.map(([sender, content], i) => ({ seq: i + 1, sender, senderName: sender, content, sentAt: new Date(1e12 + i * 60_000).toISOString() }));
+    // closed directly: violation
+    expect(ev(r, c(['workflow', 'Choose'], ['customer', '🔘 Deposit'], ['agent', 'Hello sir, welcome']))).toMatchObject([{ messageSeq: 3, findingType: 'confirmed' }]);
+    // asked, still no reply, closed: fine
+    expect(ev(r, c(['workflow', 'Choose'], ['customer', '🔘 Deposit'], ['agent', 'Hello sir, welcome'], ['agent', 'Sir, are we still connected?']))).toEqual([]);
+    // the customer replied: not checked
+    expect(ev(r, c(['workflow', 'Choose'], ['agent', 'Hello sir, welcome'], ['customer', 'deposit issue'], ['agent', 'Please share UTR']))).toEqual([]);
+    const { ruleFromHint } = await import('../src/sop-text');
+    expect(ruleFromHint({ check: 'Must say (if customer does not reply)', words1: 'are we still connected' }).definition).toEqual({ phrases: ['are we still connected'], scope: 'if_customer_silent' });
+  });
+});
