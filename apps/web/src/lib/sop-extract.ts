@@ -86,7 +86,7 @@ export function fromSheets(sheets: { sheet: string; data: unknown[][] }[]): SopT
     if (s.sheet.trim().toLowerCase() === 'how to use') return;
     blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: null, kind: 'heading', text: s.sheet });
     // Template layout: a "#" header row naming the columns (Rule, Title, Check, Words 1 …).
-    let columns: Partial<Record<keyof RuleHint | 'rule', number>> | null = null;
+    let columns: Partial<Record<keyof RuleHint | 'rule' | 'topic', number>> | null = null;
     for (const row of s.data) {
       const cells = row.map(cellText);
       if (cells[0]?.startsWith('#')) {
@@ -103,7 +103,9 @@ export function fromSheets(sheets: { sheet: string; data: unknown[][] }[]): SopT
           const v = col == null ? '' : cells[col] ?? '';
           if (v) hint[k] = v.slice(0, 4000);
         }
-        blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: s.sheet, kind: 'row', text, ...(Object.keys(hint).length ? { hint } : {}) });
+        // One sheet for everything: the Topic column (Deposit, Withdrawal …) is the section.
+        const topic = columns.topic == null ? '' : cells[columns.topic] ?? '';
+        blocks.push({ id: `b${blocks.length + 1}`, page: i + 1, section: topic || s.sheet, kind: 'row', text, ...(Object.keys(hint).length ? { hint } : {}) });
         continue;
       }
       const text = cells.filter(Boolean).join(' | ');
@@ -114,18 +116,19 @@ export function fromSheets(sheets: { sheet: string; data: unknown[][] }[]): SopT
 }
 
 /** Column positions from a template header row; null when the row is just a note. */
-function headerColumns(cells: string[]): Partial<Record<keyof RuleHint | 'rule', number>> | null {
-  const map: Partial<Record<keyof RuleHint | 'rule', number>> = {};
+function headerColumns(cells: string[]): Partial<Record<keyof RuleHint | 'rule' | 'topic', number>> | null {
+  const map: Partial<Record<keyof RuleHint | 'rule' | 'topic', number>> = {};
   cells.forEach((raw, i) => {
     const h = raw.replace(/^#\s*/, '').replace(/\(.*?\)/g, '').trim().toLowerCase();
-    if (/^rule/.test(h)) map.rule ??= i;
+    if (/^topic/.test(h)) map.topic = i;
+    else if (/^rule/.test(h)) map.rule ??= i;
     else if (/^title/.test(h)) map.title = i;
     else if (/^check|how to check/.test(h)) map.check = i;
     else if (/^words?\s*1|^when|^phrases?$/.test(h)) map.words1 = i;
     else if (/^words?\s*2|^then|^value/.test(h)) map.words2 = i;
     else if (/^setting|^limit/.test(h)) map.setting = i;
     else if (/^severity/.test(h)) map.severity = i;
-    else if (/^category/.test(h)) map.category = i;
+    else if (/^category|^mistake/.test(h)) map.category = i;
     else if (/^recommended|^reply/.test(h)) map.reply = i;
   });
   return map.check != null ? map : null;
