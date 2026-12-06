@@ -7,6 +7,10 @@ export const ROLES = [
   'viewer',
 ] as const;
 export type Role = (typeof ROLES)[number];
+/** Roles in use: Owner (stored as super_admin), Admin, Team Leader. The others are retired but kept so old rows stay valid. */
+export const ACTIVE_ROLES = ['super_admin', 'admin', 'team_leader'] as const satisfies readonly Role[];
+/** Roles that can be given to a user. Owner is never assignable: there is only the one created at /setup. */
+export const ASSIGNABLE_ROLES = ['admin', 'team_leader'] as const satisfies readonly Role[];
 
 export const MISTAKE_CATEGORIES = [
   'wrong_information',

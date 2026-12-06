@@ -18,6 +18,7 @@ import type { ComponentType } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { ROLE_LABELS, useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
+import { ThemeToggle } from './ThemeToggle';
 import { UsageBanner } from './UsageBanner';
 
 interface NavItem {
@@ -48,15 +49,17 @@ export const ADMIN_NAV: NavItem[] = [
 
 function NavGroup({ items }: { items: NavItem[] }) {
   return (
-    <ul className="space-y-0.5">
+    <ul className="space-y-1.5">
       {items.map(({ to, label, icon: Icon }) => (
         <li key={to}>
           <NavLink
             to={to}
             className={({ isActive }) =>
               cn(
-                'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                'flex items-center gap-3 rounded-lg border px-3 py-2 text-sm font-medium transition-colors',
+                isActive
+                  ? 'border-brand-500 bg-brand-50 text-brand-700'
+                  : 'border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900',
               )
             }
           >
@@ -101,6 +104,7 @@ export function AppShell() {
             <div className="truncate text-sm font-medium">{user.name}</div>
             <div className="truncate text-xs text-slate-500">{ROLE_LABELS[user.role]}</div>
           </Link>
+          <ThemeToggle />
           <div className="mt-1 flex items-center justify-between px-3">
             <Link to="/system" className="text-xs text-slate-400 hover:text-slate-600">
               System status

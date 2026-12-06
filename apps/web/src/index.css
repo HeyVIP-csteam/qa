@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* Dark mode is a class on <html>, set by the sun / moon button (remembered per browser). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
   --color-brand-50: #eef4ff;
@@ -8,3 +11,72 @@
   --color-brand-600: #2557e6;
   --color-brand-700: #1d45bd;
 }
+
+/* Chart colours (validated with the dataviz palette checker for each mode). */
+:root {
+  --chart-surface: #ffffff;
+  --chart-accent: #257de0;
+  --chart-track: #cce3fd;
+  --chart-ink: #191919;
+  --chart-ink-2: #666666;
+  --chart-grid: #e7e7e7;
+  /* Ordinal severity ramp on light: darkest = most severe. */
+  --sev-critical: #0e3d7e;
+  --sev-major: #1b64be;
+  --sev-minor: #338ced;
+  --sev-ofi: #84b9f3;
+}
+
+/*
+ * Dark theme. The neutral scale is mirrored, so every existing slate-* class works in both themes;
+ * white surfaces and the few tinted status colours are remapped below.
+ */
+.dark {
+  color-scheme: dark;
+  --color-slate-50: #0b1220;
+  --color-slate-100: #172133;
+  --color-slate-200: #263247;
+  --color-slate-300: #374359;
+  --color-slate-400: #66748a;
+  --color-slate-500: #94a3b8;
+  --color-slate-600: #aeb9c9;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f1f5f9;
+  --color-slate-950: #f8fafc;
+  --color-brand-50: #12284d;
+  --color-brand-100: #183463;
+
+  --chart-surface: #111a2b;
+  --chart-accent: #4f9bf0;
+  --chart-track: #1e3354;
+  --chart-ink: #e8edf5;
+  --chart-ink-2: #9aa6b8;
+  --chart-grid: #263247;
+  /* Ordinal severity ramp on dark: brightest = most severe (passes --ordinal on #111a2b). */
+  --sev-critical: #a9cdf7;
+  --sev-major: #5ea4f0;
+  --sev-minor: #2f7fd6;
+  --sev-ofi: #1d5aa3;
+}
+
+.dark .bg-white { background-color: #111a2b; }
+.dark .hover\:bg-white:hover { background-color: #111a2b; }
+.dark .bg-slate-900 { background-color: #060b14; }
+.dark .text-brand-700, .dark .text-brand-600 { color: #8cbcf5; }
+.dark .border-brand-300, .dark .border-brand-400 { border-color: #2f5fa8; }
+
+.dark .bg-emerald-50 { background-color: rgb(16 185 129 / 0.14); }
+.dark .text-emerald-700, .dark .text-emerald-600, .dark .text-emerald-800 { color: #6ee7b7; }
+.dark .bg-red-50 { background-color: rgb(239 68 68 / 0.14); }
+.dark .text-red-700, .dark .text-red-600, .dark .text-red-800 { color: #fca5a5; }
+.dark .border-red-200 { border-color: rgb(239 68 68 / 0.35); }
+.dark .bg-amber-50, .dark .bg-amber-50\/60 { background-color: rgb(245 158 11 / 0.13); }
+.dark .bg-amber-100 { background-color: rgb(245 158 11 / 0.22); }
+.dark .text-amber-800, .dark .text-amber-900 { color: #fcd34d; }
+.dark .border-amber-200 { border-color: rgb(245 158 11 / 0.35); }
+.dark .border-amber-400 { border-color: rgb(245 158 11 / 0.6); }
+.dark .bg-brand-50\/60 { background-color: rgb(37 87 230 / 0.16); }
+
+/* Smooth switch between themes. */
+html.theme-ready body * { transition: background-color 0.15s, border-color 0.15s; }

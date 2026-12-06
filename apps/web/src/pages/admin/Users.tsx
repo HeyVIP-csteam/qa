@@ -1,4 +1,4 @@
-import { ROLES, type Role } from '@icx/shared';
+import { ASSIGNABLE_ROLES, type Role } from '@icx/shared';
 import { KeyRound, Pencil, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, CopyLink, Field, Input, Modal, PageHeader, Select, formatDateTime } from '../../components/ui';
@@ -55,7 +55,7 @@ export function Users() {
   }, []);
   useEffect(() => void load(), [load]);
 
-  const roleOptions = ROLES.filter((r) => me?.role === 'super_admin' || r !== 'super_admin');
+  const roleOptions: readonly Role[] = ASSIGNABLE_ROLES;
 
   const sendLink = async (u: { id: string; name: string }) => {
     try {
@@ -213,7 +213,7 @@ function UserForm({
   const [form, setForm] = useState({
     email: user?.email ?? '',
     name: user?.name ?? '',
-    role: (user?.role ?? 'qa_reviewer') as Role,
+    role: (user?.role ?? 'admin') as Role,
     teamId: user?.teamId ?? '',
     status: user?.status ?? 'pending',
   });
@@ -230,7 +230,8 @@ function UserForm({
           method: 'PATCH',
           json: {
             name: form.name,
-            role: form.role,
+            // The role is only sent when it changes (the Owner's role and retired roles are never re-sent).
+            ...(form.role !== user.role ? { role: form.role } : {}),
             teamId: form.teamId || null,
             ...(user.status !== 'pending' ? { status: form.status } : {}),
           },
@@ -258,9 +259,9 @@ function UserForm({
         <Field label="Name">
           <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         </Field>
-        <Field label="Role" hint={isSelf ? 'You cannot change your own role.' : undefined}>
-          <Select disabled={isSelf} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
-            {roles.map((r) => (
+        <Field label="Role" hint={isSelf ? 'You cannot change your own role.' : user?.role === 'super_admin' ? 'There is only one Owner.' : 'Admin: all QA work. Team Leader: only their own team.'}>
+          <Select disabled={isSelf || user?.role === 'super_admin'} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
+            {(user && !roles.includes(user.role) ? [user.role, ...roles] : roles).map((r) => (
               <option key={r} value={r}>
                 {ROLE_LABELS[r]}
               </option>

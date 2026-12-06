@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { PERMISSIONS, ROLES, type Permission, type Role } from '@icx/shared';
+import { ACTIVE_ROLES, ASSIGNABLE_ROLES, PERMISSIONS, ROLES, type Permission, type Role } from '@icx/shared';
 import type { AppEnv, AuthUser } from '../env';
 import { mustUser, requireAuth, requirePermission } from '../auth/middleware';
 import { revokeAllSessions } from '../auth/session';
@@ -13,7 +13,7 @@ adminRoutes.use('*', requireAuth);
 
 const roleSchema = z.enum(ROLES);
 
-/** Only a Super Admin may create, edit or reset another Super Admin, or grant that role. */
+/** Only the Owner (super_admin) may create, edit or reset another Super Admin, or grant that role. */
 function assertCanManage(actor: AuthUser, targetRole: Role | null, newRole?: Role) {
   if (actor.role === 'super_admin') return;
   if (targetRole === 'super_admin' || newRole === 'super_admin') throw new HttpError(403, 'SUPER_ADMIN_ONLY');
@@ -47,7 +47,7 @@ adminRoutes.post('/users', requirePermission('users.manage'), async (c) => {
     z.object({
       email: z.string().trim().toLowerCase().email().max(254),
       name: z.string().trim().min(1).max(100),
-      role: roleSchema,
+      role: z.enum(ASSIGNABLE_ROLES),
       teamId: teamIdSchema,
     }),
   );
@@ -91,6 +91,8 @@ adminRoutes.patch('/users/:id', requirePermission('users.manage'), async (c) => 
     .first<{ id: string; role: Role; team_id: string | null; status: string; name: string }>();
   if (!target) throw new HttpError(404, 'USER_NOT_FOUND');
   assertCanManage(actor, target.role, input.role);
+  // Owner is never given to anyone, and retired roles are not assigned any more.
+  if (input.role && input.role !== target.role && !(ASSIGNABLE_ROLES as readonly Role[]).includes(input.role)) throw new HttpError(422, 'ROLE_NOT_ASSIGNABLE');
 
   if (id === actor.id && ((input.role && input.role !== actor.role) || input.status === 'disabled')) {
     throw new HttpError(409, 'CANNOT_CHANGE_OWN_ROLE_OR_STATUS');
@@ -170,16 +172,16 @@ adminRoutes.post('/reset-requests/:id/dismiss', requirePermission('users.manage'
 // ---------------------------------------------------------------- permissions
 adminRoutes.get('/permissions', requirePermission('permissions.manage'), async (c) => {
   const { results } = await c.env.DB.prepare(`SELECT role, permission FROM role_permissions`).all<{ role: Role; permission: Permission }>();
-  const matrix = Object.fromEntries(ROLES.map((r) => [r, [] as Permission[]])) as Record<Role, Permission[]>;
-  for (const r of results) matrix[r.role]?.push(r.permission);
-  return c.json({ roles: ROLES, permissions: PERMISSIONS, matrix });
+  const matrix = Object.fromEntries(ACTIVE_ROLES.map((r) => [r, [] as Permission[]])) as Partial<Record<Role, Permission[]>>;
+  for (const r of results) if ((PERMISSIONS as readonly string[]).includes(r.permission)) matrix[r.role]?.push(r.permission);
+  return c.json({ roles: ACTIVE_ROLES, permissions: PERMISSIONS, matrix });
 });
 
 /** Permissions a Super Admin can never lose (otherwise nobody could manage the system). */
 const LOCKED_SUPER_ADMIN_PERMISSIONS: Permission[] = ['permissions.manage', 'users.manage'];
 
 adminRoutes.put('/permissions/:role', requirePermission('permissions.manage'), async (c) => {
-  const role = roleSchema.parse(c.req.param('role'));
+  const role = z.enum(ACTIVE_ROLES).parse(c.req.param('role'));
   const { permissions } = await body(c, z.object({ permissions: z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length) }));
   const next = [...new Set(permissions)];
   if (role === 'super_admin' && LOCKED_SUPER_ADMIN_PERMISSIONS.some((p) => !next.includes(p))) {

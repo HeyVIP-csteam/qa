@@ -6,7 +6,7 @@ import type { NameType, ValueType } from 'recharts/types/component/DefaultToolti
 import { Alert, Input, PageHeader, Select } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { ACCENT, ACCENT_TRACK, GRID, INK_2, SEVERITY_COLORS, fmtDay, fmtInt, fmtPct, fmtScore } from '../lib/charts';
+import { ACCENT, ACCENT_TRACK, CHART_SURFACE, GRID, INK_2, SEVERITY_COLORS, fmtDay, fmtInt, fmtPct, fmtScore } from '../lib/charts';
 import { cn } from '../lib/cn';
 
 interface Totals {
@@ -279,7 +279,7 @@ export function Dashboard() {
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="date" tickFormatter={fmtDay} interval={ticks} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={SeverityTooltip} cursor={{ fill: '#f1f5f9' }} />
+                  <Tooltip content={SeverityTooltip} cursor={{ fill: 'var(--color-slate-100)' }} />
                   {SEVERITY_SERIES.map((s, i) => (
                     <Bar
                       key={s.key}
@@ -287,7 +287,7 @@ export function Dashboard() {
                       name={s.name}
                       stackId="sev"
                       fill={s.color}
-                      stroke="#ffffff"
+                      stroke={CHART_SURFACE}
                       strokeWidth={1}
                       radius={i === SEVERITY_SERIES.length - 1 ? [3, 3, 0, 0] : 0}
                       isAnimationActive={false}
@@ -303,7 +303,7 @@ export function Dashboard() {
                   <XAxis dataKey="date" tickFormatter={fmtDay} interval={ticks} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
                   <YAxis domain={[0, 1]} tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
                   <Tooltip content={RateTooltip} cursor={{ stroke: INK_2, strokeDasharray: '3 3' }} />
-                  <Line type="monotone" dataKey="passRate" stroke={ACCENT} strokeWidth={2} dot={false} activeDot={{ r: 4, stroke: '#fff', strokeWidth: 2 }} connectNulls isAnimationActive={false} />
+                  <Line type="monotone" dataKey="passRate" stroke={ACCENT} strokeWidth={2} dot={false} activeDot={{ r: 4, stroke: CHART_SURFACE, strokeWidth: 2 }} connectNulls isAnimationActive={false} />
                 </LineChart>
               </ResponsiveContainer>
             </Card>

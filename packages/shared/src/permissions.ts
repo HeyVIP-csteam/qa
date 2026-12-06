@@ -5,7 +5,6 @@ export const PERMISSIONS = [
   'dashboard.view_summary_only',
   'chats.view',
   'chats.translate',
-  'imports.create',
   'qa.reevaluate',
   'qa.review',
   'qa.override_session',
@@ -25,28 +24,16 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-/** Default RBAC matrix. Super Admin can change it at /admin/permissions (stored in role_permissions). */
+/** Default RBAC matrix. The Owner can change it at /admin/permissions (stored in role_permissions). */
 export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   super_admin: PERMISSIONS,
-  admin: [
-    'dashboard.view',
-    'chats.view',
-    'chats.translate',
-    'imports.create',
-    'sop.manage_documents',
-    'reports.view',
-    'reports.export',
-    'agents.manage',
-    'users.manage',
-    'audit.view',
-    'usage.view',
-    'integrations.manage',
-  ],
+  // Admin does all QA work. Owner-only: changing role permissions and the usage (billing) limits.
+  admin: PERMISSIONS.filter((p) => p !== 'permissions.manage' && p !== 'settings.usage_limits' && p !== 'dashboard.view_summary_only'),
+  // Retired roles (kept only so old rows stay valid; not shown or assignable).
   qa_manager: [
     'dashboard.view',
     'chats.view',
     'chats.translate',
-    'imports.create',
     'qa.reevaluate',
     'qa.review',
     'qa.override_session',

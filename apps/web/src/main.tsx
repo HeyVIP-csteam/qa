@@ -23,6 +23,10 @@ import { Settings } from './pages/admin/Settings';
 import { Usage } from './pages/admin/Usage';
 import { Users } from './pages/admin/Users';
 import './index.css';
+import { applyTheme, storedTheme } from './lib/theme';
+
+// Apply the saved theme before the first paint.
+applyTheme(storedTheme(), false);
 
 const guard = (anyOf: Permission[], el: ReactNode) => <RequirePermission anyOf={anyOf}>{el}</RequirePermission>;
 

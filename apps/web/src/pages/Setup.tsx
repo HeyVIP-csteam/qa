@@ -22,7 +22,7 @@ async function call<T>(path: string, token: string, init: { method?: 'GET' | 'PO
       {
         SETUP_DISABLED: 'Setup is disabled. Add the SETUP_TOKEN secret (at least 16 characters) in Cloudflare and redeploy.',
         INVALID_SETUP_TOKEN: 'Wrong setup token.',
-        SUPER_ADMIN_EXISTS: 'A Super Admin already exists. Sign in and manage users from Users & Roles.',
+        SUPER_ADMIN_EXISTS: 'The Owner account already exists. Sign in and manage users from Users & Roles.',
         EMAIL_IN_USE: 'This e-mail already belongs to another user.',
         DATABASE_NOT_INITIALIZED: 'Initialize the database first.',
         VALIDATION_FAILED: 'Enter a valid e-mail and name.',
@@ -32,7 +32,7 @@ async function call<T>(path: string, token: string, init: { method?: 'GET' | 'PO
   return body;
 }
 
-/** /setup — database initialisation and first Super Admin, protected by the SETUP_TOKEN secret. */
+/** /setup — database initialisation and the Owner account, protected by the SETUP_TOKEN secret. */
 export function Setup() {
   const [token, setToken] = useState('');
   const [status, setStatus] = useState<Status | null>(null);
@@ -121,12 +121,12 @@ export function Setup() {
       {dbReady && !status.hasSuperAdmin && (
         <form onSubmit={createAdmin} className="space-y-3 border-t border-slate-200 pt-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <ShieldCheck className="size-4 text-brand-600" /> Create the first Super Admin
+            <ShieldCheck className="size-4 text-brand-600" /> Create the Owner account
           </h2>
           {activation ? (
             <CopyLink
               link={activation}
-              note="Open this link to set the Super Admin password (valid for 7 days, one use). Then sign in and invite everyone else from Users & Roles."
+              note="Open this link to set the Owner password (valid for 7 days, one use). Then sign in and invite everyone else from Users & Roles."
             />
           ) : (
             <>
@@ -137,7 +137,7 @@ export function Setup() {
                 <Input type="email" value={admin.email} onChange={(e) => setAdmin({ ...admin, email: e.target.value })} required />
               </Field>
               <Button type="submit" variant="primary" loading={busy}>
-                Create Super Admin
+                Create Owner
               </Button>
             </>
           )}
@@ -145,7 +145,7 @@ export function Setup() {
       )}
       {dbReady && status.hasSuperAdmin && (
         <Alert tone="info">
-          A Super Admin exists. <a href="/login" className="font-medium underline">Sign in</a> to manage users.
+          The Owner account exists. <a href="/login" className="font-medium underline">Sign in</a> to manage users.
         </Alert>
       )}
     </AuthCard>

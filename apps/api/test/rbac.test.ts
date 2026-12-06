@@ -69,8 +69,11 @@ describe('team scope', () => {
 describe('user management rules', () => {
   it('admin cannot create or edit super admins', async () => {
     const admin = await loginAs('admin');
+    // The Owner role (super_admin) can never be given to anyone, and retired roles are not assignable.
     const create = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'sa2@example.com', name: 'SA', role: 'super_admin' } });
-    expect(create.status).toBe(403);
+    expect(create.status).toBe(422);
+    const retired = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'v@example.com', name: 'V', role: 'viewer' } });
+    expect(retired.status).toBe(422);
     const sa = await createUser('super_admin');
     expect((await req(admin.cookie, `/api/admin/users/${sa.id}`, { method: 'PATCH', json: { status: 'disabled' } })).status).toBe(403);
     expect((await req(admin.cookie, `/api/admin/users/${sa.id}/reset-link`, { method: 'POST' })).status).toBe(403);
@@ -80,17 +83,17 @@ describe('user management rules', () => {
     const admin = await loginAs('admin');
     const noTeam = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'tl@example.com', name: 'TL', role: 'team_leader' } });
     expect(noTeam.status).toBe(422);
-    const ok = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'New.Reviewer@Example.com', name: 'Rev', role: 'qa_reviewer' } });
+    const ok = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'New.Reviewer@Example.com', name: 'Rev', role: 'admin' } });
     expect(ok.status).toBe(201);
     const body = (await ok.json()) as { activationLink: string };
     expect(body.activationLink).toMatch(/\/activate\?token=/);
-    const dup = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'new.reviewer@example.com', name: 'Rev', role: 'qa_reviewer' } });
+    const dup = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'new.reviewer@example.com', name: 'Rev', role: 'admin' } });
     expect(dup.status).toBe(409);
   });
 
   it('nobody can change their own role or disable themselves', async () => {
     const sa = await loginAs('super_admin');
-    expect((await req(sa.cookie, `/api/admin/users/${sa.id}`, { method: 'PATCH', json: { role: 'viewer' } })).status).toBe(409);
+    expect((await req(sa.cookie, `/api/admin/users/${sa.id}`, { method: 'PATCH', json: { role: 'admin' } })).status).toBe(409);
     expect((await req(sa.cookie, `/api/admin/users/${sa.id}`, { method: 'PATCH', json: { status: 'disabled' } })).status).toBe(409);
   });
 
@@ -115,16 +118,33 @@ describe('user management rules', () => {
 });
 
 describe('permission matrix editing', () => {
-  it('super admin can change a role and the change applies on the next request; changes are logged', async () => {
+  it('the Owner can change a role and the change applies on the next request; changes are logged', async () => {
     const sa = await loginAs('super_admin');
-    const viewer = await loginAs('viewer');
-    expect((await req(viewer.cookie, '/api/agents')).status).toBe(200);
-    const put = await req(sa.cookie, '/api/admin/permissions/viewer', { method: 'PUT', json: { permissions: ['usage.view'] } });
+    const admin = await loginAs('admin');
+    const before = (await env.DB.prepare(`SELECT permission FROM role_permissions WHERE role = 'admin'`).all<{ permission: string }>()).results.map((r) => r.permission);
+    expect((await req(admin.cookie, '/api/agents')).status).toBe(200);
+    const put = await req(sa.cookie, '/api/admin/permissions/admin', { method: 'PUT', json: { permissions: ['usage.view'] } });
     expect(put.status).toBe(200);
-    expect((await req(viewer.cookie, '/api/agents')).status).toBe(403);
-    expect((await req(viewer.cookie, '/api/usage/status')).status).toBe(200);
+    expect((await req(admin.cookie, '/api/agents')).status).toBe(403);
+    expect((await req(admin.cookie, '/api/usage/status')).status).toBe(200);
     const log = (await (await req(sa.cookie, '/api/admin/audit-logs?action=permissions')).json()) as { logs: { action: string; detail: { after: string[] } }[] };
     expect(log.logs[0]).toMatchObject({ action: 'permissions.updated', detail: { after: ['usage.view'] } });
+    // restore for the other tests in this file
+    expect((await req(sa.cookie, '/api/admin/permissions/admin', { method: 'PUT', json: { permissions: before } })).status).toBe(200);
+  });
+
+  it('only the three active roles are shown and editable', async () => {
+    const sa = await loginAs('super_admin');
+    const m = (await (await req(sa.cookie, '/api/admin/permissions')).json()) as { roles: string[]; permissions: string[] };
+    expect(m.roles).toEqual(['super_admin', 'admin', 'team_leader']);
+    expect(m.permissions).not.toContain('imports.create');
+    expect((await req(sa.cookie, '/api/admin/permissions/viewer', { method: 'PUT', json: { permissions: [] } })).status).toBe(422);
+  });
+
+  it('Admin does all QA work but cannot change permissions or usage limits', async () => {
+    const perms = (await env.DB.prepare(`SELECT permission FROM role_permissions WHERE role = 'admin'`).all<{ permission: string }>()).results.map((r) => r.permission);
+    for (const p of ['qa.review', 'qa.override_session', 'sop.approve_rules', 'settings.qa_thresholds', 'users.manage', 'integrations.manage']) expect(perms).toContain(p);
+    for (const p of ['permissions.manage', 'settings.usage_limits']) expect(perms).not.toContain(p);
   });
 
   it('super admin can never lose permission management', async () => {

@@ -9,7 +9,6 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'dashboard.view_summary_only': 'View dashboard (summary only)',
   'chats.view': 'Read chat conversations',
   'chats.translate': 'Use translation',
-  'imports.create': 'Import chat data (not used)',
   'qa.reevaluate': 'Re-run QA detection',
   'qa.review': 'Review QA findings',
   'qa.override_session': 'Override a session result',

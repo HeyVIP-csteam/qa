@@ -64,9 +64,12 @@ describe('RBAC defaults', () => {
     }
   });
 
-  it('admin cannot review findings or approve rules', () => {
-    expect(hasPermission('admin', 'qa.review')).toBe(false);
-    expect(hasPermission('admin', 'sop.manage_rules')).toBe(false);
+  it('admin does all QA work; only the Owner changes permissions and usage limits', () => {
+    expect(hasPermission('admin', 'qa.review')).toBe(true);
+    expect(hasPermission('admin', 'sop.approve_rules')).toBe(true);
+    expect(hasPermission('admin', 'permissions.manage')).toBe(false);
+    expect(hasPermission('admin', 'settings.usage_limits')).toBe(false);
+    expect(hasPermission('super_admin', 'permissions.manage')).toBe(true);
   });
 
   it('viewer cannot read chat content', () => {

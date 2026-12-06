@@ -24,12 +24,12 @@ interface AuthState {
 const AuthContext = createContext<AuthState | null>(null);
 
 export const ROLE_LABELS: Record<Role, string> = {
-  super_admin: 'Super Admin',
+  super_admin: 'Owner',
   admin: 'Admin',
-  qa_manager: 'QA Manager',
-  qa_reviewer: 'QA Reviewer',
+  qa_manager: 'QA Manager (retired)',
+  qa_reviewer: 'QA Reviewer (retired)',
   team_leader: 'Team Leader',
-  viewer: 'Viewer',
+  viewer: 'Viewer (retired)',
 };
 
 export function AuthProvider({ children }: { children: ReactNode }) {

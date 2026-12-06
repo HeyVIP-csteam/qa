@@ -1,20 +1,22 @@
 /**
  * Chart colours (validated with the dataviz palette validator):
- *  - SEVERITY: an ordinal one-hue ramp (darkest = most severe). Passes --ordinal on #ffffff.
+ *  - SEVERITY: an ordinal one-hue ramp, most severe = strongest contrast. Passes --ordinal on both surfaces.
  *    Status colours are reserved for state, so severity uses a ramp instead.
  *  - ACCENT: the single-series hue for lines and ranked bars.
  */
-export const ACCENT = '#257de0';
-export const ACCENT_TRACK = '#cce3fd';
+// Values are CSS variables defined in index.css, so charts follow the light / dark theme.
+export const ACCENT = 'var(--chart-accent)';
+export const ACCENT_TRACK = 'var(--chart-track)';
 export const SEVERITY_COLORS = {
-  critical: '#0e3d7e',
-  major: '#1b64be',
-  minor: '#338ced',
-  ofi: '#84b9f3',
+  critical: 'var(--sev-critical)',
+  major: 'var(--sev-major)',
+  minor: 'var(--sev-minor)',
+  ofi: 'var(--sev-ofi)',
 } as const;
-export const INK = '#191919';
-export const INK_2 = '#666666';
-export const GRID = '#e7e7e7';
+export const INK = 'var(--chart-ink)';
+export const INK_2 = 'var(--chart-ink-2)';
+export const GRID = 'var(--chart-grid)';
+export const CHART_SURFACE = 'var(--chart-surface)';
 
 /** Status colours: only for state, always paired with an icon and a label. */
 export const STATUS = { good: '#0aac23', warning: '#fbb315', serious: '#f18a59', critical: '#dc3c3d' } as const;
