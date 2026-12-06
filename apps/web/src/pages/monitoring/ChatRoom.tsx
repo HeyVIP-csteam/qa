@@ -145,6 +145,28 @@ export function ChatRoom({
   );
 }
 
+/** Message text; "[image] https://…" (form uploads) is shown as a picture, "[file] https://…" as a link. */
+function Content({ text }: { text: string }) {
+  const parts = text.split(/(\[(?:image|file)\] https:\/\/\S+)/g);
+  return (
+    <>
+      {parts.map((p, i) => {
+        const m = /^\[(image|file)\] (https:\/\/\S+)$/.exec(p);
+        if (!m) return <Fragment key={i}>{p}</Fragment>;
+        return m[1] === 'image' ? (
+          <a key={i} href={m[2]} target="_blank" rel="noreferrer" className="my-1 block w-fit" title="Open the picture">
+            <img src={m[2]} alt="Uploaded picture" loading="lazy" referrerPolicy="no-referrer" className="max-h-48 max-w-full rounded-md border border-slate-200 bg-white object-contain" />
+          </a>
+        ) : (
+          <a key={i} href={m[2]} target="_blank" rel="noreferrer" className="text-brand-700 underline">
+            Open file
+          </a>
+        );
+      })}
+    </>
+  );
+}
+
 function InfoItem({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
@@ -247,7 +269,7 @@ function Bubble({
           {m.sender === 'agent' || m.sender === 'customer' ? m.senderName : `${style.tag}${m.senderName && m.senderName !== style.tag ? ` · ${m.senderName}` : ''}`}
           <span className="font-normal text-slate-400">#{m.seq}</span>
         </div>
-        {m.content}
+        <Content text={m.content} />
         {translation && <Translated text={translation} />}
         <div className="mt-0.5 flex items-center justify-end gap-2 text-[10px] text-slate-400">
           {onTranslate && (

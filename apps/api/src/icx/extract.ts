@@ -457,8 +457,12 @@ function toLines(v: unknown, depth: number): string[] {
       if (isObj(item)) {
         const label = LABEL_KEYS.map((k) => item[k]).find((x) => typeof x === 'string' && x.trim());
         const value = VALUE_KEYS.map((k) => item[k]).find((x) => x !== undefined && x !== null && x !== '');
-        if (label !== undefined && value !== undefined) out.push(`${String(label).trim()}: ${fmtVal(value)}`);
-        else out.push(...toLines(item, depth + 1));
+        if (label !== undefined && value !== undefined && !isObj(value) && !Array.isArray(value)) out.push(`${String(label).trim()}: ${fmtVal(value)}`);
+        else if (label !== undefined) {
+          // An upload question (screenshot …): the answer is a file, not text.
+          const urls = findUrls(item, 0);
+          out.push(`${String(label).trim()}: ${urls.length ? urls.map((u) => `${IMAGE_URL.test(u) || /image|photo|screenshot/i.test(JSON.stringify(item)) ? '[image]' : '[file]'} ${u}`).join(' ') : value !== undefined ? fmtVal(value) : '(no answer)'}`);
+        } else out.push(...toLines(item, depth + 1));
       }
     }
     return out;
@@ -475,6 +479,15 @@ function toLines(v: unknown, depth: number): string[] {
     ([k, x]) => (typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean') && !/(^|_)(id|type|created_at|updated_at|timestamp|status|version)$/i.test(k),
   );
   return depth > 0 || flat.length >= 2 ? flat.slice(0, 30).map(([k, x]) => `${k}: ${fmtVal(x)}`) : [];
+}
+const IMAGE_URL = /\.(png|jpe?g|gif|webp|heic|bmp)(\?|$)/i;
+/** http(s) links anywhere in a value (file answers of a form). */
+function findUrls(v: unknown, depth: number): string[] {
+  if (depth > 4 || v == null) return [];
+  if (typeof v === 'string') return /^https?:\/\/\S+$/.test(v.trim()) ? [v.trim()] : [];
+  if (Array.isArray(v)) return v.flatMap((x) => findUrls(x, depth + 1)).slice(0, 5);
+  if (isObj(v)) return Object.values(v).flatMap((x) => findUrls(x, depth + 1)).slice(0, 5);
+  return [];
 }
 function fmtVal(x: unknown): string {
   if (Array.isArray(x)) return x.map(fmtVal).join(', ');

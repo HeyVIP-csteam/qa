@@ -193,6 +193,17 @@ describe('field extraction (ported from the busy-message script)', () => {
     );
     expect(formAnswers({ type: 'form_builder_submit', payload: { answers: [{ question: 'Deposit time', answer: '10:30' }] } })).toBe('Deposit time: 10:30');
     expect(formAnswers({ type: 'form_builder_submit', id: 'x' })).toBe('');
+    // An upload question: the screenshot is shown as [image] with its link, not as label / value / private lines.
+    expect(
+      formAnswers({
+        sender_id: 'c1',
+        data: [
+          { label: 'Please input your Crickex Username', value: 'lokesh1992' },
+          { label: 'Sir please provide the screenshot of your Withdraw Status.', value: '', private: false, property: '', files: [{ url: 'https://cdn.example.com/u/shot.png', type: 'image/png' }] },
+        ],
+      }),
+    ).toBe('Please input your Crickex Username: lokesh1992\nSir please provide the screenshot of your Withdraw Status.: [image] https://cdn.example.com/u/shot.png');
+    expect(formAnswers({ data: [{ label: 'Upload', value: '', private: false }, { label: 'Name', value: 'x' }] })).toBe('Upload: (no answer)\nName: x');
   });
 
   it('summarises fields for the connection test without message text', () => {
