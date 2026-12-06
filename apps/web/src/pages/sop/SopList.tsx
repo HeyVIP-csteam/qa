@@ -1,4 +1,4 @@
-import { ChevronDown, Download, FileSpreadsheet, FileText, Plus, Upload } from 'lucide-react';
+import { ChevronDown, Download, PencilLine, Trash2, FileSpreadsheet, FileText, Plus, Upload } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { RULE_TYPE_LABELS, SEVERITY_LABELS } from '@icx/shared';
@@ -414,30 +414,61 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
           <h3 className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-800">
             {topic} <span className="font-normal text-slate-500">· {list.length}</span>
           </h3>
-          <table className="w-full text-sm">
-            <tbody className="divide-y divide-slate-100">
+          <table className="w-full table-fixed border-collapse text-sm">
+            <colgroup>
+              <col />
+              <col className="w-40" />
+              <col className="w-28" />
+              <col className="w-32" />
+              <col className="w-44" />
+            </colgroup>
+            <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
+              <tr className="divide-x divide-slate-200 border-b border-slate-200">
+                <th className="px-4 py-2 font-medium">Rule</th>
+                <th className="px-4 py-2 font-medium">Check</th>
+                <th className="px-4 py-2 text-center font-medium">Severity</th>
+                <th className="px-4 py-2 text-center font-medium">Status</th>
+                <th className="px-4 py-2 text-center font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
               {list.map((r) => (
-                <tr key={r.id} className="align-top hover:bg-slate-50">
+                <tr key={r.id} className="divide-x divide-slate-200 align-middle hover:bg-slate-50">
                   <td className="px-4 py-3">
                     <button type="button" onClick={() => onOpen(r)} className="text-left font-medium text-brand-700 hover:underline">
                       {r.title}
                     </button>
                     {r.excerpt && <p className="mt-0.5 text-xs text-slate-500">“{r.excerpt}”</p>}
                   </td>
-                  <td className="w-44 px-4 py-3 text-xs text-slate-600">{r.ruleType ? RULE_TYPE_LABELS[r.ruleType].label : '—'}</td>
-                  <td className="w-28 px-4 py-3 text-xs">{SEVERITY_LABELS[r.severity]}</td>
-                  <td className="w-32 px-4 py-3">
+                  <td className="px-4 py-3">
+                    <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{r.ruleType ? RULE_TYPE_LABELS[r.ruleType].label : '—'}</span>
+                  </td>
+                  <td className="px-4 py-3 text-center">
+                    <SeverityPill severity={r.severity} />
+                  </td>
+                  <td className="px-4 py-3 text-center">
                     <Badge tone={STATUS_TONE[r.status]}>{r.status === 'approved' ? 'In effect' : STATUS_LABEL[r.status]}</Badge>
                   </td>
-                  <td className="w-36 whitespace-nowrap px-4 py-3 text-right">
-                    <Button variant="ghost" onClick={() => onOpen(r)}>
-                      Edit
-                    </Button>
-                    {(can('sop.manage_rules') || can('sop.approve_rules')) && (
-                      <Button variant="ghost" loading={busy === r.id} onClick={() => void remove(r)}>
-                        Delete
-                      </Button>
-                    )}
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpen(r)}
+                        className="inline-flex items-center gap-1 rounded-md border border-brand-300 bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100"
+                      >
+                        <PencilLine className="size-3.5" aria-hidden /> Edit
+                      </button>
+                      {(can('sop.manage_rules') || can('sop.approve_rules')) && (
+                        <button
+                          type="button"
+                          disabled={busy === r.id}
+                          onClick={() => void remove(r)}
+                          className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden /> {busy === r.id ? 'Deleting…' : 'Delete'}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -549,4 +580,14 @@ function AddMenu({ onUpload, onSingle }: { onUpload: () => void; onSingle: () =>
       )}
     </div>
   );
+}
+
+const SEVERITY_PILL: Record<string, string> = {
+  critical: 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200',
+  major: 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-200',
+  minor: 'bg-yellow-50 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-200',
+  opportunity_for_improvement: 'bg-slate-100 text-slate-600',
+};
+function SeverityPill({ severity }: { severity: Rule['severity'] }) {
+  return <span className={cn('inline-block rounded-full px-2 py-0.5 text-xs font-medium', SEVERITY_PILL[severity])}>{SEVERITY_LABELS[severity]}</span>;
 }
