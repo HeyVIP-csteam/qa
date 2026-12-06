@@ -88,12 +88,12 @@ translateRoutes.post('/:id/translate', ...guardMw, async (c) => {
   const guard = new UsageGuard(db);
   const added: Record<string, string> = {};
   let neurons = 0;
-  let stop: { status: 'paused' | 'unavailable'; reason: string; resetsAt?: string } | null = null;
+  let stop: { status: 'paused' | 'unavailable'; reason: string; resetsAt?: string; detail?: string } | null = null;
   for (const { m, source } of todo.slice(0, BATCH)) {
     const params = { text: m.content.slice(0, MAX_CHARS), targetLang: code, userId: user.id, perUserDailyNeurons: settings.perUserDailyNeurons };
     const r = source === 'roman' ? await guardedRomanisedTranslate(c.env.AI, guard, params) : await guardedTranslate(c.env.AI, guard, { ...params, sourceLang: source });
     if (r.status !== 'translated') {
-      stop = r.status === 'paused' ? { status: 'paused', reason: r.reason, resetsAt: r.resetsAt } : { status: 'unavailable', reason: r.reason };
+      stop = r.status === 'paused' ? { status: 'paused', reason: r.reason, resetsAt: r.resetsAt } : { status: 'unavailable', reason: r.reason, detail: r.detail };
       break;
     }
     added[m.seq] = r.text.trim();
@@ -117,6 +117,6 @@ translateRoutes.post('/:id/translate', ...guardMw, async (c) => {
     translatedNow: Object.keys(added).length,
     remaining,
     status: stop ? stop.status : remaining > 0 ? 'partial' : 'done',
-    ...(stop ? { reason: stop.reason, resetsAt: stop.resetsAt ?? null } : {}),
+    ...(stop ? { reason: stop.reason, resetsAt: stop.resetsAt ?? null, detail: stop.detail ?? null } : {}),
   });
 });

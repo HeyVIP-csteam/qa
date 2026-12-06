@@ -107,3 +107,15 @@ describe('isRomanizedSouthAsian', () => {
       expect(isRomanizedSouthAsian(t), t).toBe(false);
   });
 });
+
+describe('romanised Telugu / Tamil / Bengali', () => {
+  it('is recognised (so it is translated, not shown as English)', async () => {
+    const { isRomanizedSouthAsian: r } = await import('../src/canonical');
+    expect(r('Nenu meeku inkemaina sahayam cheyagalana?')).toBe(true);
+    expect(r('Madya lo ela amount add cheyakapothe chala chirakestadi')).toBe(true);
+    expect(r('Sir, deposit mottaniki sambandhinchi mee prashnanu memu artham chesukuntunnamu.')).toBe(true);
+    expect(r('Vanakkam sir, panam innum varala')).toBe(true);
+    expect(r('I can see you have been away for quite some time, so I am closing our chat session now.')).toBe(false);
+    expect(r('Have a good day sir')).toBe(false);
+  });
+});

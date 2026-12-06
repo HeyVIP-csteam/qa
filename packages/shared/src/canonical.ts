@@ -67,7 +67,7 @@ export function detectLanguage(text: string): string {
 }
 
 /**
- * Romanised Hindi / Urdu ("Hinglish", "Roman Urdu"), e.g. "sir mera deposit nahi aaya". Script-based
+ * Romanised Hindi / Urdu (and Telugu, Tamil, Bengali, see below) ("Hinglish", "Roman Urdu"), e.g. "sir mera deposit nahi aaya". Script-based
  * detection sees Latin letters and says English, so this looks for common Hindi / Urdu words.
  * Words that are also common English words ("main", "do", "to") are not counted.
  */
@@ -78,6 +78,22 @@ const ROMAN_STRONG = new Set([
   'hoga', 'hogi', 'mila', 'mili', 'bahut', 'bohot', 'bohat', 'shukriya', 'dhanyavad', 'jazakallah', 'yaar', 'theek', 'thik', 'accha', 'acha',
   'jaldi', 'galat', 'wapas', 'kaha', 'kahan', 'kuch', 'koi', 'sab', 'kab', 'tak', 'liye', 'wala', 'wali', 'tha', 'thi', 'hua', 'hui',
 ]);
+// Romanised Telugu, Tamil and Bengali (also seen in the INR workspace), e.g. "Nenu meeku inkemaina sahayam cheyagalana?".
+const ROMAN_STRONG_OTHER = [
+  // Telugu
+  'nenu', 'naaku', 'naku', 'meeku', 'miku', 'meeru', 'cheyandi', 'cheyyandi', 'cheyagalana', 'cheyagalanu', 'chesanu', 'chesaru', 'chestunna', 'chestunnanu',
+  'chestunnamu', 'chesi', 'cheyakapothe', 'cheyadam', 'ledu', 'ledhu', 'undi', 'unnadi', 'unnayi', 'unnanu', 'emaina', 'inkemaina', 'enti', 'enduku', 'ekkada',
+  'kosam', 'kuda', 'avunu', 'kaadu', 'sahayam', 'dhanyavadalu', 'cheppandi', 'raledu', 'vachindi', 'pampandi', 'chudandi', 'mariyu', 'andi', 'garu', 'ayyindi',
+  'ayya', 'chala', 'konchem', 'dabbulu', 'dabbu', 'chestuna', 'chestunnaru', 'chirakestadi', 'memu', 'maa', 'mottam', 'mottaniki', 'artham', 'inka',
+  'cherukoledu', 'chesukuntunnamu', 'sambandhinchi', 'prastutaniki', 'nunchi', 'lavadevini', 'dhriveekarinche', 'varaku', 'dayachesi', 'avagahanaku',
+  // Tamil
+  'ungal', 'ungaluku', 'illai', 'irukku', 'pannunga', 'panren', 'vanakkam', 'nandri', 'sollunga', 'eppo', 'epdi', 'romba', 'konjam', 'theriyala', 'varala',
+  'vandhuchu', 'anuppunga',
+  // Bengali
+  'amar', 'apni', 'apnar', 'tumi', 'kichu', 'hoyni', 'hoyeche', 'dhonnobad', 'dhonnyobad', 'korun', 'korben', 'ashche', 'keno', 'kothay', 'ekhon', 'ektu',
+];
+for (const w of ROMAN_STRONG_OTHER) ROMAN_STRONG.add(w);
+const TELUGU_ENDINGS = /(tunnamu|tunnanu|tunnaru|unnamu|unnanu|koledu|ledu|ledhu|aniki|inchi|andi)$/;
 const ROMAN_WEAK = new Set(['ji', 'haan', 'han', 'na', 'ho', 'ke', 'ka', 'ki', 'se', 'ko', 'ye', 'yeh', 'wo', 'woh', 'bhi', 'mein', 'diya', 'de', 'karo', 'kar']);
 
 export function isRomanizedSouthAsian(text: string): boolean {
@@ -86,7 +102,8 @@ export function isRomanizedSouthAsian(text: string): boolean {
   let strong = 0;
   let weak = 0;
   for (const w of words) {
-    if (ROMAN_STRONG.has(w)) strong++;
+    // Telugu verb / case endings ("chesukuntunnamu", "cherukoledu", "mottaniki") also mark a romanised Indian language.
+    if (ROMAN_STRONG.has(w) || (w.length >= 6 && TELUGU_ENDINGS.test(w))) strong++;
     else if (ROMAN_WEAK.has(w)) weak++;
   }
   if (words.length <= 3) return strong >= 1;

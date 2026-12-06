@@ -405,7 +405,7 @@ export function languageGroup(text: string): string | null {
   if (lang === 'en' && (t.match(/[A-Za-z]+/g) ?? []).length < 3) return null; // "ok sir", "Thanks": too short to tell
   return lang;
 }
-const GROUP_NAME: Record<string, string> = { 'hi-ur': 'Hindi / Urdu', en: 'English' };
+const GROUP_NAME: Record<string, string> = { 'hi-ur': 'Hindi / Urdu / another Indian language', en: 'English' };
 
 /** Agent replies in another language than the customer's last typed message (menu choices and forms are skipped). */
 function languageMismatches(messages: readonly ChatMessage[]): RuleHit[] {

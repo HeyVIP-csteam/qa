@@ -190,10 +190,10 @@ interface TranslationState {
 const emptyTranslation: TranslationState = { loaded: false, target: '', targets: [], translations: {}, skipped: {}, remaining: 0, busy: false, show: true, warning: null };
 
 const fmtReset = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'the daily reset (08:00 Taipei)');
-function pauseText(reason: string, resetsAt?: string | null) {
+function pauseText(reason: string, resetsAt?: string | null, detail?: string | null) {
   if (reason === 'USER_LIMIT_REACHED') return `You have used your personal translation limit for today. It resets at ${fmtReset(resetsAt)}.`;
   if (reason === 'AI_BINDING_MISSING') return 'Translation is not available: Workers AI is not connected to this site.';
-  if (reason === 'PROVIDER_ERROR') return 'The translation service did not answer. Try again in a moment.';
+  if (reason === 'PROVIDER_ERROR') return `The translation service did not answer. Try again in a moment.${detail ? ` (Cloudflare: ${detail})` : ''}`;
   return `Today's free translation allowance is used up, so translation is paused until ${fmtReset(resetsAt)}. No paid service is used.`;
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -221,11 +221,11 @@ function TranslateBar({ chatId, state, setState }: { chatId: string; state: Tran
     setState((s) => ({ ...s, busy: true, show: true, warning: null }));
     try {
       for (let i = 0; i < 25; i++) {
-        const r = await api<{ status: string; translations: Record<string, string>; skipped: Record<string, string>; remaining: number; reason?: string; resetsAt?: string | null }>(
+        const r = await api<{ status: string; translations: Record<string, string>; skipped: Record<string, string>; remaining: number; reason?: string; resetsAt?: string | null; detail?: string | null }>(
           `/chats/${chatId}/translate`,
           { json: { target: state.target } },
         );
-        setState((s) => ({ ...s, translations: r.translations, skipped: r.skipped, remaining: r.remaining, warning: r.reason ? pauseText(r.reason, r.resetsAt) : null }));
+        setState((s) => ({ ...s, translations: r.translations, skipped: r.skipped, remaining: r.remaining, warning: r.reason ? pauseText(r.reason, r.resetsAt, r.detail) : null }));
         if (r.status !== 'partial') break;
       }
     } catch (e) {
