@@ -224,7 +224,10 @@ export function ChatList({
                     <UserCheck className="size-3" aria-hidden /> reviewed
                   </span>
                 )}
-                <span className="ml-auto truncate text-[11px] text-slate-400">{[c.workspace, c.brand].filter(Boolean).join(' · ')}</span>
+                <span className="ml-auto flex min-w-0 items-center gap-1">
+                  {c.workspace && <span className="whitespace-nowrap rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700">{c.workspace}</span>}
+                  {c.brand && <span className="truncate rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">{c.brand}</span>}
+                </span>
               </div>
             </button>
           </li>
