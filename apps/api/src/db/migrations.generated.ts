@@ -174,5 +174,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- More ways of asking \"anything else?\" (e.g. \"Kya main aapki kisi aur cheez mein madad kar sakta hoon?\").\nUPDATE sop_rules SET definition_json = '{\"phrases\": [\"anything else\", \"any further assistance\", \"further assistance\", \"anything more\", \"have a nice day\", \"have a good day\", \"thank you for contacting\", \"thank you for reaching out\", \"aur kuch\", \"kuch aur\", \"inkemaina\", \"inkedaina\", \"inka emaina\", \"inkenaina\", \"vere ethavathu\", \"और कुछ\", \"कुछ और\", \"اور کچھ\", \"کچھ اور\", \"ఇంకేమైనా\", \"ఇంకేదైనా\", \"வேறு ஏதாவது\", \"আর কিছু\", \"something else\", \"anything further\", \"any other\", \"anything i can help\", \"kisi aur\", \"kisi aur cheez\", \"aur koi\", \"koi aur\", \"aur kisi\", \"aur madad\", \"koi aur madad\", \"aur kya\", \"kuch aur madad\", \"inka vere\", \"vere edaina\", \"inkaa emaina\", \"किसी और\", \"कोई और\", \"और कोई\", \"کسی اور\", \"کوئی اور\", \"اور کوئی\", \"ఇంకా ఏమైనా\", \"వేరే ఏదైనా\"], \"scope\": \"last\"}', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE sop_defined = 1 AND status != 'retired' AND rule_type = 'required_phrase'\n   AND substr(sop_excerpt, 1, 90) = 'Before closing the chat, agents must ask whether there is anything else they can help with';"
     ]
+  },
+  {
+    "name": "0016_drop_reply_language.sql",
+    "queries": [
+      "-- \"Reply in the customer's language\" is no longer part of the SOP (deleted = retired; past results are kept).\nUPDATE sop_rules SET status = 'retired', approved_by = NULL, approved_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE sop_defined = 1 AND status != 'retired'\n   AND substr(sop_excerpt, 1, 45) = 'Agents must reply in the same language as the'"
+    ]
   }
 ];
