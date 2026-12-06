@@ -21,12 +21,6 @@ const guardMw = [requireAuth, requirePermission('chats.translate')] as const;
 export const TARGET_CODES: Record<(typeof TRANSLATION_TARGETS)[number], string> = {
   english: 'en',
   chinese: 'zh',
-  japanese: 'ja',
-  korean: 'ko',
-  vietnamese: 'vi',
-  thai: 'th',
-  indonesian: 'id',
-  malay: 'ms',
 };
 /** Languages the translation model reads (detected by script). Romanised Hindi / Urdu go to the instruction model instead. */
 const SOURCE_OK = new Set(['en', 'zh', 'ja', 'ko', 'vi', 'th', 'hi', 'bn', 'pa', 'ta', 'kn', 'ur', 'roman']);

@@ -65,7 +65,7 @@ export async function guardedTranslate(
 }
 
 const LANGUAGE_NAMES: Record<string, string> = {
-  en: 'English', zh: 'Simplified Chinese', ja: 'Japanese', ko: 'Korean', vi: 'Vietnamese', th: 'Thai', id: 'Indonesian', ms: 'Malay',
+  en: 'English', zh: 'Simplified Chinese',
 };
 
 /** Remove wrapping the model sometimes adds ("Translation: …", quotes). */

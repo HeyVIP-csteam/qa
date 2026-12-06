@@ -20,7 +20,8 @@ import { UsageGuard } from '../usage/guard';
 export const settingsRoutes = new Hono<AppEnv>();
 settingsRoutes.use('*', requireAuth);
 
-export const TRANSLATION_TARGETS = ['english', 'chinese', 'japanese', 'korean', 'vietnamese', 'thai', 'indonesian', 'malay'] as const;
+/** Translation is only into English or Chinese. */
+export const TRANSLATION_TARGETS = ['english', 'chinese'] as const;
 
 export interface TranslationSettings {
   defaultTargetLang: (typeof TRANSLATION_TARGETS)[number];
