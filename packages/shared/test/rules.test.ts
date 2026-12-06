@@ -197,3 +197,22 @@ describe('reply language names the real language', () => {
     expect(ev(r, hu, { workspace: 'PKR' })).toMatchObject([{ reason: 'Customer wrote in Urdu, the agent replied in English.' }]);
   });
 });
+
+describe('must-not-say reads the meaning', () => {
+  it('a forbidden word in a negative sentence is not a promise', async () => {
+    const { parseRuleDefinition: p, evaluateRule: ev } = await import('../src/rules');
+    const def = p('forbidden_phrase', { phrases: ['guaranteed', 'immediately'] });
+    if (!def.ok) throw new Error(def.error);
+    const r = { ruleType: 'forbidden_phrase' as const, definition: def.value };
+    const c = (t: string) => [{ seq: 1, sender: 'agent' as const, senderName: 'a', content: t, sentAt: new Date().toISOString() }];
+    expect(ev(r, c('I understand your urgency, Sir; however, it is not possible to expedite the process immediately.'))).toEqual([]);
+    expect(ev(r, c("Sir, it won't be possible to receive it immediately. You will need to wait."))).toEqual([]);
+    expect(ev(r, c('Do not worry, it will be credited immediately.'))).toHaveLength(1);
+    expect(ev(r, c('Your withdrawal is guaranteed today.'))).toHaveLength(1);
+    expect(ev(r, c('It is not delayed but it will arrive immediately'))).toHaveLength(1);
+    // Words that must never appear at all: negation does not matter.
+    const strict = p('forbidden_phrase', { phrases: ['baji'], ignoreNegated: false });
+    if (!strict.ok) throw new Error(strict.error);
+    expect(ev({ ruleType: 'forbidden_phrase', definition: strict.value }, c('We are not BAJI, sir.'))).toHaveLength(1);
+  });
+});

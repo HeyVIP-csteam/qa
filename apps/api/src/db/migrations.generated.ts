@@ -156,5 +156,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Closing: \"anything else\" in every language the agents use, checked in the last two agent replies.\nUPDATE sop_rules SET definition_json = '{\"phrases\": [\"anything else\", \"any further assistance\", \"further assistance\", \"anything more\", \"have a nice day\", \"have a good day\", \"thank you for contacting\", \"thank you for reaching out\", \"aur kuch\", \"kuch aur\", \"inkemaina\", \"inkedaina\", \"inka emaina\", \"inkenaina\", \"vere ethavathu\", \"और कुछ\", \"कुछ और\", \"اور کچھ\", \"کچھ اور\", \"ఇంకేమైనా\", \"ఇంకేదైనా\", \"வேறு ஏதாவது\", \"আর কিছু\"], \"scope\": \"last\"}', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE sop_defined = 1 AND status != 'retired' AND rule_type = 'required_phrase'\n   AND substr(sop_excerpt, 1, 90) = 'Before closing the chat, agents must ask whether there is anything else they can help with';"
     ]
+  },
+  {
+    "name": "0013_negation.sql",
+    "queries": [
+      "-- \"Must not say\" now reads the meaning: a word in a negative sentence (\"not possible ... immediately\") is not a finding.\n-- Words that must never appear at all keep matching even in a negative sentence.\nUPDATE sop_rules SET definition_json = json_set(definition_json, '$.ignoreNegated', json('false')), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE sop_defined = 1 AND status != 'retired' AND rule_type = 'forbidden_phrase'\n   AND (substr(sop_excerpt, 1, 45) = 'Agents must never mention any platform other '\n        OR substr(sop_excerpt, 1, 45) = 'Agents must respect the customer and must nev'\n        OR substr(sop_excerpt, 1, 45) = 'Agents must not call the customer bro or sist');"
+    ]
   }
 ];

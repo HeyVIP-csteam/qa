@@ -25,7 +25,7 @@ type Def = Record<string, unknown>;
 
 const DEFAULTS: Record<RuleType, Def> = {
   required_phrase: { phrases: [], scope: 'any' },
-  forbidden_phrase: { phrases: [], scope: 'any' },
+  forbidden_phrase: { phrases: [], scope: 'any', ignoreNegated: true },
   trigger_response: { triggers: [], responses: [], withinAgentMessages: 3 },
   sequence: { steps: [{ label: '', phrases: [] }, { label: '', phrases: [] }] },
   fact_value: { topics: [], correctValues: [], wrongValues: [] },
@@ -355,6 +355,13 @@ function DefinitionForm({ type, def, onChange }: { type: RuleType; def: Def; onC
               <option value="after_workflow">First replies after a workflow</option>
             </Select>
           </Field>
+          <label className="col-span-2 flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 size-4 accent-brand-600" checked={def.ignoreNegated !== false} onChange={(e) => set('ignoreNegated')(e.target.checked)} />
+            <span>
+              Read the meaning: not a finding in a negative sentence
+              <span className="block text-xs text-slate-500">E.g. “it is not possible to process it immediately” is not a promise. Untick for words that must never appear at all (other platforms, rude words).</span>
+            </span>
+          </label>
         </Row>
       );
     case 'trigger_response':

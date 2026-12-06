@@ -147,7 +147,7 @@ export function ruleFromHint(h: RuleHint): RuleFromHint {
   const w2 = list(h.words2);
   if (/must not say|never say|forbidden/.test(check)) {
     out.ruleType = 'forbidden_phrase';
-    out.definition = { phrases: w1, scope: /workflow/.test(check) ? 'after_workflow' : 'any' };
+    out.definition = { phrases: w1, scope: /workflow/.test(check) ? 'after_workflow' : 'any', ignoreNegated: !/any mention|strict|even negated/.test(check) };
   } else if (/must say|required/.test(check)) {
     out.ruleType = 'required_phrase';
     out.definition = { phrases: w1, scope: /not reply|no reply|silent/.test(check) ? 'if_customer_silent' : /first/.test(check) ? 'first' : /last/.test(check) ? 'last' : 'any' };

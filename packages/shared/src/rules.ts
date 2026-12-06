@@ -30,6 +30,12 @@ export const RULE_DEFINITION_SCHEMAS = {
      * workflow ran before the agent joined (e.g. "how can I help?" after the customer already chose Deposit).
      */
     scope: z.enum(['any', 'after_workflow']).default('any'),
+    /**
+     * Read the meaning: words said in a negative sentence ("it is not possible to process it immediately")
+     * are not a promise, so they are not a finding. Turn off for words that must never appear at all
+     * (other platforms, rude words).
+     */
+    ignoreNegated: z.boolean().default(true),
   }),
   trigger_response: z.object({
     /** Words in a customer message that start the rule. */
@@ -160,6 +166,44 @@ const findAny = (text: string, list: readonly string[]) => {
   return null;
 };
 
+/** Words that turn a sentence into a negative one (English, Hindi / Urdu, Telugu, in Latin letters or script). */
+const NEGATIONS = new Set([
+  'not', 'no', 'never', 'cannot', "can't", 'cant', "won't", 'wont', "isn't", 'isnt', "aren't", "don't", 'dont', "doesn't", 'doesnt', "didn't",
+  "wouldn't", "couldn't", "shouldn't", 'unable', 'impossible', 'without', 'nahi', 'nahin', 'nhi', 'mat', 'ledu', 'ledhu', 'kadu', 'kaadu',
+  'नहीं', 'मत', 'نہیں', 'లేదు', 'కాదు',
+]);
+/** The phrase is in the text and at least once NOT inside a negative clause ("…, not immediately" does not count). */
+function findAnyNotNegated(text: string, list: readonly string[]): string | null {
+  const t = normalizeText(text);
+  for (const raw of list) {
+    const p = normalizeText(raw);
+    if (!p) continue;
+    let from = 0;
+    while (true) {
+      const i = t.indexOf(p, from);
+      if (i < 0) break;
+      from = i + 1;
+      const before = t[i - 1] ?? ' ';
+      const after = t[i + p.length] ?? ' ';
+      if ((LATIN_EDGE.test(p[0]!) && LATIN_EDGE.test(before)) || (LATIN_EDGE.test(p[p.length - 1]!) && LATIN_EDGE.test(after))) continue;
+      // The clause around the match: from the last . , ; ! ? (or "but" / "however") before it to the next one after it.
+      const start = Math.max(t.lastIndexOf('.', i), t.lastIndexOf(',', i), t.lastIndexOf(';', i), t.lastIndexOf('!', i), t.lastIndexOf('?', i), t.lastIndexOf('।', i)) + 1;
+      const ends = ['.', ',', ';', '!', '?', '।'].map((c) => t.indexOf(c, i + p.length)).filter((x) => x >= 0);
+      const end = ends.length ? Math.min(...ends) : t.length;
+      // Within the clause, "but" / "however" before the match starts a new thought.
+      const head = t.slice(start, i);
+      const turn = Math.max(head.lastIndexOf(' but '), head.lastIndexOf(' however '));
+      const clause = t.slice(turn >= 0 ? start + turn : start, end);
+      // A phrase that is itself negative ("not my problem") is always a match; otherwise look at the rest of the clause.
+      const own = p.split(/\s+/).some((w) => NEGATIONS.has(w));
+      const rest = clause.replace(p, ' ');
+      const words = rest.split(/[\s]+/).map((w) => w.replace(/^[^\p{L}']+|[^\p{L}']+$/gu, ''));
+      if (own || !words.some((w) => NEGATIONS.has(w))) return raw.trim();
+    }
+  }
+  return null;
+}
+
 /** Character-trigram Dice similarity; works for any script. */
 export function similarity(a: string, b: string): number {
   const grams = (s: string) => {
@@ -237,7 +281,7 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
         scope = workflowRan ? agent.slice(0, 2) : [];
       }
       for (const m of scope) {
-        const f = findAny(m.content, d.phrases);
+        const f = d.ignoreNegated !== false ? findAnyNotNegated(m.content, d.phrases) : findAny(m.content, d.phrases);
         if (f)
           hits.push({
             messageSeq: m.seq,
