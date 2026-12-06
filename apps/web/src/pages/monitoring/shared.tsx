@@ -3,6 +3,13 @@ import { CATEGORY_LABELS, SEVERITY_LABELS, type Severity } from '@icx/shared';
 import { SEVERITY_COLORS } from '../../lib/charts';
 import { cn } from '../../lib/cn';
 
+const CHANNEL_LABELS: Record<string, string> = { chat: 'Live chat', livechat: 'Live chat', web: 'Website', whatsapp: 'WhatsApp', telegram: 'Telegram', messenger: 'Messenger', facebook: 'Facebook', instagram: 'Instagram', line: 'LINE', email: 'Email', viber: 'Viber' };
+/** Readable channel name for an ICX source value; unknown codes are shown in capitals as ICX sends them. */
+export function channelLabel(v: string | null | undefined): string {
+  if (!v) return '';
+  return CHANNEL_LABELS[v.toLowerCase()] ?? v.toUpperCase();
+}
+
 export type QaStatus = 'pending' | 'pass' | 'fail' | 'review';
 
 export interface ChatListItem {

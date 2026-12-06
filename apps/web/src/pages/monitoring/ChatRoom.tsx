@@ -3,7 +3,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
-import { counts, dayLabel, duration, effectiveSeverity, SEVERITY_ORDER, severityColor, timeOnly, type ChatDetail, type Finding, type Message } from './shared';
+import { channelLabel, counts, dayLabel, duration, effectiveSeverity, SEVERITY_ORDER, severityColor, timeOnly, type ChatDetail, type Finding, type Message } from './shared';
 
 export function ChatRoom({
   detail,
@@ -45,7 +45,7 @@ export function ChatRoom({
           <CopyId id={chat.externalChatId} />
         </div>
         <p className="mt-0.5 text-xs text-slate-500">
-          {[chat.workspace, chat.brand, chat.channel].filter(Boolean).join(' · ')}
+          {[chat.workspace, chat.brand, channelLabel(chat.channel)].filter(Boolean).join(' · ')}
           {chat.workspace || chat.brand || chat.channel ? ' · ' : ''}
           {new Date(chat.startedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} – {timeOnly(chat.endedAt)} (
           {duration(chat.startedAt, chat.endedAt)}) · {chat.messageCount} messages

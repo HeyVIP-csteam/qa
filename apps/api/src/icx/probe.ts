@@ -27,6 +27,8 @@ export interface ProbeWorkspace {
     brand: string;
     agent: string;
     agentId: string;
+    /** Never assigned to an agent: passed over unless "Read bot-only chats" is on. */
+    botOnly: boolean;
     historyPages: number;
     messageFields: string[];
     messagesCarrySessionId: boolean;
@@ -88,6 +90,7 @@ export async function probeConnection(env: Env, opts: { fetch?: FetchFn } = {}):
           brand: built.meta.bot,
           agent: built.raw.agent.name,
           agentId: built.raw.agent.id,
+          botOnly: !built.meta.assignee,
           historyPages: built.pages,
           messageFields: built.messageFields,
           messagesCarrySessionId: built.carriesSessionId,

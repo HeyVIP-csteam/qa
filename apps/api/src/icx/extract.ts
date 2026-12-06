@@ -258,6 +258,18 @@ export function botName(s: unknown): string {
   return n ? String(n).trim().slice(0, 100) : '';
 }
 
+/** True when the customer message is a button / menu choice in a flow (ICX sets action_id). */
+export function isMenuChoice(m: unknown): boolean {
+  return isObj(m) && !!normId(m.action_id ?? m.actionId);
+}
+
+/** True when the message may hold submitted form answers (form type, or non-empty data / variables). */
+export function mayHoldForm(m: unknown): boolean {
+  if (!isObj(m)) return false;
+  if (/form/i.test(String(m.type ?? m.message_type ?? ''))) return true;
+  return [m.data, m.variables, m.form_data, m.formData].some((v) => (isObj(v) && Object.keys(v).length > 0) || (Array.isArray(v) && v.length > 0));
+}
+
 export function channelOf(s: unknown): string {
   if (!isObj(s)) return '';
   const raw = s.source ?? s.channel ?? s.platform ?? '';
@@ -383,6 +395,9 @@ export function isWorkflowMessage(m: unknown): boolean {
   if (/workflow|automation|auto_?reply|flow_/.test(type)) return true;
   for (const k of ['workflow_id', 'workflowId', 'automation_id', 'automationId', 'flow_id', 'flowId', 'workflow_execution_id', 'workflowExecutionId']) if (normId(m[k])) return true;
   for (const k of ['workflow', 'automation', 'flow']) if (isObj(m[k])) return true;
+  // ICX flow builder: a message sent by a flow block carries the block (with its flow_id) and no sender.
+  // Customer replies only carry block_id / action_id (the button they pressed) with their own sender_id.
+  if (isObj(m.block) && !normId(m.sender_id ?? m.senderId)) return true;
   const meta = m.metadata ?? m.meta ?? m.extra;
   if (isObj(meta)) for (const k of ['workflow_id', 'workflowId', 'automation_id', 'flow_id', 'workflow']) if (meta[k]) return true;
   return false;
@@ -420,7 +435,7 @@ function shape(v: unknown, depth: number): string {
 export function formAnswers(m: unknown): string {
   if (!isObj(m)) return '';
   const candidates: unknown[] = [];
-  for (const k of ['form_data', 'formData', 'form', 'form_values', 'formValues', 'answers', 'fields', 'data', 'payload', 'metadata', 'meta', 'extra', 'content']) {
+  for (const k of ['form_data', 'formData', 'form', 'form_values', 'formValues', 'answers', 'fields', 'data', 'variables', 'payload', 'metadata', 'meta', 'extra', 'content']) {
     const v = m[k];
     if (typeof v === 'string' && /^\s*[[{]/.test(v)) candidates.push(safeJson(v));
     else if (v && typeof v === 'object') candidates.push(v);

@@ -38,6 +38,8 @@ import {
   extractText,
   extractTime,
   formAnswers,
+  isMenuChoice,
+  mayHoldForm,
   keysOf,
   messageKey,
   summarizeFields,
@@ -74,12 +76,14 @@ export interface RunResult {
   conflicts: number;
   failed: number;
   unresolvedSenders: number;
+  /** Bot-only chats passed over (setting "Read bot-only chats" off). */
+  skipped: number;
   icxRequests: number;
   scanComplete?: boolean;
   errors: string[];
 }
 
-const emptyResult = (): RunResult => ({ ran: false, listed: 0, queued: 0, stored: 0, duplicates: 0, conflicts: 0, failed: 0, unresolvedSenders: 0, icxRequests: 0, errors: [] });
+const emptyResult = (): RunResult => ({ ran: false, listed: 0, queued: 0, stored: 0, duplicates: 0, conflicts: 0, failed: 0, unresolvedSenders: 0, skipped: 0, icxRequests: 0, errors: [] });
 
 export function metaFromSession(s: unknown): QueueMeta {
   return {
@@ -291,7 +295,7 @@ async function readQueued(
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     try {
-      const built = await readOne(client, row.session_id, metas[i]!, names, learned);
+      const built = await readOne(client, row.session_id, metas[i]!, names, learned, { skipUnassigned: !config.readBotOnly });
       out.unresolvedSenders += built.unresolved;
       const p = await prepareSession(built.raw, i);
       if (!p.ok) {
@@ -305,6 +309,11 @@ async function readQueued(
       p.session.channel = built.meta.channel || null;
       prepared.push({ row, session: p.session });
     } catch (e) {
+      if (e instanceof SkipChat) {
+        finalStmts.push(queueUpdate(db, row.session_id, 'done', row.attempts, now, `skipped: ${e.message}`));
+        out.skipped++;
+        continue;
+      }
       if (e instanceof IcxError && e.kind === 'budget') break; // out of requests for this run; try again next run
       const kind = e instanceof IcxError ? e.kind : 'internal';
       const msg = (e as Error).message;
@@ -367,8 +376,18 @@ export interface BuiltChat {
   lastFieldSummaries: Record<string, string>[];
 }
 
+/** Thrown by readOne when a chat never reached an agent and bot-only chats are not read. */
+export class SkipChat extends Error {}
+
 /** Read one chat's history and turn it into the stored shape. */
-export async function readOne(client: IcxClient, sessionId: string, meta: QueueMeta, names: Map<string, string>, learned: Map<string, string>): Promise<BuiltChat> {
+export async function readOne(
+  client: IcxClient,
+  sessionId: string,
+  meta: QueueMeta,
+  names: Map<string, string>,
+  learned: Map<string, string>,
+  opts: { skipUnassigned?: boolean } = {},
+): Promise<BuiltChat> {
   let customerId = meta.customerId;
   let session: unknown = { id: sessionId, customer_id: customerId };
   let detailSummary: Record<string, string> | null = null;
@@ -383,6 +402,7 @@ export async function readOne(client: IcxClient, sessionId: string, meta: QueueM
       meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, startMs: meta.startMs ?? m2.startMs };
     }
   }
+  if (opts.skipUnassigned && !meta.assignee) throw new SkipChat('bot-only chat (never assigned to an agent)');
   if (!customerId) throw new IcxError('history', 'customer ID not found for this chat');
   session = { ...(session as object), customer_id: customerId };
 
@@ -446,8 +466,10 @@ export async function readOne(client: IcxClient, sessionId: string, meta: QueueM
   let unresolved = 0;
   const messages = typed.map((x) => {
     if (x.unresolved) unresolved++;
-    const form = /form/i.test(String((x.m as Record<string, unknown>)?.type ?? (x.m as Record<string, unknown>)?.message_type ?? '')) ? formAnswers(x.m) : '';
-    const text = form ? `📋 Form submitted\n${form}` : plainText(extractText(x.m)) || attachmentLabel(x.m);
+    // Form answers are read from customer messages only (bot/workflow messages carry the form definition).
+    const form = x.sender === 'customer' && mayHoldForm(x.m) ? formAnswers(x.m) : '';
+    const body = plainText(extractText(x.m)) || attachmentLabel(x.m);
+    const text = form ? `📋 Form submitted\n${form}` : x.sender === 'customer' && isMenuChoice(x.m) && body ? `🔘 ${body}` : body;
     const name =
       x.sender === 'agent' ? senderName(x.m) || names.get(actorIds(x.m)[0] ?? '') || agentName
       : x.sender === 'bot' ? meta.bot || 'Bot'

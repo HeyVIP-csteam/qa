@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../src/app';
 import { IcxClient } from '../src/icx/client';
-import { formAnswers, resolveSide, senderTypeFor, plainText, summarizeFields } from '../src/icx/extract';
+import { formAnswers, isMenuChoice, mayHoldForm, resolveSide, senderTypeFor, plainText, summarizeFields } from '../src/icx/extract';
 import { STATE_KEYS, openJson, sealJson } from '../src/icx/secrets';
 import { runSync } from '../src/icx/sync';
 import { loginAs, req } from './auth-helpers';
@@ -160,6 +160,28 @@ describe('field extraction (ported from the busy-message script)', () => {
     expect(senderTypeFor(s, { bot_id: 'b', type: 'system_notification', content: '' }, none).sender).toBe('system');
     expect(senderTypeFor(s, { sender_id: 'c1', type: 'form_builder_submit' }, none).sender).toBe('customer');
     expect(senderTypeFor(s, { sender: 'agent', content: 'Hello' }, none).sender).toBe('agent');
+  });
+
+  it('uses the real ICX shapes: flow blocks are workflow, plain bot is bot, customer button presses stay customer', () => {
+    const s = { id: 's', customer: { id: 'c1', metadata: { user_id: 'P1', user_name: 'p' } } };
+    const bot = { id: 'b', name: 'Betjili India', workspace_id: 'w' };
+    const none = new Set<string>();
+    const flowMsg = { id: 'm1', type: 'TEXT', bot_id: 'b', bot, sender_id: null, receiver_id: 'c1', block_id: 'k1', block: { id: 'k1', type: 'NORMAL', setting: { flow_id: 'f1' } }, data: {}, variables: {} };
+    expect(senderTypeFor(s, flowMsg, none).sender).toBe('workflow');
+    const feedback = { ...flowMsg, type: 'FEEDBACK_FORM', block: { id: 'k2', type: 'FEEDBACK' } };
+    expect(senderTypeFor(s, feedback, none).sender).toBe('workflow');
+    const plainBot = { id: 'm2', type: 'TEXT', bot_id: 'b', bot, sender_id: null, block_id: null, block: null };
+    expect(senderTypeFor(s, plainBot, none).sender).toBe('bot');
+    const press = { id: 'm3', type: 'TEXT', bot_id: 'b', bot, sender_id: 'c1', block_id: 'k1', action_id: 'a1', block: null, data: null, variables: {} };
+    expect(senderTypeFor(s, press, none).sender).toBe('customer');
+    expect(isMenuChoice(press)).toBe(true);
+    expect(mayHoldForm(press)).toBe(false);
+    const agentMsg = { id: 'm4', type: 'TEXT', bot_id: 'b', bot, sender_id: 'a1', block: null, efficiency: 0 };
+    expect(senderTypeFor(s, agentMsg, new Set(['a1'])).sender).toBe('agent');
+    const sys = { id: 'm5', type: 'SYSTEM_NOTIFICATION', bot_id: 'b', bot, sender_id: null, notification_data: { type: 'x', action: 'y', trigger_by: { id: 'a1', name: 'A' } } };
+    expect(senderTypeFor(s, sys, none).sender).toBe('system');
+    expect(mayHoldForm({ sender_id: 'c1', variables: { utr: '123', user_id: 'P1' } })).toBe(true);
+    expect(formAnswers({ sender_id: 'c1', variables: { 'UTR number': '123', 'Player ID': 'P1' } })).toBe('UTR number: 123\nPlayer ID: P1');
   });
 
   it('reads the answers of a submitted form', () => {

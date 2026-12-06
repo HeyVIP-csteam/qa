@@ -4,6 +4,7 @@ import workerCode from '../../../../cron/worker.js?raw';
 import { Alert, Badge, Button, Field, Input, Modal, PageHeader, formatDateTime } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { fmtInt } from '../../lib/charts';
+import { channelLabel } from '../monitoring/shared';
 
 interface Workspace {
   key: string;
@@ -17,6 +18,7 @@ interface ReaderConfig {
   backfillHours: number;
   overlapHours: number;
   sessionsPerRun: number;
+  readBotOnly: boolean;
 }
 interface ConfigResponse {
   config: ReaderConfig;
@@ -59,6 +61,7 @@ interface RunResult {
   conflicts: number;
   failed: number;
   unresolvedSenders: number;
+  skipped?: number;
   icxRequests: number;
   errors: string[];
 }
@@ -78,6 +81,7 @@ interface ProbeResult {
       brand: string;
       agent: string;
       agentId: string;
+      botOnly?: boolean;
       historyPages: number;
       messageFields: string[];
       messagesCarrySessionId: boolean;
@@ -517,6 +521,15 @@ function SettingsCard({ config, onSaved }: { config: ReaderConfig; onSaved: () =
             <Input type="number" min={1} max={10} value={c.sessionsPerRun} onChange={num('sessionsPerRun')} />
           </Field>
         </div>
+        <label className="flex items-center gap-3 text-sm">
+          <input type="checkbox" className="size-4 accent-brand-600" checked={!!c.readBotOnly} onChange={(e) => setC({ ...c, readBotOnly: e.target.checked })} />
+          <span>
+            <b>Read bot-only chats</b>
+            <span className="block text-xs text-slate-500">
+              Chats that never reached an agent (only bot / workflow menus). Off = passed over: there is no agent to check, and they do not fill reports with "Unassigned".
+            </span>
+          </span>
+        </label>
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
         <Button variant="primary" type="submit" loading={busy}>
           Save settings
@@ -601,6 +614,7 @@ function RunSummary({ r, onClose }: { r: RunResult; onClose: () => void }) {
         Listed {r.listed} · newly queued {r.queued} · stored {r.stored} · already stored {r.duplicates}
         {r.conflicts ? ` · conflicts ${r.conflicts}` : ''}
         {r.failed ? ` · failed ${r.failed}` : ''} · ICX requests {r.icxRequests}
+        {r.skipped ? ` · ${r.skipped} bot-only chat(s) passed over` : ''}
         {r.unresolvedSenders ? ` · ${r.unresolvedSenders} message(s) with an unrecognised sender` : ''}
       </p>
       {r.errors.length > 0 && (
@@ -651,10 +665,16 @@ function ProbeView({ probe, statuses, onClose }: { probe: ProbeResult; statuses:
                 {w.sample && (
                   <div className="space-y-2">
                     <p className="text-slate-700">
-                      Sample chat <span className="font-mono text-xs">{w.sample.sessionId}</span> · {w.sample.channel || 'unknown channel'} · brand{' '}
+                      Sample chat <span className="font-mono text-xs">{w.sample.sessionId}</span> · {channelLabel(w.sample.channel) || 'unknown channel'} · brand{' '}
                       {w.sample.brand || '—'} · agent <b>{w.sample.agent}</b> · {w.sample.messageCount} messages ({w.sample.historyPages} page(s))
                       {w.sample.filteredOut ? ` · ${w.sample.filteredOut} message(s) of other chats left out` : ''}
                     </p>
+                    {w.sample.botOnly && (
+                      <p className="text-amber-800">
+                        This chat never reached an agent (bot / workflow only). It is shown here for checking, but such chats are passed over unless "Read bot-only chats" is
+                        ticked below.
+                      </p>
+                    )}
                     <p className="text-slate-700">
                       Senders: {Object.entries(w.sample.senders).map(([k, v]) => `${k} ${v}`).join(' · ')}
                       {w.sample.unresolvedSenders > 0 && <span className="text-amber-800"> · {w.sample.unresolvedSenders} not recognised (shown as "Unknown sender")</span>}
