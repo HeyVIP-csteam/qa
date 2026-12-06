@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Clock, UserCheck, XCircle } from 'lucide-react';
 import { CATEGORY_LABELS, SEVERITY_LABELS, type Severity } from '@icx/shared';
 import { SEVERITY_COLORS } from '../../lib/charts';
+import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 
 const CHANNEL_LABELS: Record<string, string> = { chat: 'Live chat', livechat: 'Live chat', web: 'Website', whatsapp: 'WhatsApp', telegram: 'Telegram', messenger: 'Messenger', facebook: 'Facebook', instagram: 'Instagram', line: 'LINE', email: 'Email', viber: 'Viber' };
@@ -150,4 +151,9 @@ export function dayLabel(iso: string) {
 export function duration(a: string, b: string) {
   const m = Math.round((Date.parse(b) - Date.parse(a)) / 60_000);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+/** Delete chats (testing phase); chats a person already reviewed are kept by the server. */
+export async function deleteChats(ids: string[]): Promise<{ deleted: number; skippedReviewed: number }> {
+  return api<{ deleted: number; skippedReviewed: number }>('/chats/delete', { json: { ids } });
 }

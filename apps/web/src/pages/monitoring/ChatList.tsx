@@ -1,8 +1,9 @@
-import { Search, UserCheck } from 'lucide-react';
+import { Search, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
-import { shortDate, StatusBadge, type ChatListItem } from './shared';
+import { deleteChats, shortDate, StatusBadge, type ChatListItem } from './shared';
 
 export interface Filters {
   q: string;
@@ -39,13 +40,36 @@ export function ChatList({
   selectedId,
   onSelect,
   reloadKey,
+  onDeleted,
 }: {
   filters: Filters;
   onFilters: (f: Filters) => void;
   selectedId: string | null;
   onSelect: (id: string) => void;
   reloadKey: number;
+  /** Called with the ids that were deleted. */
+  onDeleted: (ids: string[]) => void;
 }) {
+  const { can } = useAuth();
+  const canDelete = can('integrations.manage');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  async function deletePicked() {
+    const ids = [...picked];
+    if (!confirm(`Delete ${ids.length} chat(s)? This cannot be undone. Chats a person already reviewed are kept.`)) return;
+    setDeleting(true);
+    try {
+      const r = await deleteChats(ids);
+      setNotice(`${r.deleted} chat(s) deleted${r.skippedReviewed ? `, ${r.skippedReviewed} kept (already reviewed)` : ''}.`);
+      setPicked(new Set());
+      onDeleted(ids);
+    } catch (e) {
+      setNotice(errorMessage(e));
+    } finally {
+      setDeleting(false);
+    }
+  }
   const [chats, setChats] = useState<ChatListItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -134,15 +158,58 @@ export function ChatList({
         </div>
       </div>
 
+      {canDelete && (picked.size > 0 || notice) && (
+        <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+          {picked.size > 0 ? (
+            <>
+              <span className="font-medium text-slate-700">{picked.size} selected</span>
+              <button type="button" onClick={() => setPicked(new Set())} className="text-slate-500 hover:underline">
+                Clear
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void deletePicked()}
+                className="ml-auto inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                <Trash2 className="size-3.5" /> {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="text-slate-600">{notice}</span>
+              <button type="button" onClick={() => setNotice(null)} className="ml-auto text-slate-500 hover:underline">
+                Close
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <ul className="flex-1 divide-y divide-slate-100 overflow-y-auto">
         {error && <li className="p-4 text-sm text-red-700">{error}</li>}
         {!error && !loading && chats.length === 0 && <li className="p-6 text-center text-sm text-slate-500">No chats match these filters.</li>}
         {chats.map((c) => (
-          <li key={c.id}>
+          <li key={c.id} className={cn('flex items-start', c.id === selectedId && 'bg-brand-50')}>
+            {canDelete && (
+              <input
+                type="checkbox"
+                aria-label={`Select chat ${c.externalChatId}`}
+                className="ml-3 mt-3 size-4 shrink-0 accent-brand-600"
+                checked={picked.has(c.id)}
+                onChange={(e) =>
+                  setPicked((p) => {
+                    const n = new Set(p);
+                    if (e.target.checked) n.add(c.id);
+                    else n.delete(c.id);
+                    return n;
+                  })
+                }
+              />
+            )}
             <button
               onClick={() => onSelect(c.id)}
               aria-current={c.id === selectedId ? 'true' : undefined}
-              className={cn('block w-full px-3 py-2.5 text-left hover:bg-slate-50', c.id === selectedId && 'bg-brand-50 hover:bg-brand-50')}
+              className={cn('block min-w-0 flex-1 px-3 py-2.5 text-left hover:bg-slate-50', c.id === selectedId && 'bg-brand-50 hover:bg-brand-50')}
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate text-sm font-medium text-slate-900">{c.agentName}</span>

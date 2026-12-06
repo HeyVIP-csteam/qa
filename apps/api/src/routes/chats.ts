@@ -1,12 +1,12 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { SEVERITIES, type Severity } from '@icx/shared';
+import { SEVERITIES, isBotOnlyChat, type ChatMessage, type Severity } from '@icx/shared';
 import type { AppEnv, AuthUser } from '../env';
 import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
 import { getReaderConfig } from '../icx/config';
-import { recheckChat } from '../qa/run';
+import { recheckChat, statsStatement } from '../qa/run';
 
 /**
  * Chat Monitoring (three-panel view) and Human QA Review.
@@ -375,6 +375,52 @@ chatRoutes.post('/:id/reviews', requirePermission('qa.review', 'qa.override_sess
   }
   await c.env.DB.batch(stmts);
   return c.json({ id }, 201);
+});
+
+/**
+ * Delete chats (testing phase). Only chats nobody has reviewed yet: review history can never be deleted.
+ * Their QA result is taken out of the reports; the ICX reader may read them again on a later sync.
+ */
+chatRoutes.post('/delete', requirePermission('integrations.manage'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const db = c.env.DB;
+  const { ids } = await body(c, z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(100) }));
+  let deleted = 0;
+  let reviewed = 0;
+  for (const id of [...new Set(ids)]) {
+    const chat = await db
+      .prepare(
+        `SELECT s.id, s.source, s.external_chat_id, s.agent_id, a.team_id, s.conversation_date, s.messages_json, s.qa_status, s.qa_score
+           FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE s.id = ?1`,
+      )
+      .bind(id)
+      .first<{ id: string; source: string; external_chat_id: string; agent_id: string; team_id: string | null; conversation_date: string; messages_json: string | null; qa_status: string; qa_score: number | null }>();
+    if (!chat) continue;
+    if (await db.prepare(`SELECT 1 FROM qa_reviews WHERE session_id = ?1 LIMIT 1`).bind(id).first()) {
+      reviewed++;
+      continue;
+    }
+    const stmts: D1PreparedStatement[] = [];
+    const messages = chat.messages_json ? (JSON.parse(chat.messages_json) as ChatMessage[]) : [];
+    if (chat.qa_status !== 'pending' && !isBotOnlyChat(messages)) {
+      const { results: old } = await db
+        .prepare(`SELECT severity, category, rule_code AS ruleCode, sop_defined FROM qa_findings WHERE session_id = ?1`)
+        .bind(id)
+        .all<{ severity: Severity; category: string; ruleCode: string; sop_defined: number }>();
+      stmts.push(statsStatement(db, chat, { status: chat.qa_status, score: chat.qa_score ?? 0, findings: old.map((o) => ({ ...o, sopDefined: o.sop_defined === 1 })) }, -1));
+    }
+    stmts.push(
+      db.prepare(`DELETE FROM qa_findings WHERE session_id = ?1`).bind(id),
+      db.prepare(`DELETE FROM translations WHERE session_id = ?1`).bind(id),
+      db.prepare(`DELETE FROM chat_sessions WHERE id = ?1`).bind(id),
+      // Let the ICX reader pick it up again if it is still in its reading window.
+      db.prepare(`DELETE FROM icx_queue WHERE session_id = ?1`).bind(chat.source === 'icx' ? chat.external_chat_id : ''),
+      auditStatement(c, 'chat.deleted', 'chat_session', id, { chat: chat.external_chat_id, by: user.email }),
+    );
+    await db.batch(stmts);
+    deleted++;
+  }
+  return c.json({ deleted, skippedReviewed: reviewed });
 });
 
 /** Check this chat again with the rules currently in effect. */

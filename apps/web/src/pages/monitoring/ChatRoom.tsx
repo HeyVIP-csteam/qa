@@ -1,18 +1,20 @@
-import { AlertTriangle, Bot, Check, Copy, Headset, Info, Languages, User, Workflow } from 'lucide-react';
+import { AlertTriangle, Bot, Check, Copy, Headset, Info, Languages, Trash2, User, Workflow } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
-import { channelLabel, counts, dayLabel, duration, effectiveSeverity, SEVERITY_ORDER, severityColor, timeOnly, type ChatDetail, type Finding, type Message } from './shared';
+import { channelLabel, counts, deleteChats, dayLabel, duration, effectiveSeverity, SEVERITY_ORDER, severityColor, timeOnly, type ChatDetail, type Finding, type Message } from './shared';
 
 export function ChatRoom({
   detail,
   selectedSeq,
   onSelectSeq,
+  onDeleted,
 }: {
   detail: ChatDetail;
   selectedSeq: number | null;
   onSelectSeq: (seq: number | null) => void;
+  onDeleted: () => void;
 }) {
   const { chat, messages, findings } = detail;
   const listRef = useRef<HTMLDivElement>(null);
@@ -42,7 +44,28 @@ export function ChatRoom({
               {chat.agent.team ? ` · ${chat.agent.team}` : ''}
             </span>
           </h2>
-          <CopyId id={chat.externalChatId} />
+          <span className="flex items-center gap-2">
+            <CopyId id={chat.externalChatId} />
+            {can('integrations.manage') && (
+              <button
+                type="button"
+                title="Delete this chat (testing phase)"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                onClick={async () => {
+                  if (!confirm('Delete this chat? This cannot be undone. A chat a person already reviewed is kept.')) return;
+                  try {
+                    const r = await deleteChats([chat.id]);
+                    if (r.skippedReviewed) alert('Not deleted: a person already reviewed this chat, and review history is always kept.');
+                    else onDeleted();
+                  } catch (e) {
+                    alert(errorMessage(e));
+                  }
+                }}
+              >
+                <Trash2 className="size-3.5" /> Delete
+              </button>
+            )}
+          </span>
         </div>
         <p className="mt-0.5 text-xs text-slate-500">
           {[chat.workspace, chat.brand, channelLabel(chat.channel)].filter(Boolean).join(' · ')}

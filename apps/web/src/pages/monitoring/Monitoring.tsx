@@ -42,10 +42,28 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
 
   return (
     <div className="flex h-full min-h-0">
-      <ChatList filters={filters} onFilters={setFilters} selectedId={chatId ?? null} onSelect={(id) => navigate(`${base}/${id}`)} reloadKey={reloadKey} />
+      <ChatList
+        filters={filters}
+        onFilters={setFilters}
+        selectedId={chatId ?? null}
+        onSelect={(id) => navigate(`${base}/${id}`)}
+        reloadKey={reloadKey}
+        onDeleted={(ids) => {
+          if (chatId && ids.includes(chatId)) navigate(base);
+          setReloadKey((k) => k + 1);
+        }}
+      />
       {detail && detail.chat.id === chatId ? (
         <>
-          <ChatRoom detail={detail} selectedSeq={selectedSeq} onSelectSeq={setSeq} />
+          <ChatRoom
+            detail={detail}
+            selectedSeq={selectedSeq}
+            onSelectSeq={setSeq}
+            onDeleted={() => {
+              navigate(base);
+              setReloadKey((k) => k + 1);
+            }}
+          />
           <QaPanel
             detail={detail}
             selectedSeq={selectedSeq}
