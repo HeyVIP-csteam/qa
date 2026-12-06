@@ -27,7 +27,7 @@ export function sampleMessages(n = 30): ChatMessage[] {
   }));
 }
 
-export async function insertSessionStatement(opts: { id: string; externalId: string; agentId: string; messages?: ChatMessage[] }) {
+export async function insertSessionStatement(opts: { id: string; externalId: string; agentId: string; messages?: ChatMessage[]; source?: string }) {
   const messages = opts.messages ?? sampleMessages();
   const json = canonicalMessagesJson(messages);
   const hash = await messagesContentHash(messages);
@@ -36,7 +36,7 @@ export async function insertSessionStatement(opts: { id: string; externalId: str
   return env.DB.prepare(
     `INSERT INTO chat_sessions (id, source, external_chat_id, agent_id, conversation_date, started_at, ended_at,
        message_count, agent_message_count, messages_json, content_hash)
-     VALUES (?1, 'test', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+     VALUES (?1, ?11, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
   ).bind(
     opts.id,
     opts.externalId,
@@ -48,5 +48,6 @@ export async function insertSessionStatement(opts: { id: string; externalId: str
     messages.filter((m) => m.sender === 'agent').length,
     json,
     hash,
+    opts.source ?? 'test',
   );
 }

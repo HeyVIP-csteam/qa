@@ -30,3 +30,18 @@ describe('delete chats (testing phase)', () => {
     expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM qa_findings WHERE session_id = 'del-1'`).first()).toEqual({ n: 0 });
   });
 });
+
+describe('View chat link', () => {
+  it('links to the chat in the ICX Genie help desk', async () => {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO agents (id, agent_code, name) VALUES ('agent-link', '0fcce11e-95d1-4e80-9828-59f4a89e7b48', 'Lavanya')`),
+      await insertSessionStatement({ id: 'link-1', externalId: 'cee2ece4-bfc1-4717-8c8c-154dfb98c42a', agentId: 'agent-link', messages: sampleMessages(2), source: 'icx' }),
+    ]);
+    await env.DB.prepare(`UPDATE chat_sessions SET workspace = 'INR' WHERE id = 'link-1'`).run();
+    const owner = (await loginAs('super_admin')).cookie;
+    const d = (await (await req(owner, '/api/chats/link-1')).json()) as { chat: { icxLink: string | null } };
+    expect(d.chat.icxLink).toBe(
+      'https://cs002.icxglobal.ai/workspaces/d27fa953-9e8e-4957-a6be-930405ab80cf/help-desk?t=live-chat&member_id=0fcce11e-95d1-4e80-9828-59f4a89e7b48&session_id=cee2ece4-bfc1-4717-8c8c-154dfb98c42a',
+    );
+  });
+});

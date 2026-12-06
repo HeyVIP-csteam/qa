@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 export const ICX_API_BASE = 'https://be-cs002.icxglobal.ai/api/v1';
 export const ICX_WEB_ORIGIN = 'https://cs002.icxglobal.ai';
+/** A chat in the ICX Genie help desk (address taken from ICX Genie itself). */
+export const DEFAULT_CHAT_LINK = `${ICX_WEB_ORIGIN}/workspaces/{workspaceId}/help-desk?t=live-chat&member_id={agentId}&session_id={chatId}`;
 
 /** Free plan: at most 50 outbound requests per invocation. The reader stays well under that. */
 export const MAX_ICX_REQUESTS_PER_RUN = 30;
@@ -39,8 +41,8 @@ export const readerConfigSchema = z.object({
   /** Read chats that never reached an agent (bot / workflow only). Stored under "Workflow bot (no agent)"; off: passed over. */
   readBotOnly: z.boolean().default(true),
   /**
-   * Link to a chat in ICX Genie, for the "View chat" button. {chatId} and {workspaceId} are filled in,
-   * e.g. https://cs002.icxglobal.ai/inbox/{workspaceId}/{chatId}. Empty: the button opens ICX Genie.
+   * Link to a chat in ICX Genie, for the "View chat" button. {chatId}, {workspaceId} and {agentId} are filled in.
+   * Empty: the standard ICX Genie help-desk link (DEFAULT_CHAT_LINK).
    */
   chatLinkPattern: z.string().trim().max(300).regex(/^(https:\/\/\S*)?$/, 'must start with https://').default(''),
 });
