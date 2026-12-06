@@ -1,4 +1,4 @@
-import { AlertTriangle, Search, Trash2, UserCheck } from 'lucide-react';
+import { AlertTriangle, CheckSquare, MoreHorizontal, Search, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -53,6 +53,9 @@ export function ChatList({
   const { can } = useAuth();
   const canDelete = can('integrations.manage');
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  /** Checkboxes only show after "⋯ → Select chats". */
+  const [selecting, setSelecting] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   async function deletePicked() {
@@ -63,6 +66,7 @@ export function ChatList({
       const r = await deleteChats(ids);
       setNotice(`${r.deleted} chat(s) deleted${r.skippedReviewed ? `, ${r.skippedReviewed} kept (already reviewed)` : ''}.`);
       setPicked(new Set());
+      setSelecting(false);
       onDeleted(ids);
     } catch (e) {
       setNotice(errorMessage(e));
@@ -118,7 +122,8 @@ export function ChatList({
   return (
     <aside className="flex w-72 shrink-0 flex-col border-r border-slate-200 bg-white xl:w-80" aria-label="Chats">
       <div className="space-y-2 border-b border-slate-200 p-3">
-        <div className="relative">
+        <div className="flex items-center gap-2">
+        <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" aria-hidden />
           <input
             value={q}
@@ -127,6 +132,40 @@ export function ChatList({
             aria-label="Search chats"
             className="h-9 w-full rounded-md border border-slate-300 pl-8 pr-2 text-sm focus:border-brand-500 focus:outline-none"
           />
+        </div>
+        {canDelete && (
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="More"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((o) => !o)}
+              className="grid h-9 w-9 place-items-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50"
+            >
+              <MoreHorizontal className="size-4" />
+            </button>
+            {moreOpen && (
+              <>
+                <button type="button" aria-label="Close" className="fixed inset-0 z-10 cursor-default" onClick={() => setMoreOpen(false)} />
+                <div role="menu" className="absolute right-0 z-20 mt-1 w-44 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSelecting((v) => !v);
+                      setPicked(new Set());
+                      setMoreOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100"
+                  >
+                    <CheckSquare className="size-4 text-slate-500" /> {selecting ? 'Stop selecting' : 'Select chats'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         </div>
         <div className="grid grid-cols-2 gap-2">
           <select aria-label="Status" className={cn(selectCls, 'col-span-2')} value={filters.status} onChange={set('status')}>
@@ -158,7 +197,33 @@ export function ChatList({
         </div>
       </div>
 
-      {canDelete && (picked.size > 0 || notice) && (
+      {canDelete && selecting && !notice && (
+        <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+          <span className="font-medium text-slate-700">{picked.size} selected</span>
+          <button type="button" onClick={() => setPicked(new Set(chats.map((c) => c.id)))} className="text-brand-700 hover:underline">
+            Select all
+          </button>
+          <button
+            type="button"
+            disabled={deleting || picked.size === 0}
+            onClick={() => void deletePicked()}
+            className="ml-auto inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-700 disabled:opacity-40"
+          >
+            <Trash2 className="size-3.5" /> {deleting ? 'Deleting…' : 'Delete'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelecting(false);
+              setPicked(new Set());
+            }}
+            className="text-slate-500 hover:underline"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {canDelete && !selecting && notice && (
         <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs">
           {picked.size > 0 ? (
             <>
@@ -190,7 +255,7 @@ export function ChatList({
         {!error && !loading && chats.length === 0 && <li className="p-6 text-center text-sm text-slate-500">No chats match these filters.</li>}
         {chats.map((c) => (
           <li key={c.id} className={cn('flex items-start', c.id === selectedId && 'bg-brand-50')}>
-            {canDelete && (
+            {canDelete && selecting && (
               <input
                 type="checkbox"
                 aria-label={`Select chat ${c.externalChatId}`}
