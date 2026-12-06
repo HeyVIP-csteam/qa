@@ -179,7 +179,7 @@ export function IcxConnection() {
   }
 
   return (
-    <div className="max-w-6xl space-y-8 p-8">
+    <div className="space-y-8 p-8">
       <PageHeader
         title="ICX Connection"
         description="The QA system signs in to ICX Genie with its own account and reads finished chats every minute. It only reads; it never sends anything to customers."

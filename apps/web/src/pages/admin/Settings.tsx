@@ -50,7 +50,7 @@ export function Settings() {
   }, []);
 
   return (
-    <div className="max-w-4xl space-y-6 p-8">
+    <div className="space-y-6 p-8">
       <PageHeader title="Settings" description="Every change is recorded in the activity log." />
       {error && <Alert>{error}</Alert>}
       {data && (
@@ -85,7 +85,7 @@ function QaSection({ initial, editable }: { initial: QaThresholds; editable: boo
   return (
     <Section title="QA judgement rules" description="How a chat is marked PASS, FAIL or REVIEW, and how its score is calculated.">
       <form onSubmit={save} className="space-y-4">
-        <fieldset disabled={!editable} className="grid gap-4 sm:grid-cols-2">
+        <fieldset disabled={!editable} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input type="checkbox" className="size-4 accent-brand-600" checked={t.failOnConfirmedCritical} onChange={(e) => setT({ ...t, failOnConfirmedCritical: e.target.checked })} />
             FAIL when there is at least one confirmed Critical mistake
@@ -238,7 +238,7 @@ function TranslationSection({ initial, targets, editable }: { initial: SettingsD
   return (
     <Section title="Translation" description="Workers AI free translation. Each person has a daily share so one user cannot use the whole day's allowance.">
       <form onSubmit={save} className="space-y-4">
-        <fieldset disabled={!editable} className="grid gap-4 sm:grid-cols-2">
+        <fieldset disabled={!editable} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <Field label="Default target language">
             <Select value={t.defaultTargetLang} onChange={(e) => setT({ ...t, defaultTargetLang: e.target.value })}>
               {targets.map((x) => (

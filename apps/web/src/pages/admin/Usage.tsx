@@ -40,7 +40,7 @@ export function Usage() {
   useEffect(load, [load]);
 
   return (
-    <div className="max-w-4xl space-y-6 p-8">
+    <div className="space-y-6 p-8">
       <PageHeader
         title="Free-tier usage"
         description="Usage against the limits this system sets for itself, below Cloudflare's free allowances. When a limit is reached the feature pauses; no paid service is ever used."
