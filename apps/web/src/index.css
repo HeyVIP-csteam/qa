@@ -21,10 +21,11 @@
   --chart-ink-2: #666666;
   --chart-grid: #e7e7e7;
   /* Ordinal severity ramp on light: darkest = most severe. */
-  --sev-critical: #0e3d7e;
-  --sev-major: #1b64be;
-  --sev-minor: #338ced;
-  --sev-ofi: #84b9f3;
+  /* Severity: Critical red, Major orange, Minor yellow, Opportunity grey-blue. */
+  --sev-critical: #dc2626;
+  --sev-major: #ea580c;
+  --sev-minor: #eab308;
+  --sev-ofi: #94a3b8;
 }
 
 /*
@@ -54,10 +55,10 @@
   --chart-ink-2: #9aa6b8;
   --chart-grid: #263247;
   /* Ordinal severity ramp on dark: brightest = most severe (passes --ordinal on #111a2b). */
-  --sev-critical: #a9cdf7;
-  --sev-major: #5ea4f0;
-  --sev-minor: #2f7fd6;
-  --sev-ofi: #1d5aa3;
+  --sev-critical: #f87171;
+  --sev-major: #fb923c;
+  --sev-minor: #facc15;
+  --sev-ofi: #64748b;
 }
 
 .dark .bg-white { background-color: #111a2b; }

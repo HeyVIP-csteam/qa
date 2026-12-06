@@ -28,6 +28,9 @@ export interface ChatListItem {
   qaScore: number | null;
   findingCount: number;
   criticalCount: number;
+  majorCount: number;
+  minorCount: number;
+  ofiCount: number;
   humanStatus: Exclude<QaStatus, 'pending'> | null;
   reviewedAt: string | null;
   sampled: boolean;

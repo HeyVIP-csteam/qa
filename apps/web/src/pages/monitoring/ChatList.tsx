@@ -1,4 +1,4 @@
-import { Search, Trash2, UserCheck } from 'lucide-react';
+import { AlertTriangle, Search, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -218,8 +218,7 @@ export function ChatList({
               <p className="mt-0.5 truncate text-xs text-slate-500">{c.preview || '—'}</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <StatusBadge status={c.humanStatus ?? c.qaStatus} human={!!c.humanStatus} size="sm" />
-                {c.criticalCount > 0 && <span className="text-[11px] font-medium text-slate-700">{c.criticalCount} critical</span>}
-                {c.findingCount > 0 && c.criticalCount === 0 && <span className="text-[11px] text-slate-500">{c.findingCount} finding{c.findingCount > 1 ? 's' : ''}</span>}
+                <SeverityCounts c={c} />
                 {c.reviewedAt && !c.humanStatus && (
                   <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-500">
                     <UserCheck className="size-3" aria-hidden /> reviewed
@@ -240,5 +239,25 @@ export function ChatList({
         {loading && chats.length === 0 && <li className="p-6 text-center text-sm text-slate-500">Loading…</li>}
       </ul>
     </aside>
+  );
+}
+
+/** "1 Critical", "2 Major", "1 Minor" in red / orange / yellow. */
+const SEV_PILLS = [
+  { key: 'criticalCount', label: 'Critical', cls: 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200 dark:ring-red-800' },
+  { key: 'majorCount', label: 'Major', cls: 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-800' },
+  { key: 'minorCount', label: 'Minor', cls: 'bg-yellow-50 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-200 dark:ring-yellow-800' },
+  { key: 'ofiCount', label: 'Opportunity', cls: 'bg-slate-50 text-slate-600' },
+] as const;
+function SeverityCounts({ c }: { c: ChatListItem }) {
+  return (
+    <>
+      {SEV_PILLS.filter((p) => (c[p.key] ?? 0) > 0).map((p) => (
+        <span key={p.key} className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium', p.cls)}>
+          <AlertTriangle className="size-3" aria-hidden />
+          {c[p.key]} {p.label}
+        </span>
+      ))}
+    </>
   );
 }
