@@ -171,3 +171,25 @@ describe('customer silent after the welcome message', () => {
     expect(ruleFromHint({ check: 'Must say (if customer does not reply)', words1: 'are we still connected' }).definition).toEqual({ phrases: ['are we still connected'], scope: 'if_customer_silent' });
   });
 });
+
+describe('reply language names the real language', () => {
+  it('says Telugu / Hindi / Urdu, and accepts a reply in the same language', async () => {
+    const { parseRuleDefinition: p, evaluateRule: ev, languageOf } = await import('../src/rules');
+    const def = p('message_hygiene', { checks: ['same_language'] });
+    if (!def.ok) throw new Error(def.error);
+    const r = { ruleType: 'message_hygiene' as const, definition: def.value };
+    const c = (...m: [ChatMessage['sender'], string][]) => m.map(([sender, content], i) => ({ seq: i + 1, sender, senderName: sender, content, sentAt: new Date(1e12 + i * 1000).toISOString() }));
+    const te = 'Madya lo ela amount add cheyakapothe chala chirakestadi';
+    expect(ev(r, c(['customer', te], ['agent', 'Sir, please give us a moment. I will check this for you and update you shortly.']))).toMatchObject([
+      { reason: 'Customer wrote in Telugu, the agent replied in English.' },
+    ]);
+    // a Telugu reply with a few stray Telugu-script characters is still Telugu
+    expect(ev(r, c(['customer', te], ['agent', 'Sir, deposit mottaniki sambandhinchi mee aానను memu artham chesukuntunnamu.']))).toEqual([]);
+    expect(languageOf('sir mera deposit nahi aaya abhi tak')).toBe('hi-ur');
+    expect(languageOf('janab mera paisay abhi tak nahi aaye')).toBe('ur');
+    expect(languageOf('मेरा पैसा अभी तक नहीं आया है')).toBe('hi');
+    expect(ev(r, c(['customer', 'sir mera deposit nahi aaya abhi tak'], ['agent', 'Dear sir, please share your UTR number']))).toMatchObject([
+      { reason: 'Customer wrote in Hindi / Urdu, the agent replied in English.' },
+    ]);
+  });
+});

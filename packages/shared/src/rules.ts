@@ -7,7 +7,7 @@
  * in any language; text is normalised (NFKC, lower case, spacing) before matching.
  */
 import { z } from 'zod';
-import { detectLanguage, isRomanizedSouthAsian } from './canonical';
+import { detectLanguage, romanizedLanguage } from './canonical';
 import type { ChatMessage, FindingType, RuleType, Severity } from './enums';
 
 const phrase = z.string().trim().min(1).max(200);
@@ -394,18 +394,27 @@ export function silentAfterWelcome(messages: readonly ChatMessage[]): boolean {
   return !messages.slice(first + 1).some((m) => m.sender === 'customer' && m.content.trim());
 }
 
-/** Language family of a message: English, South Asian (Hindi / Urdu, in any script or romanised), or another code. */
-export function languageGroup(text: string): string | null {
+/** The language of a message: en, hi, ur, te, ta, bn … (any script, or romanised); "hi-ur" when romanised Hindi / Urdu cannot be told apart. */
+export function languageOf(text: string): string | null {
   const t = text.replace(/https?:\/\/\S+/g, ' ').trim();
   if (t.replace(/[^\p{L}]/gu, '').length < 6) return null;
-  if (isRomanizedSouthAsian(t)) return 'hi-ur';
+  const roman = romanizedLanguage(t);
+  if (roman) return roman;
   const lang = detectLanguage(t);
   if (lang === 'unknown') return null;
-  if (lang === 'hi' || lang === 'ur') return 'hi-ur';
   if (lang === 'en' && (t.match(/[A-Za-z]+/g) ?? []).length < 3) return null; // "ok sir", "Thanks": too short to tell
   return lang;
 }
-const GROUP_NAME: Record<string, string> = { 'hi-ur': 'Hindi / Urdu / another Indian language', en: 'English' };
+export const LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English', hi: 'Hindi', ur: 'Urdu', 'hi-ur': 'Hindi / Urdu', te: 'Telugu', ta: 'Tamil', bn: 'Bengali', pa: 'Punjabi', kn: 'Kannada',
+  zh: 'Chinese', ja: 'Japanese', ko: 'Korean', th: 'Thai', vi: 'Vietnamese',
+};
+/** Same language? Romanised Hindi / Urdu ("hi-ur") matches Hindi or Urdu. */
+function sameLanguage(a: string, b: string) {
+  if (a === b) return true;
+  const hu = new Set(['hi', 'ur', 'hi-ur']);
+  return (a === 'hi-ur' || b === 'hi-ur') && hu.has(a) && hu.has(b);
+}
 
 /** Agent replies in another language than the customer's last typed message (menu choices and forms are skipped). */
 function languageMismatches(messages: readonly ChatMessage[]): RuleHit[] {
@@ -415,19 +424,19 @@ function languageMismatches(messages: readonly ChatMessage[]): RuleHit[] {
   for (const m of messages) {
     if (m.sender === 'customer') {
       if (/^(🔘|📋)/u.test(m.content)) continue;
-      const g = languageGroup(m.content);
+      const g = languageOf(m.content);
       if (g) {
         customerLang = g;
         flagged = false;
       }
     } else if (m.sender === 'agent' && customerLang && !flagged) {
-      const g = languageGroup(m.content);
-      if (g && g !== customerLang) {
+      const g = languageOf(m.content);
+      if (g && !sameLanguage(g, customerLang)) {
         flagged = true; // once per customer language turn
         out.push({
           messageSeq: m.seq,
           matchedText: quote(m.content, 60),
-          reason: `Customer wrote in ${GROUP_NAME[customerLang] ?? customerLang}, the agent replied in ${GROUP_NAME[g] ?? g}.`,
+          reason: `Customer wrote in ${LANGUAGE_NAMES[customerLang] ?? customerLang}, the agent replied in ${LANGUAGE_NAMES[g] ?? g}.`,
           findingType: 'potential',
           confidence: 0.7,
         });

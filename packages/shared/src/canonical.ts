@@ -79,33 +79,60 @@ const ROMAN_STRONG = new Set([
   'jaldi', 'galat', 'wapas', 'kaha', 'kahan', 'kuch', 'koi', 'sab', 'kab', 'tak', 'liye', 'wala', 'wali', 'tha', 'thi', 'hua', 'hui',
 ]);
 // Romanised Telugu, Tamil and Bengali (also seen in the INR workspace), e.g. "Nenu meeku inkemaina sahayam cheyagalana?".
-const ROMAN_STRONG_OTHER = [
-  // Telugu
+const ROMAN_TE = new Set([
   'nenu', 'naaku', 'naku', 'meeku', 'miku', 'meeru', 'cheyandi', 'cheyyandi', 'cheyagalana', 'cheyagalanu', 'chesanu', 'chesaru', 'chestunna', 'chestunnanu',
   'chestunnamu', 'chesi', 'cheyakapothe', 'cheyadam', 'ledu', 'ledhu', 'undi', 'unnadi', 'unnayi', 'unnanu', 'emaina', 'inkemaina', 'enti', 'enduku', 'ekkada',
   'kosam', 'kuda', 'avunu', 'kaadu', 'sahayam', 'dhanyavadalu', 'cheppandi', 'raledu', 'vachindi', 'pampandi', 'chudandi', 'mariyu', 'andi', 'garu', 'ayyindi',
   'ayya', 'chala', 'konchem', 'dabbulu', 'dabbu', 'chestuna', 'chestunnaru', 'chirakestadi', 'memu', 'maa', 'mottam', 'mottaniki', 'artham', 'inka',
   'cherukoledu', 'chesukuntunnamu', 'sambandhinchi', 'prastutaniki', 'nunchi', 'lavadevini', 'dhriveekarinche', 'varaku', 'dayachesi', 'avagahanaku',
-  // Tamil
+]);
+const ROMAN_TA = new Set([
   'ungal', 'ungaluku', 'illai', 'irukku', 'pannunga', 'panren', 'vanakkam', 'nandri', 'sollunga', 'eppo', 'epdi', 'romba', 'konjam', 'theriyala', 'varala',
-  'vandhuchu', 'anuppunga',
-  // Bengali
-  'amar', 'apni', 'apnar', 'tumi', 'kichu', 'hoyni', 'hoyeche', 'dhonnobad', 'dhonnyobad', 'korun', 'korben', 'ashche', 'keno', 'kothay', 'ekhon', 'ektu',
-];
-for (const w of ROMAN_STRONG_OTHER) ROMAN_STRONG.add(w);
+  'vandhuchu', 'anuppunga', 'innum', 'panam',
+]);
+const ROMAN_BN = new Set(['amar', 'apni', 'apnar', 'tumi', 'kichu', 'hoyni', 'hoyeche', 'dhonnobad', 'dhonnyobad', 'korun', 'korben', 'ashche', 'keno', 'kothay', 'ekhon', 'ektu']);
+/** Words that only Urdu speakers (Pakistan) usually write; without them romanised Hindi and Urdu cannot be told apart. */
+const ROMAN_UR_ONLY = new Set(['janab', 'jazakallah', 'inshallah', 'mashallah', 'paisay', 'bohat', 'shukria', 'meherbani', 'zaroor']);
+const ROMAN_HI_ONLY = new Set(['dhanyavad', 'kripya', 'namaste', 'bohot']);
 const TELUGU_ENDINGS = /(tunnamu|tunnanu|tunnaru|unnamu|unnanu|koledu|ledu|ledhu|aniki|inchi|andi)$/;
 const ROMAN_WEAK = new Set(['ji', 'haan', 'han', 'na', 'ho', 'ke', 'ka', 'ki', 'se', 'ko', 'ye', 'yeh', 'wo', 'woh', 'bhi', 'mein', 'diya', 'de', 'karo', 'kar']);
 
-export function isRomanizedSouthAsian(text: string): boolean {
+export type RomanLanguage = 'hi-ur' | 'hi' | 'ur' | 'te' | 'ta' | 'bn';
+
+/**
+ * Which Indian / Pakistani language a message is written in with Latin letters, or null (English or other).
+ * Romanised Hindi and Urdu are the same words; they are told apart only by a few typical words, else "hi-ur".
+ */
+export function romanizedLanguage(text: string): RomanLanguage | null {
   const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
-  if (words.length === 0 || /[^\x00-\x7F₹]/.test(text.replace(/[‘’“”…–—]/g, ''))) return false;
-  let strong = 0;
+  if (words.length === 0) return null;
+  // Mostly another script (Devanagari, Arabic …): script detection handles it. A few stray characters are fine.
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  const otherLetters = (text.match(/\p{L}/gu) ?? []).length - latin;
+  if (otherLetters > latin * 0.2) return null;
+  const n = { hiur: 0, te: 0, ta: 0, bn: 0 };
   let weak = 0;
+  let ur = 0;
+  let hi = 0;
   for (const w of words) {
-    // Telugu verb / case endings ("chesukuntunnamu", "cherukoledu", "mottaniki") also mark a romanised Indian language.
-    if (ROMAN_STRONG.has(w) || (w.length >= 6 && TELUGU_ENDINGS.test(w))) strong++;
+    if (ROMAN_TE.has(w) || (w.length >= 6 && TELUGU_ENDINGS.test(w))) n.te++;
+    else if (ROMAN_TA.has(w)) n.ta++;
+    else if (ROMAN_BN.has(w)) n.bn++;
+    else if (ROMAN_STRONG.has(w)) n.hiur++;
     else if (ROMAN_WEAK.has(w)) weak++;
+    if (ROMAN_UR_ONLY.has(w)) ur++;
+    if (ROMAN_HI_ONLY.has(w)) hi++;
   }
-  if (words.length <= 3) return strong >= 1;
-  return (strong >= 1 && strong + weak >= 2) || strong >= 2;
+  const strong = n.hiur + n.te + n.ta + n.bn;
+  const yes = words.length <= 3 ? strong >= 1 : (strong >= 1 && strong + weak >= 2) || strong >= 2;
+  if (!yes) return null;
+  const top = Math.max(n.hiur, n.te, n.ta, n.bn);
+  if (n.te === top && n.te > n.hiur) return 'te';
+  if (n.ta === top && n.ta > n.hiur) return 'ta';
+  if (n.bn === top && n.bn > n.hiur) return 'bn';
+  return ur > hi ? 'ur' : hi > ur ? 'hi' : 'hi-ur';
+}
+
+export function isRomanizedSouthAsian(text: string): boolean {
+  return romanizedLanguage(text) !== null;
 }
