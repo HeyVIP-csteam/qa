@@ -38,6 +38,11 @@ export const readerConfigSchema = z.object({
   sessionsPerRun: z.number().int().min(1).max(10),
   /** Read chats that never reached an agent (bot / workflow only). Stored under "Workflow bot (no agent)"; off: passed over. */
   readBotOnly: z.boolean().default(true),
+  /**
+   * Link to a chat in ICX Genie, for the "View chat" button. {chatId} and {workspaceId} are filled in,
+   * e.g. https://cs002.icxglobal.ai/inbox/{workspaceId}/{chatId}. Empty: the button opens ICX Genie.
+   */
+  chatLinkPattern: z.string().trim().max(300).regex(/^(https:\/\/\S*)?$/, 'must start with https://').default(''),
 });
 export type ReaderConfig = z.infer<typeof readerConfigSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
@@ -53,6 +58,7 @@ export const DEFAULT_READER_CONFIG: ReaderConfig = {
   overlapHours: 12,
   sessionsPerRun: 4,
   readBotOnly: true,
+  chatLinkPattern: '',
 };
 
 export async function getReaderConfig(db: D1Database): Promise<ReaderConfig> {

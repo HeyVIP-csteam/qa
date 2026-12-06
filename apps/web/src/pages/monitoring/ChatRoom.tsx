@@ -1,5 +1,6 @@
-import { AlertTriangle, Bot, Check, Copy, Headset, Info, Languages, Trash2, User, Workflow } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Bot, Check, Copy, Headset, Info, Languages, Trash2, User, Workflow } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { LANGUAGE_NAMES } from '@icx/shared';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
@@ -51,16 +52,20 @@ export function ChatRoom({
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-slate-50" aria-label="Chat">
       <header className="border-b border-slate-200 bg-white px-5 py-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 className="text-base font-semibold">
-            {chat.agent.name}
-            <span className="ml-2 text-xs font-normal text-slate-500">
-              {chat.agent.code}
-              {chat.agent.team ? ` · ${chat.agent.team}` : ''}
-            </span>
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h2 className="text-base font-semibold">{chat.agent.name}</h2>
           <span className="flex items-center gap-2">
-            <CopyId id={chat.externalChatId} />
+            {chat.icxLink && (
+              <a
+                href={chat.icxLink}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-brand-300 bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100"
+                title="Open this chat in ICX Genie"
+              >
+                View chat <ArrowUpRight className="size-3.5" aria-hidden />
+              </a>
+            )}
             {can('integrations.manage') && (
               <button
                 type="button"
@@ -82,14 +87,25 @@ export function ChatRoom({
             )}
           </span>
         </div>
-        <p className="mt-0.5 text-xs text-slate-500">
-          {[chat.workspace, chat.brand, channelLabel(chat.channel)].filter(Boolean).join(' · ')}
-          {chat.workspace || chat.brand || chat.channel ? ' · ' : ''}
-          {new Date(chat.startedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} – {timeOnly(chat.endedAt)} (
-          {duration(chat.startedAt, chat.endedAt)}) · {chat.messageCount} messages
-          {chat.language ? ` · language: ${chat.language}` : ''}
-          {chat.customerRef ? ` · customer #${chat.customerRef}` : ''}
-        </p>
+        <dl className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-1.5 text-xs">
+          <InfoItem label="Agent">
+            {chat.agent.name}
+            {chat.agent.team ? ` · ${chat.agent.team}` : ''}
+          </InfoItem>
+          <InfoItem label="Workspace">{chat.workspace || '—'}</InfoItem>
+          <InfoItem label="Brand">{chat.brand || '—'}</InfoItem>
+          <InfoItem label="Channel">{channelLabel(chat.channel) || '—'}</InfoItem>
+          <InfoItem label="Time">
+            {new Date(chat.startedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} – {timeOnly(chat.endedAt)}
+          </InfoItem>
+          <InfoItem label="Duration">{duration(chat.startedAt, chat.endedAt)}</InfoItem>
+          <InfoItem label="Messages">{chat.messageCount}</InfoItem>
+          <InfoItem label="Language">{chat.language ? LANGUAGE_NAMES[chat.language] ?? chat.language : '—'}</InfoItem>
+          <InfoItem label="Customer">{chat.customerRef ? `#${chat.customerRef}` : '—'}</InfoItem>
+          <InfoItem label="ICX chat ID">
+            <CopyId id={chat.externalChatId} />
+          </InfoItem>
+        </dl>
         {can('chats.translate') && <TranslateBar chatId={chat.id} state={tr} setState={setTr} />}
       </header>
 
@@ -126,6 +142,15 @@ export function ChatRoom({
         })}
       </div>
     </section>
+  );
+}
+
+function InfoItem({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{label}</dt>
+      <dd className="truncate text-slate-700">{children}</dd>
+    </div>
   );
 }
 
@@ -323,7 +348,7 @@ function TranslateBar({ chatId, state, setState }: { chatId: string; state: Tran
         </select>
         {state.remaining > 0 && (
           <button onClick={() => void run()} disabled={state.busy} className="rounded-md bg-brand-600 px-2.5 py-1 font-medium text-white hover:bg-brand-700 disabled:opacity-60">
-            {state.busy ? `Translating… ${count} done` : count ? `Translate the rest (${state.remaining})` : `Translate (${state.remaining} messages)`}
+            {state.busy ? `Translating… ${count} done` : count ? `Translate the rest (${state.remaining})` : `Translate (${state.remaining} message${state.remaining === 1 ? '' : 's'})`}
           </button>
         )}
         {count > 0 && (

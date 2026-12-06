@@ -93,6 +93,7 @@ export interface ChatDetail {
     messageCount: number;
     archived: boolean;
     agent: { id: string; name: string; code: string; team: string | null };
+    icxLink?: string | null;
   };
   messages: Message[];
   ai: { status: QaStatus; score: number | null; findingCount: number; criticalCount: number; ruleSetVersion: number | null; evaluatedAt: string | null; sampled: boolean };

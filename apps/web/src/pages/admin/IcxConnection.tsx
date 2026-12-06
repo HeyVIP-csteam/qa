@@ -19,6 +19,7 @@ interface ReaderConfig {
   overlapHours: number;
   sessionsPerRun: number;
   readBotOnly: boolean;
+  chatLinkPattern: string;
 }
 interface ConfigResponse {
   config: ReaderConfig;
@@ -521,6 +522,12 @@ function SettingsCard({ config, onSaved }: { config: ReaderConfig; onSaved: () =
             <Input type="number" min={1} max={10} value={c.sessionsPerRun} onChange={num('sessionsPerRun')} />
           </Field>
         </div>
+        <Field
+          label="Chat link in ICX Genie (for “View chat”)"
+          hint="Open a chat in ICX Genie, copy the address from the browser, and put {chatId} where the chat ID is (and {workspaceId} for the workspace ID, if the address has it). Empty: “View chat” opens ICX Genie."
+        >
+          <Input value={c.chatLinkPattern ?? ''} onChange={(e) => setC({ ...c, chatLinkPattern: e.target.value })} placeholder="https://cs002.icxglobal.ai/…/{chatId}" />
+        </Field>
         <label className="flex items-center gap-3 text-sm">
           <input type="checkbox" className="size-4 accent-brand-600" checked={!!c.readBotOnly} onChange={(e) => setC({ ...c, readBotOnly: e.target.checked })} />
           <span>

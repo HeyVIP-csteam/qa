@@ -5,7 +5,7 @@ import type { AppEnv, AuthUser } from '../env';
 import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
-import { getReaderConfig } from '../icx/config';
+import { ICX_WEB_ORIGIN, getReaderConfig } from '../icx/config';
 import { recheckChat, statsStatement } from '../qa/run';
 
 /**
@@ -259,6 +259,7 @@ chatRoutes.get('/:id', async (c) => {
       messageCount: s.message_count,
       archived: !s.messages_json && !!s.archive_key,
       agent: { id: s.agent_id, name: s.agent_name, code: s.agent_code, team: s.team_name },
+      icxLink: s.source === 'icx' ? await icxChatLink(c.env.DB, s.external_chat_id, s.workspace) : null,
     },
     messages,
     ai: {
@@ -425,6 +426,14 @@ chatRoutes.post('/delete', requirePermission('integrations.manage'), async (c) =
   }
   return c.json({ deleted, skippedReviewed: reviewed });
 });
+
+/** Where "View chat" goes in ICX Genie (pattern from the reading settings; ICX Genie itself when none is set). */
+async function icxChatLink(db: D1Database, chatId: string, workspaceKey: string | null): Promise<string> {
+  const cfg = await getReaderConfig(db);
+  if (!cfg.chatLinkPattern) return ICX_WEB_ORIGIN;
+  const ws = cfg.workspaces.find((w) => w.key === workspaceKey)?.id ?? '';
+  return cfg.chatLinkPattern.replaceAll('{chatId}', encodeURIComponent(chatId)).replaceAll('{workspaceId}', encodeURIComponent(ws));
+}
 
 /** Check this chat again with the rules currently in effect. */
 chatRoutes.post('/:id/recheck', requirePermission('qa.reevaluate'), async (c) => {
