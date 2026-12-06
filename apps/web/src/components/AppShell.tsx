@@ -1,7 +1,6 @@
 import type { Permission } from '@icx/shared';
 import {
   BarChart3,
-  ClipboardCheck,
   FileText,
   Gauge,
   History,
@@ -32,7 +31,6 @@ interface NavItem {
 export const NAV: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, anyOf: ['dashboard.view', 'dashboard.view_summary_only'] },
   { to: '/monitoring', label: 'Chat Monitoring', icon: MessagesSquare, anyOf: ['chats.view'] },
-  { to: '/review', label: 'Review Queue', icon: ClipboardCheck, anyOf: ['qa.review'] },
   { to: '/sop', label: 'SOP Management', icon: FileText, anyOf: ['sop.manage_documents', 'sop.manage_rules', 'sop.approve_rules'] },
   { to: '/reports', label: 'QA Reports', icon: BarChart3, anyOf: ['reports.view'] },
   { to: '/agents', label: 'Agents & Teams', icon: Users, anyOf: ['agents.manage', 'chats.view', 'dashboard.view'] },

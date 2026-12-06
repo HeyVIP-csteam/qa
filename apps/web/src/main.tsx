@@ -45,6 +45,7 @@ const router = createBrowserRouter([
       { path: 'dashboard', element: guard(['dashboard.view', 'dashboard.view_summary_only'], <Dashboard />) },
       { path: 'monitoring', element: guard(['chats.view'], <Monitoring mode="all" />) },
       { path: 'monitoring/:chatId', element: guard(['chats.view'], <Monitoring mode="all" />) },
+      // The Review Queue was merged into Chat Monitoring (filter "Needs human review"); old links still open it.
       { path: 'review', element: guard(['qa.review'], <Monitoring mode="review" />) },
       { path: 'review/:chatId', element: guard(['qa.review'], <Monitoring mode="review" />) },
       { path: 'sop', element: guard(['sop.manage_documents', 'sop.manage_rules', 'sop.approve_rules'], <SopList />) },
