@@ -6,6 +6,7 @@ import { applyNextMigration, migrationStatus } from '../db/migrate';
 import { audit, auditStatement } from '../lib/audit';
 import { timingSafeEqual } from '../lib/crypto';
 import { HttpError, body } from '../lib/http';
+import { publishRuleSet } from '../sop/publish';
 
 /**
  * Browser-based setup (/setup page), protected by the SETUP_TOKEN secret and disabled when it is unset:
@@ -35,6 +36,8 @@ setupRoutes.get('/status', async (c) => {
 setupRoutes.post('/migrate', async (c) => {
   const result = await applyNextMigration(c.env.DB);
   if (result.applied) await audit(c, 'database.migrate', 'migration', result.applied, {}, null);
+  // A migration may change rules: rebuild the rule set the QA check uses (writes nothing if unchanged).
+  if (result.applied && result.pending.length === 0) await publishRuleSet(c.env.DB, null);
   return c.json(result);
 });
 

@@ -157,6 +157,9 @@ export function ruleFromHint(h: RuleHint): RuleFromHint {
   } else if (/response time|reply time/.test(check)) {
     out.ruleType = 'response_time';
     out.definition = { measure: /first/.test(check) ? 'first_response' : 'every_response', maxSeconds: seconds(h.setting) ?? 120 };
+  } else if (/steps|in order|sequence/.test(check)) {
+    out.ruleType = 'sequence';
+    out.definition = { steps: [{ label: 'First', phrases: w1 }, { label: 'Then', phrases: w2 }] };
   } else if (/correct value|fact/.test(check)) {
     out.ruleType = 'fact_value';
     out.definition = { topics: w1, correctValues: w2, wrongValues: [] };

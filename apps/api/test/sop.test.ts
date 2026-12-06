@@ -161,19 +161,9 @@ describe('SOP rules', () => {
     expect(reconfirm.rules).toHaveLength(1);
   });
 
-  it('general checks are labelled Not Defined in SOP, off by default, and capped at Minor', async () => {
-    const list = (await (await req(manager, '/api/sop/rules?general=1')).json()) as { rules: { id: string; sopDefined: boolean; status: string }[] };
-    expect(list.rules.map((r) => r.id).sort()).toEqual(['gen-closing', 'gen-first-response', 'gen-greeting', 'gen-hygiene']);
-    expect(list.rules.every((r) => !r.sopDefined && r.status === 'draft')).toBe(true);
-    const up = await req(manager, '/api/sop/rules/gen-greeting', {
-      method: 'PUT',
-      json: { title: 'Greet', category: 'missing_greeting', severity: 'critical', ruleType: 'required_phrase', definition: { phrases: ['hello'], scope: 'first' } },
-    });
-    expect(up.status).toBe(422);
-    expect((await req(manager, '/api/sop/rules/gen-greeting/approve', { method: 'POST' })).status).toBe(200);
-    expect((await latestRuleSet()).codes).toContain('GEN-GREETING');
-    expect(await (await req(manager, '/api/sop/rules/gen-greeting/retire', { method: 'POST' })).json()).toMatchObject({ status: 'draft' });
-    expect((await latestRuleSet()).codes).not.toContain('GEN-GREETING');
+  it('the general checks (Not Defined in SOP) were removed: QA follows the uploaded SOP only', async () => {
+    const list = (await (await req(manager, '/api/sop/rules?general=1')).json()) as { rules: unknown[] };
+    expect(list.rules).toEqual([]);
   });
 
   it('deleting a document takes its rules out of effect', async () => {

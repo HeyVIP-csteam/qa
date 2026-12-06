@@ -28,7 +28,7 @@ interface DocRow {
   pendingRules: number;
 }
 
-type Tab = 'rules' | 'pending' | 'general' | 'files';
+type Tab = 'rules' | 'pending' | 'files';
 
 export function SopList() {
   const [params, setParams] = useSearchParams();
@@ -51,7 +51,7 @@ export function SopList() {
       setRuleSet(d.ruleSet);
       setEngine(await api<{ pending: number; checkedToday: number }>('/qa/status').catch(() => null));
       if (tab !== 'files')
-        setRules((await api<{ rules: Rule[] }>(tab === 'general' ? '/sop/rules?general=1' : tab === 'pending' ? '/sop/rules?status=pending' : '/sop/rules')).rules);
+        setRules((await api<{ rules: Rule[] }>(tab === 'pending' ? '/sop/rules?status=pending' : '/sop/rules')).rules);
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -105,7 +105,6 @@ export function SopList() {
           [
             ['rules', 'SOP rules'],
             ['pending', 'Rules waiting'],
-            ['general', 'General checks (Not Defined in SOP)'],
             ['files', 'Uploaded files'],
           ] as [Tab, string][]
         ).map(([k, l]) => (
@@ -172,14 +171,9 @@ export function SopList() {
         </div>
       )}
 
-      {(tab === 'pending' || tab === 'general') && (
+      {tab === 'pending' && (
         <div className="space-y-3">
-          {tab === 'general' && (
-            <Alert tone="info">
-              These checks are not written in any SOP. They are labelled “Not Defined in SOP”, can be at most Minor, and are off until approved.
-            </Alert>
-          )}
-          <RuleTable rules={rules} onOpen={setEditing} showDoc={tab === 'pending'} />
+          <RuleTable rules={rules} onOpen={setEditing} showDoc />
         </div>
       )}
 
