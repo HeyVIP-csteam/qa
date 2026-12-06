@@ -79,17 +79,24 @@ export function RuleEditor({
   const editable = can('sop.manage_rules');
   const status = rule?.status ?? 'candidate';
   const severities = general ? (['minor', 'opportunity_for_improvement'] as Severity[]) : [...SEVERITIES];
+  /** SOP rules (not general checks) saved by an approver go straight into effect. */
+  const direct = !general && can('sop.approve_rules');
 
   async function save() {
     setBusy('save');
     setError(null);
     try {
       const payload = { title, category, severity, ruleType: ruleType || null, definition: ruleType ? def : undefined, recommendedReply: reply || null };
+      let id = rule?.id;
       if (rule) await api(`/sop/rules/${rule.id}`, { method: 'PUT', json: payload });
       else
-        await api(`/sop/versions/${newFrom!.versionId}/rules`, {
-          json: { ...payload, excerpt: newFrom!.clause.text, clauseId: newFrom!.clause.id, page: newFrom!.clause.page, section: newFrom!.clause.section },
-        });
+        id = (
+          await api<{ id: string }>(`/sop/versions/${newFrom!.versionId}/rules`, {
+            json: { ...payload, excerpt: newFrom!.clause.text, clauseId: newFrom!.clause.id, page: newFrom!.clause.page, section: newFrom!.clause.section },
+          })
+        ).id;
+      // SOP rules saved by someone who may approve take effect at once.
+      if (id && direct && ruleType && parsed?.ok) await api(`/sop/rules/${id}/approve`, { method: 'POST' });
       await onSaved();
     } catch (e) {
       setError(e instanceof ApiError && e.code === 'RULE_DEFINITION_INVALID' ? `Check the rule settings: ${(e.detail as { reason?: string })?.reason ?? ''}` : errorMessage(e));
@@ -249,7 +256,7 @@ export function RuleEditor({
           </Button>
           {editable && (
             <Button onClick={save} loading={busy === 'save'} disabled={!title.trim() || (!!rule && !dirty)}>
-              {rule ? (status === 'approved' ? 'Save (needs approval again)' : 'Save changes') : 'Save rule'}
+              {direct && ruleType && parsed?.ok ? 'Save (in effect)' : rule ? (status === 'approved' ? 'Save (needs approval again)' : 'Save changes') : 'Save rule'}
             </Button>
           )}
           {rule && status === 'draft' && can('sop.approve_rules') && (

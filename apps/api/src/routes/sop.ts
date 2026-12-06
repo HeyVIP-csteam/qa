@@ -9,6 +9,7 @@ import {
   parseRuleDefinition,
   toClauses,
   normalizeText,
+  ruleFromHint,
   type SopText,
 } from '@icx/shared';
 import type { AppEnv } from '../env';
@@ -465,6 +466,85 @@ sopRoutes.post('/versions/:vid/rules', requirePermission('sop.manage_rules'), as
     auditStatement(c, 'sop.rule_created', 'sop_rule', id, { ruleCode, title: input.title }),
   ]);
   return c.json({ id, ruleCode }, 201);
+});
+
+/**
+ * Excel template upload: every row becomes its own rule (Topic = section). Only new rows are added:
+ * a row whose sentence is already a rule (not deleted) is skipped. Rows with valid settings take effect
+ * at once when the uploader may approve rules; rows without settings wait under "Rules waiting".
+ */
+sopRoutes.post('/versions/:vid/import', requirePermission('sop.manage_rules'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const db = c.env.DB;
+  const { text, version } = await loadText(c, c.req.param('vid'));
+  const doc = await db.prepare(`SELECT code FROM sop_documents WHERE id = ?1`).bind(version.document_id).first<{ code: string }>();
+  if (!doc) throw new HttpError(404, 'SOP_NOT_FOUND');
+  const { results: existing } = await db
+    .prepare(`SELECT sop_excerpt FROM sop_rules WHERE sop_defined = 1 AND status != 'retired' AND sop_excerpt IS NOT NULL`)
+    .all<{ sop_excerpt: string }>();
+  const known = new Set(existing.map((r) => normalizeText(r.sop_excerpt)));
+  const max = await db
+    .prepare(`SELECT MAX(CAST(substr(r.rule_code, length(?2) + 6) AS INTEGER)) AS n FROM sop_rules r JOIN sop_versions v ON v.id = r.version_id WHERE v.document_id = ?1`)
+    .bind(version.document_id, doc.code)
+    .first<{ n: number | null }>();
+  let next = (max?.n ?? 0) + 1;
+  const canApprove = user.permissions.includes('sop.approve_rules');
+  const now = nowIso();
+  const out = { created: 0, inEffect: 0, waiting: 0, skipped: 0 };
+  const stmts: D1PreparedStatement[] = [];
+  for (const cl of toClauses(text)) {
+    if (!cl.hint) continue; // only template rows (Excel with a Check column header)
+    const key = normalizeText(cl.text);
+    if (cl.text.replace(/\s/g, '').length < 6) continue;
+    if (known.has(key)) {
+      out.skipped++;
+      continue;
+    }
+    known.add(key);
+    const h = ruleFromHint(cl.hint);
+    const parsed = h.ruleType ? parseRuleDefinition(h.ruleType, h.definition) : null;
+    const valid = !!(h.ruleType && parsed?.ok);
+    const status = valid ? (canApprove ? 'approved' : 'draft') : 'candidate';
+    const id = crypto.randomUUID();
+    const ruleCode = `SOP-${doc.code}-${String(next++).padStart(3, '0')}`;
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO sop_rules (id, rule_code, version_id, stable_key, title, sop_defined, sop_excerpt, page, section, category, default_severity,
+             rule_type, definition_json, recommended_reply, status, clause_id, created_by, updated_by, approved_by, approved_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16, ?17, ?18)`,
+        )
+        .bind(
+          id,
+          ruleCode,
+          version.id,
+          crypto.randomUUID(),
+          (h.title || cl.text).slice(0, 200),
+          cl.text.slice(0, 3000),
+          cl.page,
+          cl.section,
+          h.category ?? 'sop_violation',
+          h.severity ?? 'major',
+          valid ? h.ruleType! : null,
+          valid && parsed?.ok ? JSON.stringify(parsed.value) : null,
+          h.recommendedReply ?? null,
+          status,
+          cl.id,
+          user.id,
+          status === 'approved' ? user.id : null,
+          status === 'approved' ? now : null,
+        ),
+    );
+    out.created++;
+    if (status === 'approved') out.inEffect++;
+    else out.waiting++;
+  }
+  if (stmts.length) {
+    stmts.push(auditStatement(c, 'sop.rules_imported', 'sop_version', version.id, { document: doc.code, ...out }));
+    for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  }
+  const ruleSet = out.inEffect ? await publishRuleSet(db, user.id) : null;
+  return c.json({ ...out, ruleSet });
 });
 
 async function getRule(db: D1Database, id: string) {

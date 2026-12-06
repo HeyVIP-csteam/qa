@@ -184,3 +184,33 @@ describe('SOP rules', () => {
     expect(audit!.n).toBeGreaterThan(8);
   });
 });
+
+describe('Excel template upload: every row becomes a rule', () => {
+  const XLSX_TEXT = {
+    format: 'xlsx',
+    pageCount: 1,
+    blocks: [
+      { id: 'b1', page: 1, section: null, kind: 'heading', text: 'SOP' },
+      { id: 'b2', page: 1, section: 'Platforms', kind: 'row', text: 'Agents must never mention other platforms like six6s.', hint: { title: 'No other platforms', check: 'Must not say', words1: 'six6s; baji', severity: 'Critical', category: 'SOP Violation' } },
+      { id: 'b3', page: 1, section: 'Response time', kind: 'row', text: 'When checking, the agent must tell the customer to wait.', hint: { title: 'Tell the customer to wait', severity: 'Minor' } },
+    ],
+  };
+  it('creates the rules in effect for an approver, keeps rows without settings waiting, and only adds new rows', async () => {
+    const owner = (await loginAs('super_admin')).cookie;
+    const d = (await (await req(owner, '/api/sop/documents', { method: 'POST', json: { code: 'F1', title: 'ICX CS SOP' } })).json()) as { id: string };
+    const v = (await (await req(owner, `/api/sop/documents/${d.id}/versions`, { method: 'POST', json: { fileName: 'ICX CS SOP.xlsx', fileType: 'xlsx', fileSize: 9, sha256: SHA, text: XLSX_TEXT } })).json()) as { id: string };
+    const r = await req(owner, `/api/sop/versions/${v.id}/import`, { method: 'POST' });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ created: 2, inEffect: 1, waiting: 1, skipped: 0 });
+    const rows = await env.DB.prepare(`SELECT title, status, section, default_severity FROM sop_rules WHERE version_id = ?1 ORDER BY rule_code`).bind(v.id).all();
+    expect(rows.results).toMatchObject([
+      { title: 'No other platforms', status: 'approved', section: 'Platforms', default_severity: 'critical' },
+      { title: 'Tell the customer to wait', status: 'candidate', section: 'Response time' },
+    ]);
+    expect((await latestRuleSet()).codes).toContain('SOP-F1-001');
+    // Uploading the same rows again adds nothing.
+    const d2 = (await (await req(owner, '/api/sop/documents', { method: 'POST', json: { code: 'F2', title: 'again' } })).json()) as { id: string };
+    const v2 = (await (await req(owner, `/api/sop/documents/${d2.id}/versions`, { method: 'POST', json: { fileName: 'again.xlsx', fileType: 'xlsx', fileSize: 9, sha256: SHA, text: XLSX_TEXT } })).json()) as { id: string };
+    expect(await (await req(owner, `/api/sop/versions/${v2.id}/import`, { method: 'POST' })).json()).toMatchObject({ created: 0, skipped: 2 });
+  });
+});

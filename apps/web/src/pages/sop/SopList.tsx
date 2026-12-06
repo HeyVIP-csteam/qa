@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { RULE_TYPE_LABELS, SEVERITY_LABELS } from '@icx/shared';
 import { Alert, Badge, Button, Field, Input, Modal, PageHeader, formatDateTime } from '../../components/ui';
-import { api, errorMessage } from '../../lib/api';
+import { ApiError, api, errorMessage } from '../../lib/api';
+import { fileTypeOf } from '../../lib/sop-extract';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
 import { categoryLabel } from '../monitoring/shared';
@@ -27,11 +28,11 @@ interface DocRow {
   pendingRules: number;
 }
 
-type Tab = 'documents' | 'pending' | 'general';
+type Tab = 'rules' | 'pending' | 'general' | 'files';
 
 export function SopList() {
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as Tab) || 'documents';
+  const tab = (params.get('tab') as Tab) || 'rules';
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [ruleSet, setRuleSet] = useState<{ version: number; n: number; at: string } | null>(null);
   const [engine, setEngine] = useState<{ pending: number; checkedToday: number } | null>(null);
@@ -48,7 +49,8 @@ export function SopList() {
       setDocs(d.documents);
       setRuleSet(d.ruleSet);
       setEngine(await api<{ pending: number; checkedToday: number }>('/qa/status').catch(() => null));
-      if (tab !== 'documents') setRules((await api<{ rules: Rule[] }>(tab === 'general' ? '/sop/rules?general=1' : '/sop/rules?status=pending')).rules);
+      if (tab !== 'files')
+        setRules((await api<{ rules: Rule[] }>(tab === 'general' ? '/sop/rules?general=1' : tab === 'pending' ? '/sop/rules?status=pending' : '/sop/rules')).rules);
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -104,16 +106,17 @@ export function SopList() {
       <div className="flex gap-1 border-b border-slate-200" role="tablist">
         {(
           [
-            ['documents', 'Documents'],
+            ['rules', 'SOP rules'],
             ['pending', 'Rules waiting'],
             ['general', 'General checks (Not Defined in SOP)'],
+            ['files', 'Uploaded files'],
           ] as [Tab, string][]
         ).map(([k, l]) => (
           <button
             key={k}
             role="tab"
             aria-selected={tab === k}
-            onClick={() => setParams(k === 'documents' ? {} : { tab: k })}
+            onClick={() => setParams(k === 'rules' ? {} : { tab: k })}
             className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-medium', tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}
           >
             {l}
@@ -121,7 +124,9 @@ export function SopList() {
         ))}
       </div>
 
-      {tab === 'documents' && (
+      {tab === 'rules' && <RulesByTopic rules={rules.filter((r) => r.sopDefined && r.status !== 'retired')} onOpen={setEditing} onChanged={load} onError={setError} />}
+
+      {tab === 'files' && (
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
@@ -137,7 +142,7 @@ export function SopList() {
               {docs.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
-                    No SOP documents yet.
+                    No files uploaded yet.
                   </td>
                 </tr>
               )}
@@ -170,7 +175,7 @@ export function SopList() {
         </div>
       )}
 
-      {tab !== 'documents' && (
+      {(tab === 'pending' || tab === 'general') && (
         <div className="space-y-3">
           {tab === 'general' && (
             <Alert tone="info">
@@ -181,7 +186,16 @@ export function SopList() {
         </div>
       )}
 
-      {creating && <NewSopModal onClose={() => setCreating(false)} />}
+      {creating && (
+        <NewSopModal
+          docCount={docs.length}
+          onClose={() => setCreating(false)}
+          onDone={async () => {
+            setParams({});
+            await load();
+          }}
+        />
+      )}
       {editing && (
         <RuleEditor
           rule={editing}
@@ -244,14 +258,12 @@ export function RuleTable({ rules, onOpen, showDoc }: { rules: Rule[]; onOpen: (
   );
 }
 
-function NewSopModal({ onClose }: { onClose: () => void }) {
+function NewSopModal({ docCount, onClose, onDone }: { docCount: number; onClose: () => void; onDone: () => Promise<void> }) {
   const navigate = useNavigate();
-  const [code, setCode] = useState('');
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ created: number; inEffect: number; waiting: number; skipped: number } | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -259,39 +271,72 @@ function NewSopModal({ onClose }: { onClose: () => void }) {
     setError(null);
     let docId: string | null = null;
     try {
-      setStep('Creating the document…');
-      docId = (await api<{ id: string }>('/sop/documents', { json: { code, title, category: category || undefined } })).id;
-      await uploadSopVersion(docId, file, '', setStep);
-      navigate(`/sop/${docId}`);
+      setStep('Saving the file…');
+      // Each upload is kept as a file (for history and download); its rows become separate rules.
+      const title = file.name.replace(/\.[^.]+$/, '').slice(0, 200) || 'SOP';
+      for (let n = docCount + 1; !docId && n < docCount + 60; n++) {
+        try {
+          docId = (await api<{ id: string }>('/sop/documents', { json: { code: `F${n}`, title } })).id;
+        } catch (err) {
+          if (!(err instanceof ApiError && err.code === 'SOP_CODE_IN_USE')) throw err;
+        }
+      }
+      if (!docId) throw new Error('Could not save the file. Try again.');
+      const v = await uploadSopVersion(docId, file, '', setStep);
+      if (fileTypeOf(file.name) !== 'xlsx') {
+        navigate(`/sop/${docId}`); // PDF / Word: pick the rules by hand on the document page
+        return;
+      }
+      setStep('Creating the rules…');
+      const r = await api<{ created: number; inEffect: number; waiting: number; skipped: number }>(`/sop/versions/${v.id}/import`, { method: 'POST' });
+      setResult(r);
+      setStep(null);
+      await onDone();
     } catch (err) {
       setError(errorMessage(err));
-      // The document exists but has no version: remove it so the code can be reused.
-      if (docId) await api(`/sop/documents/${docId}`, { method: 'DELETE' }).catch(() => undefined);
+      // The document exists but has no version: remove it.
+      if (docId && !result) await api(`/sop/documents/${docId}`, { method: 'DELETE' }).catch(() => undefined);
       setStep(null);
     }
   }
 
-  return (
-    <Modal title="Upload a new SOP" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Code" hint="Used in rule codes, e.g. DEP → SOP-DEP-001">
-            <Input required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} pattern="[A-Za-z0-9][A-Za-z0-9\-]{1,19}" maxLength={20} />
-          </Field>
-          <div className="col-span-2">
-            <Field label="Title">
-              <Input required value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
-            </Field>
+  if (result)
+    return (
+      <Modal title="SOP uploaded" onClose={onClose}>
+        <div className="space-y-3 text-sm">
+          <p>
+            <b>{result.created}</b> new rule(s): <b>{result.inEffect}</b> in effect now
+            {result.waiting ? (
+              <>
+                , <b>{result.waiting}</b> waiting under “Rules waiting” (no check set yet, or approval needed)
+              </>
+            ) : null}
+            .
+          </p>
+          {result.skipped > 0 && <p className="text-slate-600">{result.skipped} row(s) skipped: the same rule already exists.</p>}
+          {result.created === 0 && result.skipped === 0 && (
+            <Alert tone="info">No rule rows found. Use the SOP template (Export → Export template): one rule per row with the column headers in the first row.</Alert>
+          )}
+          <div className="flex justify-end">
+            <Button variant="primary" onClick={onClose}>
+              Done
+            </Button>
           </div>
         </div>
-        <Field label="Category (optional)">
-          <Input value={category} onChange={(e) => setCategory(e.target.value)} maxLength={100} placeholder="e.g. Payments, Account, Bonus" />
-        </Field>
-        <Field label="File" hint="PDF, Word (.docx), Excel (.xlsx) or .txt, up to 20 MB. The text is read in your browser.">
+      </Modal>
+    );
+
+  return (
+    <Modal title="Upload SOP" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <p className="text-sm text-slate-600">
+          Excel in the SOP template layout: every row becomes its own rule, grouped by Topic. Only new rows are added; rows already in the system are skipped.
+        </p>
+        <Field label="File" hint="Excel (.xlsx) from the template. PDF, Word (.docx) and .txt also work, but then you pick the rules by hand.">
           <label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-slate-300 px-3 py-3 text-sm text-slate-600 hover:bg-slate-50">
             {file ? <FileText className="size-4" /> : <Upload className="size-4" />}
             {file ? `${file.name} (${(file.size / 1024).toFixed(0)} KB)` : 'Choose a file'}
-            <input type="file" className="sr-only" accept=".pdf,.docx,.xlsx,.txt" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <input type="file" className="sr-only" accept=".xlsx,.pdf,.docx,.txt" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </label>
         </Field>
         {error && <Alert>{error}</Alert>}
@@ -306,6 +351,72 @@ function NewSopModal({ onClose }: { onClose: () => void }) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** Every SOP rule, one by one, grouped by Topic; each can be opened, changed or deleted. */
+function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; onOpen: (r: Rule) => void; onChanged: () => Promise<void>; onError: (e: string | null) => void }) {
+  const { can } = useAuth();
+  const [busy, setBusy] = useState<string | null>(null);
+  if (rules.length === 0)
+    return <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">No SOP rules yet. Press “Upload SOP” and choose the Excel file.</p>;
+  const groups = new Map<string, Rule[]>();
+  for (const r of rules) {
+    const k = r.section || 'Other';
+    (groups.get(k) ?? groups.set(k, []).get(k)!).push(r);
+  }
+  async function remove(r: Rule) {
+    if (!confirm(`Delete “${r.title}”? It stops being checked. Past QA results are kept.`)) return;
+    setBusy(r.id);
+    onError(null);
+    try {
+      await api(`/sop/rules/${r.id}/retire`, { method: 'POST' });
+      await onChanged();
+    } catch (e) {
+      onError(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <div className="space-y-5">
+      {[...groups.entries()].map(([topic, list]) => (
+        <section key={topic} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+          <h3 className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-800">
+            {topic} <span className="font-normal text-slate-500">· {list.length}</span>
+          </h3>
+          <table className="w-full text-sm">
+            <tbody className="divide-y divide-slate-100">
+              {list.map((r) => (
+                <tr key={r.id} className="align-top hover:bg-slate-50">
+                  <td className="px-4 py-3">
+                    <button type="button" onClick={() => onOpen(r)} className="text-left font-medium text-brand-700 hover:underline">
+                      {r.title}
+                    </button>
+                    {r.excerpt && <p className="mt-0.5 text-xs text-slate-500">“{r.excerpt}”</p>}
+                  </td>
+                  <td className="w-44 px-4 py-3 text-xs text-slate-600">{r.ruleType ? RULE_TYPE_LABELS[r.ruleType].label : '—'}</td>
+                  <td className="w-28 px-4 py-3 text-xs">{SEVERITY_LABELS[r.severity]}</td>
+                  <td className="w-32 px-4 py-3">
+                    <Badge tone={STATUS_TONE[r.status]}>{r.status === 'approved' ? 'In effect' : STATUS_LABEL[r.status]}</Badge>
+                  </td>
+                  <td className="w-36 whitespace-nowrap px-4 py-3 text-right">
+                    <Button variant="ghost" onClick={() => onOpen(r)}>
+                      Edit
+                    </Button>
+                    {(can('sop.manage_rules') || can('sop.approve_rules')) && (
+                      <Button variant="ghost" loading={busy === r.id} onClick={() => void remove(r)}>
+                        Delete
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+    </div>
   );
 }
 
