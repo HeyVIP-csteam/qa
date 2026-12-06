@@ -9,7 +9,7 @@ import type { UsageGuard } from './guard';
  */
 export const TRANSLATION_MODEL = '@cf/meta/m2m100-1.2b';
 /** Used only for romanised Hindi / Urdu, which the translation model cannot read. */
-export const ROMANISED_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8';
+export const ROMANISED_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
 
 export type TranslateOutcome =
   | { status: 'translated'; text: string; neurons: number }

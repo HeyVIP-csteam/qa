@@ -163,11 +163,12 @@ export function estimateTranslationNeurons(text: string): number {
 }
 
 /**
- * Romanised Hindi / Urdu is translated with a small instruction model on Workers AI
- * (@cf/meta/llama-3.1-8b-instruct-fp8): 13,778 Neurons per M input tokens, 26,128 per M output tokens.
+ * Romanised Hindi / Urdu / Telugu … is translated with a small instruction model on Workers AI
+ * (@cf/meta/llama-3.1-8b-instruct-fast; the fp8 model was retired by Cloudflare on 2026-11-20):
+ * 4,119 Neurons per M input tokens, 34,868 per M output tokens.
  */
-export const LLM_IN_NEURONS_PER_TOKEN = 13_778 / 1_000_000;
-export const LLM_OUT_NEURONS_PER_TOKEN = 26_128 / 1_000_000;
+export const LLM_IN_NEURONS_PER_TOKEN = 4_119 / 1_000_000;
+export const LLM_OUT_NEURONS_PER_TOKEN = 34_868 / 1_000_000;
 /** Instruction text sent with every message (tokens). */
 export const LLM_PROMPT_TOKENS = 90;
 export function estimateLlmTranslationNeurons(text: string): { neurons: number; maxOutputTokens: number } {
