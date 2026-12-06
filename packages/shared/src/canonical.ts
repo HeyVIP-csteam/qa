@@ -87,6 +87,8 @@ const ROMAN_TE = new Set([
   'cherukoledu', 'chesukuntunnamu', 'sambandhinchi', 'prastutaniki', 'nunchi', 'lavadevini', 'dhriveekarinche', 'varaku', 'dayachesi', 'avagahanaku',
   'avvadam', 'avvatledu', 'avvaledu', 'avtundi', 'avthundi', 'avvadu', 'kochem', 'sepu', 'agandi', 'cheptham', 'chestham', 'cheyyali', 'kavali', 'ivvandi',
   'raledhu', 'pani', 'cheyatledu', 'thelusu', 'teliyadu', 'meeru', 'mee', 'naa', 'nannu', 'emi', 'entha', 'eppudu', 'ippudu',
+  'chudadee', 'chudadi', 'chudu', 'chudandi', 'chuskondi', 'cheyyi', 'pettandi', 'ivvu', 'cheppu', 'ardham', 'avutundi', 'baaga', 'saadhyam', 'sadhyam',
+  'ayithe', 'gantala', 'lopu', 'vegavantam', 'cheyabadutundi', 'hrudayapoorvaka', 'vishayamlo', 'cheyagalama', 'thappa',
 ]);
 const ROMAN_TA = new Set([
   'ungal', 'ungaluku', 'illai', 'irukku', 'pannunga', 'panren', 'vanakkam', 'nandri', 'sollunga', 'eppo', 'epdi', 'romba', 'konjam', 'theriyala', 'varala',

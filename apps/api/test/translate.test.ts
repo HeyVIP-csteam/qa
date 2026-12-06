@@ -117,3 +117,14 @@ describe('instruction model answers in the wrong language', () => {
     expect(isInLanguage('欢迎，玩家！', 'zh')).toBe(true);
   });
 });
+
+describe('translate one message on request', () => {
+  it('translates a message the automatic check took for English', async () => {
+    const { cookie } = await loginAs('qa_reviewer');
+    calls.length = 0;
+    const r = (await (await req(cookie, '/api/chats/tr-1/translate', { method: 'POST', json: { target: 'english', seq: 2 }, env: withAi })).json()) as { translations: Record<string, string> };
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.messages![1]!.content).toContain('Please share your UTR number.');
+    expect(r.translations['2']).toBe('Brother, the money has not come');
+  });
+});

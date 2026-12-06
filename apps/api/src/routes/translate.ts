@@ -81,13 +81,24 @@ translateRoutes.post('/:id/translate', ...guardMw, async (c) => {
   const user = mustUser(c.get('user'));
   const db = c.env.DB;
   const settings = await getTranslationSettings(db);
-  const input = await body(c, z.object({ target: targetSchema.optional() }));
+  const input = await body(c, z.object({ target: targetSchema.optional(), seq: z.number().int().min(1).optional() }));
   const target = input.target ?? settings.defaultTargetLang;
   const code = TARGET_CODES[target];
   const chat = await loadChat(db, user, c.req.param('id'));
   const row = await db.prepare(`SELECT translated_json FROM translations WHERE session_id = ?1 AND target_lang = ?2`).bind(chat.id, target).first<{ translated_json: string }>();
   const done = row ? (JSON.parse(row.translated_json) as Record<string, string>) : {};
-  const { todo, skipped } = plan(chat.messages, code, done);
+  const planned = plan(chat.messages, code, done);
+  const { skipped } = planned;
+  let { todo } = planned;
+  // "Translate this message": one message the automatic check skipped (e.g. a language it did not recognise).
+  if (input.seq !== undefined) {
+    const m = chat.messages.find((x) => x.seq === input.seq);
+    if (!m || !/\p{L}/u.test(m.content)) throw new HttpError(404, 'MESSAGE_NOT_FOUND');
+    const detected = detectLanguage(m.content);
+    const source = detected === 'en' || LLM_SCRIPTS.has(detected) || !SOURCE_OK.has(detected) ? 'roman' : detected;
+    todo = [{ m, source }];
+    delete skipped[m.seq];
+  }
 
   const guard = new UsageGuard(db);
   const added: Record<string, string> = {};
@@ -113,7 +124,7 @@ translateRoutes.post('/:id/translate', ...guardMw, async (c) => {
       .bind(chat.id, target, JSON.stringify(added), neurons, user.id)
       .run();
   }
-  const remaining = todo.length - Object.keys(added).length;
+  const remaining = input.seq !== undefined ? planned.todo.filter((x) => added[x.m.seq] === undefined).length : todo.length - Object.keys(added).length;
   return c.json({
     target,
     translations: { ...done, ...added },

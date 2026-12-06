@@ -21,6 +21,21 @@ export function ChatRoom({
   const { can } = useAuth();
   const [tr, setTr] = useState<TranslationState>(emptyTranslation);
   useEffect(() => setTr(emptyTranslation), [chat.id]);
+  /** Translate one message the automatic check skipped (e.g. a language it did not recognise). */
+  async function translateOne(seq: number) {
+    setTr((s) => ({ ...s, busy: true, warning: null }));
+    try {
+      const r = await api<{ translations: Record<string, string>; skipped: Record<string, string>; remaining: number; reason?: string; resetsAt?: string | null; detail?: string | null }>(
+        `/chats/${chat.id}/translate`,
+        { json: { target: tr.target, seq } },
+      );
+      setTr((s) => ({ ...s, translations: r.translations, skipped: r.skipped, remaining: r.remaining, warning: r.reason ? pauseText(r.reason, r.resetsAt, r.detail) : null }));
+    } catch (e) {
+      setTr((s) => ({ ...s, warning: errorMessage(e) }));
+    } finally {
+      setTr((s) => ({ ...s, busy: false }));
+    }
+  }
   const bySeq = new Map<number, Finding[]>();
   for (const f of findings) (bySeq.get(f.messageSeq) ?? bySeq.set(f.messageSeq, []).get(f.messageSeq)!).push(f);
 
@@ -97,6 +112,11 @@ export function ChatRoom({
               <Bubble
                 m={m}
                 translation={tr.show ? tr.translations[m.seq] : undefined}
+                onTranslate={
+                  can('chats.translate') && tr.loaded && tr.show && tr.translations[m.seq] === undefined && (tr.skipped[m.seq] === 'same_language' || tr.skipped[m.seq] === 'not_supported')
+                    ? () => void translateOne(m.seq)
+                    : undefined
+                }
                 findings={bySeq.get(m.seq) ?? []}
                 selected={selectedSeq === m.seq}
                 onSelect={() => onSelectSeq(selectedSeq === m.seq ? null : m.seq)}
@@ -137,7 +157,21 @@ function Translated({ text }: { text: string }) {
   );
 }
 
-function Bubble({ m, translation, findings, selected, onSelect }: { m: Message; translation?: string; findings: Finding[]; selected: boolean; onSelect: () => void }) {
+function Bubble({
+  m,
+  translation,
+  onTranslate,
+  findings,
+  selected,
+  onSelect,
+}: {
+  m: Message;
+  translation?: string;
+  onTranslate?: () => void;
+  findings: Finding[];
+  selected: boolean;
+  onSelect: () => void;
+}) {
   const active = findings.filter(counts);
   const worst = active.map(effectiveSeverity).sort((a, b) => SEVERITY_ORDER.indexOf(a) - SEVERITY_ORDER.indexOf(b))[0];
   const marker = findings.length > 0 && (
@@ -190,7 +224,22 @@ function Bubble({ m, translation, findings, selected, onSelect }: { m: Message; 
         </div>
         {m.content}
         {translation && <Translated text={translation} />}
-        <div className="mt-0.5 text-right text-[10px] text-slate-400">{timeOnly(m.sentAt)}</div>
+        <div className="mt-0.5 flex items-center justify-end gap-2 text-[10px] text-slate-400">
+          {onTranslate && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onTranslate();
+              }}
+              className="inline-flex items-center gap-0.5 text-brand-700 hover:underline"
+              title="Not translated automatically. Translate this message anyway."
+            >
+              <Languages className="size-3" aria-hidden /> Translate
+            </button>
+          )}
+          {timeOnly(m.sentAt)}
+        </div>
       </div>
       {marker}
     </div>
