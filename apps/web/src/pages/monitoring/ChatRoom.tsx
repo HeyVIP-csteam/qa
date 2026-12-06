@@ -151,7 +151,7 @@ function CopyId({ id }: { id: string }) {
 function Translated({ text }: { text: string }) {
   return (
     <div className="mt-1.5 border-t border-dashed border-slate-300 pt-1 text-[13px] italic text-slate-600">
-      <span className="mr-1 not-italic text-[10px] font-medium uppercase tracking-wide text-slate-400">Machine translation</span>
+      <span className="mr-1 not-italic text-[10px] font-medium uppercase tracking-wide text-slate-400">Auto translate</span>
       {text}
     </div>
   );
