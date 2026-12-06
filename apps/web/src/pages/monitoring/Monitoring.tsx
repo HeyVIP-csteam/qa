@@ -39,6 +39,19 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
   }, [load]);
 
   const setSeq = (seq: number | null) => setParams(seq == null ? {} : { seq: String(seq) }, { replace: true });
+  const [qaOpen, setQaOpen] = useState(false);
+  useEffect(() => setQaOpen(false), [chatId]);
+  const panel = detail && (
+    <QaPanel
+      detail={detail}
+      selectedSeq={selectedSeq}
+      onSelectSeq={setSeq}
+      onChanged={async () => {
+        await load();
+        setReloadKey((k) => k + 1);
+      }}
+    />
+  );
 
   return (
     <div className="flex h-full min-h-0">
@@ -58,21 +71,34 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
           <ChatRoom
             detail={detail}
             selectedSeq={selectedSeq}
-            onSelectSeq={setSeq}
+            onSelectSeq={(seq) => {
+              setSeq(seq);
+              if (seq != null) setQaOpen(true); // a finding marker was clicked: show the QA panel on narrow screens
+            }}
+            onOpenQa={() => setQaOpen(true)}
             onDeleted={() => {
               navigate(base);
               setReloadKey((k) => k + 1);
             }}
           />
-          <QaPanel
-            detail={detail}
-            selectedSeq={selectedSeq}
-            onSelectSeq={setSeq}
-            onChanged={async () => {
-              await load();
-              setReloadKey((k) => k + 1);
-            }}
-          />
+          {/* Wide screens (1536 px and more): the QA panel sits next to the chat. */}
+          <div className="hidden min-h-0 2xl:flex">{panel}</div>
+          {/* Narrower screens: it opens over the chat from the "QA result" button. */}
+          {qaOpen && (
+            <div className="fixed inset-0 z-40 2xl:hidden" role="dialog" aria-label="QA result">
+              <button type="button" aria-label="Close the QA result" className="absolute inset-0 bg-slate-900/30" onClick={() => setQaOpen(false)} />
+              <div className="absolute inset-y-0 right-0 flex max-w-full shadow-2xl">
+                <button
+                  type="button"
+                  onClick={() => setQaOpen(false)}
+                  className="absolute right-3 top-3 z-10 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+                {panel}
+              </div>
+            </div>
+          )}
         </>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-slate-50 text-sm text-slate-500">

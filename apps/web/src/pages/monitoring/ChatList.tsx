@@ -116,7 +116,7 @@ export function ChatList({
   const set = (k: keyof Filters) => (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => onFilters({ ...filters, [k]: e.target.value });
 
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-r border-slate-200 bg-white" aria-label="Chats">
+    <aside className="flex w-72 shrink-0 flex-col border-r border-slate-200 bg-white xl:w-80" aria-label="Chats">
       <div className="space-y-2 border-b border-slate-200 p-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" aria-hidden />

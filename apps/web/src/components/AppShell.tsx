@@ -52,17 +52,18 @@ function NavGroup({ items }: { items: NavItem[] }) {
         <li key={to}>
           <NavLink
             to={to}
+            title={label}
             className={({ isActive }) =>
               cn(
-                'flex items-center gap-3 rounded-lg border px-3 py-2 text-sm font-medium transition-colors',
+                'flex items-center justify-center gap-3 rounded-lg border px-2 py-2 text-sm font-medium transition-colors xl:justify-start xl:px-3',
                 isActive
                   ? 'border-brand-500 bg-brand-50 text-brand-700'
                   : 'border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900',
               )
             }
           >
-            <Icon className="size-4" />
-            {label}
+            <Icon className="size-4 shrink-0" />
+            <span className="hidden truncate xl:inline">{label}</span>
           </NavLink>
         </li>
       ))}
@@ -83,32 +84,37 @@ export function AppShell() {
 
   return (
     <div className="flex h-screen">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
-        <div className="flex h-14 items-center gap-2 border-b border-slate-200 px-5">
-          <div className="grid size-7 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
-          <span className="text-sm font-semibold tracking-tight">ICX QA System</span>
+      {/* Narrow screens (under 1280 px): the menu shows icons only, so the pages keep their room. */}
+      <aside className="flex w-16 shrink-0 flex-col border-r border-slate-200 bg-white xl:w-60">
+        <div className="flex h-14 items-center justify-center gap-2 border-b border-slate-200 px-2 xl:justify-start xl:px-5">
+          <div className="grid size-7 shrink-0 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
+          <span className="hidden text-sm font-semibold tracking-tight xl:inline">ICX QA System</span>
         </div>
-        <nav className="flex-1 space-y-6 overflow-y-auto p-3">
+        <nav className="flex-1 space-y-6 overflow-y-auto p-2 xl:p-3">
           <NavGroup items={main} />
           {admin.length > 0 && (
             <div>
-              <p className="px-3 pb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Administration</p>
+              <p className="hidden px-3 pb-1 text-xs font-medium uppercase tracking-wide text-slate-400 xl:block">Administration</p>
+              <hr className="mb-3 border-slate-200 xl:hidden" />
               <NavGroup items={admin} />
             </div>
           )}
         </nav>
-        <div className="border-t border-slate-200 p-3">
-          <Link to="/account" className="block rounded-md px-3 py-2 hover:bg-slate-100">
-            <div className="truncate text-sm font-medium">{user.name}</div>
-            <div className="truncate text-xs text-slate-500">{ROLE_LABELS[user.role]}</div>
+        <div className="border-t border-slate-200 p-2 xl:p-3">
+          <Link to="/account" title={`${user.name} · ${ROLE_LABELS[user.role]}`} className="block rounded-md px-1 py-2 text-center hover:bg-slate-100 xl:px-3 xl:text-left">
+            <div className="truncate text-sm font-medium">
+              <span className="xl:hidden">{user.name.slice(0, 2)}</span>
+              <span className="hidden xl:inline">{user.name}</span>
+            </div>
+            <div className="hidden truncate text-xs text-slate-500 xl:block">{ROLE_LABELS[user.role]}</div>
           </Link>
           <ThemeToggle />
-          <div className="mt-1 flex items-center justify-between px-3">
-            <Link to="/system" className="text-xs text-slate-400 hover:text-slate-600">
+          <div className="mt-1 flex items-center justify-center px-1 xl:justify-between xl:px-3">
+            <Link to="/system" className="hidden text-xs text-slate-400 hover:text-slate-600 xl:inline">
               System status
             </Link>
-            <button onClick={() => void signOut()} className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
-              <LogOut className="size-3.5" /> Sign out
+            <button onClick={() => void signOut()} title="Sign out" className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
+              <LogOut className="size-3.5" /> <span className="hidden xl:inline">Sign out</span>
             </button>
           </div>
         </div>

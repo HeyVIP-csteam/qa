@@ -11,11 +11,14 @@ export function ChatRoom({
   selectedSeq,
   onSelectSeq,
   onDeleted,
+  onOpenQa,
 }: {
   detail: ChatDetail;
   selectedSeq: number | null;
   onSelectSeq: (seq: number | null) => void;
   onDeleted: () => void;
+  /** Narrow screens: open the QA panel. */
+  onOpenQa: () => void;
 }) {
   const { chat, messages, findings } = detail;
   const listRef = useRef<HTMLDivElement>(null);
@@ -55,6 +58,13 @@ export function ChatRoom({
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className="text-base font-semibold">{chat.agent.name}</h2>
           <span className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenQa}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 2xl:hidden"
+            >
+              QA result{findings.length ? ` (${findings.length})` : ''}
+            </button>
             {chat.icxLink && (
               <a
                 href={chat.icxLink}
