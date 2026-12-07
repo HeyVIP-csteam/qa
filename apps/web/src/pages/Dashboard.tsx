@@ -1,5 +1,5 @@
 import { CATEGORY_LABELS, businessDay } from '@icx/shared';
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Gauge, MessagesSquare, Minus, RefreshCw, ShieldCheck, UserCheck, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Gauge, MessagesSquare, Minus, ShieldCheck, UserCheck, XCircle } from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts';
 import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent';
@@ -184,8 +184,6 @@ export function Dashboard() {
   const { user, can } = useAuth();
   const [range, setRange] = useState({ from: today(), to: today() });
   const [trend, setTrend] = useState<DashboardData['trend'] | null>(null);
-  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
-  const [reload, setReload] = useState(0);
   const [teamId, setTeamId] = useState('');
   const [agentId, setAgentId] = useState('');
   const [draft, setDraft] = useState({ from: today(), to: today(), teamId: '', agentId: '' });
@@ -212,7 +210,6 @@ export function Dashboard() {
     api<DashboardData>(`/dashboard?${qs}`).then(
       (d) => {
         setData(d);
-        setLoadedAt(new Date());
       },
       (e) => setError(errorMessage(e)),
     );
@@ -221,7 +218,7 @@ export function Dashboard() {
       const t = new URLSearchParams({ from: shiftDay(range.to, -6), to: range.to, ...(teamId ? { teamId } : {}), ...(agentId ? { agentId } : {}) });
       api<DashboardData>(`/dashboard?${t}`).then((d) => setTrend(d.trend), () => setTrend(null));
     } else setTrend(null);
-  }, [range, teamId, agentId, reload]);
+  }, [range, teamId, agentId]);
 
   const singleDay = range.from === range.to;
   const which = presetOf(range);
@@ -243,19 +240,7 @@ export function Dashboard() {
     <div className="space-y-6 p-8">
       <PageHeader
         title="Dashboard"
-        description={`${singleDay ? longDay(range.from) : `${longDay(range.from)} – ${longDay(range.to)}`} · ${user?.role === 'team_leader' ? 'your team only' : 'all teams'} · dates in UTC`}
-        actions={
-          <div className="flex items-center gap-3">
-            {loadedAt && <span className="text-xs text-slate-500">Updated {loadedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>}
-            <button
-              type="button"
-              onClick={() => setReload((n) => n + 1)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <RefreshCw className="size-4" /> Refresh
-            </button>
-          </div>
-        }
+        description={`${singleDay ? longDay(range.from) : `${longDay(range.from)} – ${longDay(range.to)}`} · ${user?.role === 'team_leader' ? 'your team only' : 'all teams'} · dates in GMT+8`}
       />
 
       {/* Filters: labelled fields, applied as soon as one changes */}
