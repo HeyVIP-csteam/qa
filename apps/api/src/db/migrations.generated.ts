@@ -189,5 +189,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "ALTER TABLE teams ADD COLUMN workspace TEXT",
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_icx_team_id ON teams (icx_team_id)"
     ]
+  },
+  {
+    "name": "0018_agent_email.sql",
+    "queries": [
+      "-- Agent e-mail from ICX (read by \"Sync teams from ICX\"), shown on Agents & Teams instead of the Agent ID.\nALTER TABLE agents ADD COLUMN email TEXT;"
+    ]
   }
 ];

@@ -8,6 +8,7 @@ interface Agent {
   id: string;
   agentCode: string;
   name: string;
+  email: string | null;
   teamId: string | null;
   teamName: string | null;
   supervisorUserId: string | null;
@@ -141,10 +142,10 @@ export function Agents() {
       {notice && <Alert tone="success">{notice}</Alert>}
 
       <FilterPanel onSearch={() => setFilters(draft)}>
-          <FilterField label="Agent name or ID">
+          <FilterField label="Agent name or email">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" />
-              <Input placeholder="Name or Agent ID" className="pl-8" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
+              <Input placeholder="Name, email or Agent ID" className="pl-8" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
             </div>
           </FilterField>
           {currencies.length > 0 && (
@@ -221,8 +222,8 @@ export function Agents() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
-                <th className="px-4 py-3 font-medium">Agent ID</th>
                 <th className="px-4 py-3 font-medium">Name</th>
+                <th className="px-4 py-3 font-medium">Email</th>
                 <th className="px-4 py-3 font-medium">Team</th>
                 <th className="px-4 py-3 font-medium">Supervisor</th>
                 <th className="px-4 py-3 font-medium">Status</th>
@@ -232,8 +233,10 @@ export function Agents() {
             <tbody className="divide-y divide-slate-100">
               {agents.map((a) => (
                 <tr key={a.id} className={a.status === 'inactive' ? 'text-slate-400' : ''}>
-                  <td className="px-4 py-2.5 font-mono text-xs">{a.agentCode}</td>
-                  <td className="px-4 py-2.5 font-medium">{a.name}</td>
+                  <td className="px-4 py-2.5 font-medium" title={`Agent ID: ${a.agentCode}`}>
+                    {a.name}
+                  </td>
+                  <td className="px-4 py-2.5 text-slate-600">{a.email ?? '—'}</td>
                   <td className="px-4 py-2.5">{a.teamName ?? '—'}</td>
                   <td className="px-4 py-2.5">{a.supervisorName ?? '—'}</td>
                   <td className="px-4 py-2.5">

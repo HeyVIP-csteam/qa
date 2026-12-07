@@ -57,9 +57,9 @@ describe('Sync teams from ICX', () => {
       name: 'CX',
       brand: 'India',
       members: [
-        { id: 'ag-a', name: 'Darsh' },
-        { id: 'ag-b', name: 'Lavanya' },
-        { id: 'not-in-qa', name: 'Mon C' },
+        { id: 'ag-a', name: 'Darsh', email: 'ag-a@x' },
+        { id: 'ag-b', name: 'Lavanya', email: 'ag-b@x' },
+        { id: 'not-in-qa', name: 'Mon C', email: 'not-in-qa@x' },
       ],
     });
   });
@@ -80,6 +80,7 @@ describe('Sync teams from ICX', () => {
     // The team added by hand ("PYT") was linked, not duplicated.
     expect((teams.results.find((t) => t.name === 'PYT') as { id: string }).id).toBe('t-hand');
 
+    expect(await env.DB.prepare(`SELECT email FROM agents WHERE id = 'A'`).first()).toEqual({ email: 'ag-a@x' });
     const agents = await env.DB.prepare(`SELECT a.agent_code AS code, a.name, t.name AS team FROM agents a LEFT JOIN teams t ON t.id = a.team_id WHERE a.id IN ('A','B','C') ORDER BY a.agent_code`).all();
     expect(agents.results).toEqual([
       { code: 'ag-a', name: 'Darsh', team: 'CX' },

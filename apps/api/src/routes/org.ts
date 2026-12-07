@@ -143,11 +143,11 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
   if (q.workspace) add('t.workspace = ?', q.workspace);
   if (q.q) {
     args.push(`%${q.q}%`);
-    where.push(`(a.name LIKE ?${args.length} OR a.agent_code LIKE ?${args.length})`);
+    where.push(`(a.name LIKE ?${args.length} OR a.agent_code LIKE ?${args.length} OR a.email LIKE ?${args.length})`);
   }
 
   const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.agent_code AS agentCode, a.name, a.team_id AS teamId, t.name AS teamName,
+    `SELECT a.id, a.agent_code AS agentCode, a.name, a.email, a.team_id AS teamId, t.name AS teamName,
             a.supervisor_user_id AS supervisorUserId, s.name AS supervisorName, a.status
        FROM agents a
        LEFT JOIN teams t ON t.id = a.team_id

@@ -20,7 +20,7 @@ export interface IcxTeam {
   id: string;
   name: string;
   brand: string;
-  members: { id: string; name: string }[];
+  members: { id: string; name: string; email: string }[];
 }
 
 /** One team from the ICX response: {id, name, brand: {name}, members: [{id, member: {id, name}}]}. */
@@ -35,7 +35,7 @@ export function parseTeam(t: unknown): IcxTeam | null {
     if (!isObj(m)) continue;
     const u = isObj(m.member) ? m.member : isObj(m.user) ? m.user : null;
     const uid = normId(u ? u.id : (m.member_id ?? m.user_id));
-    if (uid) members.push({ id: uid, name: u ? String(u.name ?? '').trim() : '' });
+    if (uid) members.push({ id: uid, name: u ? String(u.name ?? '').trim() : '', email: u ? String(u.email ?? '').trim().slice(0, 200) : '' });
   }
   return { id, name: name.slice(0, 100), brand: brand.slice(0, 100), members };
 }
@@ -121,14 +121,14 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
 
   // Agents by their ICX ID; team members who are not agents yet are added.
   const { results: agents } = await db
-    .prepare(`SELECT id, agent_code AS code, name, team_id AS teamId FROM agents`)
-    .all<{ id: string; code: string; name: string; teamId: string | null }>();
+    .prepare(`SELECT id, agent_code AS code, name, team_id AS teamId, email FROM agents`)
+    .all<{ id: string; code: string; name: string; teamId: string | null; email: string | null }>();
   const agentByCode = new Map(agents.map((a) => [a.code, a]));
-  const teamsOfAgent = new Map<string, { icxTeamId: string; name: string }[]>();
+  const teamsOfAgent = new Map<string, { icxTeamId: string; name: string; email: string }[]>();
   for (const { team } of read) {
     for (const m of team.members) {
       const list = teamsOfAgent.get(m.id) ?? [];
-      if (!list.some((x) => x.icxTeamId === team.id)) list.push({ icxTeamId: team.id, name: m.name });
+      if (!list.some((x) => x.icxTeamId === team.id)) list.push({ icxTeamId: team.id, name: m.name, email: m.email });
       teamsOfAgent.set(m.id, list);
     }
   }
@@ -141,7 +141,9 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
       if (list.length > 1) result.agentsInSeveralTeams++;
       const name = (pick.name || code).slice(0, 100);
       statements.push(
-        db.prepare(`INSERT OR IGNORE INTO agents (id, agent_code, name, team_id, status) VALUES (?1, ?2, ?3, ?4, 'active')`).bind(crypto.randomUUID(), code.slice(0, 64), name, teamIdOf.get(pick.icxTeamId)!),
+        db
+          .prepare(`INSERT OR IGNORE INTO agents (id, agent_code, name, team_id, status, email) VALUES (?1, ?2, ?3, ?4, 'active', ?5)`)
+          .bind(crypto.randomUUID(), code.slice(0, 64), name, teamIdOf.get(pick.icxTeamId)!, pick.email || null),
       );
       result.agentsAdded++;
       continue;
@@ -160,8 +162,9 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
     const name = (pick.name || agent.name).slice(0, 100);
     if (teamId !== agent.teamId) result.agentsAssigned++;
     if (name !== agent.name) result.agentsRenamed++;
-    if (teamId !== agent.teamId || name !== agent.name) {
-      statements.push(db.prepare(`UPDATE agents SET team_id = ?2, name = ?3, updated_at = ?4 WHERE id = ?1`).bind(agent.id, teamId, name, now));
+    const email = list.find((x) => x.email)?.email || agent.email || null;
+    if (teamId !== agent.teamId || name !== agent.name || email !== agent.email) {
+      statements.push(db.prepare(`UPDATE agents SET team_id = ?2, name = ?3, email = ?4, updated_at = ?5 WHERE id = ?1`).bind(agent.id, teamId, name, email, now));
     }
 
   }
