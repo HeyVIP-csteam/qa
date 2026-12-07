@@ -375,6 +375,13 @@ function DefinitionForm({ type, def, onChange }: { type: RuleType; def: Def; onC
           <Field label="Within the next … agent replies">
             <Input type="number" min={1} max={10} value={Number(def.withinAgentMessages ?? 3)} onChange={(e) => set('withinAgentMessages')(Number(e.target.value))} />
           </Field>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 size-4 accent-brand-600" checked={def.skipIfDetailsGiven === true} onChange={(e) => set('skipIfDetailsGiven')(e.target.checked)} />
+            <span>
+              Skip when the player already gave their details
+              <span className="block text-xs text-slate-500">Username, an ID on its own, or a screenshot in the chat: the agent does not need to ask again.</span>
+            </span>
+          </label>
         </>
       );
     case 'sequence': {

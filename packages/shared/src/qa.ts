@@ -84,15 +84,39 @@ export function looksLikeBot(agentCode: string, name: string): boolean {
  * The player's username, from what the customer typed in the chat or a workflow form
  * ("Please input your Betvisa Username: La4too"). null when the chat does not contain one.
  */
-export function customerUsernameFrom(messages: { sender: string; content: string }[]): string | null {
+export function customerUsernameFrom(messages: readonly { sender: string; content: string }[]): string | null {
   // "Username: La4too" / "Please input your Crickex Username: Lingappalinga" (with a colon), or
   // "Username afaq112233" (no colon: then the name must contain a digit, so ordinary words are not taken).
   const withColon = /user\s*-?\s*name[^:：\n]{0,60}[:：]\s*@?([A-Za-z0-9][A-Za-z0-9_.@\-]{1,59})/i;
   const noColon = /user\s*-?\s*name\s+(?:is\s+)?@?([A-Za-z0-9_.@\-]*\d[A-Za-z0-9_.@\-]*)/i;
-  for (const m of messages) {
+  const asksForIt = /user\s*-?\s*name|user\s*id|player\s*id|account\s*(?:id|name)|login\s*id/i;
+  const oneWord = /^\s*@?([A-Za-z0-9][A-Za-z0-9_.@\-]{1,59})\s*$/;
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]!;
     if (m.sender !== 'customer') continue;
     const hit = withColon.exec(m.content) ?? noColon.exec(m.content);
     if (hit && hit[1]!.length >= 2) return hit[1]!.slice(0, 60);
+    // A one-word answer right after the bot / workflow / agent asked for the username.
+    const bare = oneWord.exec(m.content);
+    if (bare && /\d/.test(bare[1]!)) {
+      const asked = messages.slice(Math.max(0, i - 4), i).some((p) => p.sender !== 'customer' && asksForIt.test(p.content));
+      if (asked) return bare[1]!;
+    }
   }
   return null;
+}
+
+/**
+ * Whether the customer already gave their details in the chat: a username (see above), an ID-like
+ * word on its own (letters and digits, e.g. "malikmubashir11"), or a screenshot / file.
+ */
+export function customerGaveDetails(messages: readonly { sender: string; content: string }[]): boolean {
+  if (customerUsernameFrom(messages)) return true;
+  return messages.some(
+    (m) =>
+      m.sender === 'customer' &&
+      (/^\s*@?[A-Za-z0-9_.\-]*\d[A-Za-z0-9_.\-]*\s*$/.test(m.content) && m.content.trim().length >= 5
+        ? true
+        : /\[(?:image|file|attachment)\]/i.test(m.content)),
+  );
 }

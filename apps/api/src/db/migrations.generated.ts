@@ -233,5 +233,13 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Usernames written without a colon (\"Username afaq112233\") are recognised now: look again in the\n-- chats that have none yet (filled in automatically right after this update).\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('customer_username_backfill', '1');"
     ]
+  },
+  {
+    "name": "0023_withdrawal_id_details_given.sql",
+    "queries": [
+      "-- \"Ask for the withdrawal ID first\": not needed when the player already gave their details\n-- (username, an ID on its own, or a screenshot). Rule set is republished right after this update.\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json, '$.skipIfDetailsGiven', json('true')),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE rule_type = 'trigger_response' AND status != 'retired' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F1-018' OR lower(title) LIKE 'ask for the withdrawal id%')",
+      "-- One-word usernames given after the bot asked for them are recognised now: look again.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('customer_username_backfill', '1')",
+      "-- Chats that got this finding (and nobody reviewed yet) are checked again right after this update.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_rule_codes', 'SOP-F1-018')"
+    ]
   }
 ];

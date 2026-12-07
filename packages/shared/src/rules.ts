@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import { detectLanguage, romanizedLanguage } from './canonical';
+import { customerGaveDetails } from './qa';
 import type { ChatMessage, FindingType, RuleType, Severity } from './enums';
 
 const phrase = z.string().trim().min(1).max(200);
@@ -43,6 +44,8 @@ export const RULE_DEFINITION_SCHEMAS = {
     /** One of these must appear in the agent's next replies. */
     responses: phrases,
     withinAgentMessages: z.number().int().min(1).max(10).default(3),
+    /** Skip when the customer already gave their details (username / ID / screenshot): no need to ask. */
+    skipIfDetailsGiven: z.boolean().default(false),
   }),
   sequence: z.object({
     steps: z.array(z.object({ label: z.string().trim().min(1).max(100), phrases })).min(2).max(8),
@@ -295,6 +298,7 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
     }
     case 'trigger_response': {
       const d = rule.definition as RuleDefinition<'trigger_response'>;
+      if (d.skipIfDetailsGiven && customerGaveDetails(messages)) break;
       let coveredUntil = -1;
       messages.forEach((m, i) => {
         if (m.sender !== 'customer' || i <= coveredUntil) return;

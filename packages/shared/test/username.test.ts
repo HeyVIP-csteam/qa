@@ -27,3 +27,24 @@ describe('business day and bots', () => {
     expect(looksLikeBot('x', 'Lavanya')).toBe(false);
   });
 });
+
+describe('details the customer already gave', () => {
+  it('reads a one-word answer to a username question, and skips "ask for the ID" when details are given', async () => {
+    const { customerGaveDetails, evaluateChat } = await import('../src');
+    const msgs = [
+      { seq: 1, sender: 'workflow', senderName: 'w', content: 'Please input your username', sentAt: '2026-12-07T08:40:00Z' },
+      { seq: 2, sender: 'customer', senderName: 'c', content: 'malikmubashir11', sentAt: '2026-12-07T08:41:00Z' },
+      { seq: 3, sender: 'customer', senderName: 'c', content: 'Withdrawal Pending', sentAt: '2026-12-07T08:42:00Z' },
+      { seq: 4, sender: 'agent', senderName: 'a', content: 'Dear Sir, checking, please wait', sentAt: '2026-12-07T08:43:00Z' },
+    ] as never[];
+    expect(customerUsernameFrom(msgs)).toBe('malikmubashir11');
+    expect(customerGaveDetails(msgs)).toBe(true);
+    const rule = (skip: boolean) => ({
+      id: 'r', ruleCode: 'SOP-F1-018', title: 'Ask for the withdrawal ID first', sopDefined: true, category: 'incorrect_process', severity: 'major',
+      ruleType: 'trigger_response', definition: { triggers: ['withdrawal pending'], responses: ['withdrawal id'], withinAgentMessages: 3, skipIfDetailsGiven: skip }, recommendedReply: null,
+    });
+    const t = { pass: 85, review: 60, passSampleRate: 0, repeatMistakeThreshold: 3 } as never;
+    expect(evaluateChat([rule(false)] as never, msgs, t).findings).toHaveLength(1);
+    expect(evaluateChat([rule(true)] as never, msgs, t).findings).toHaveLength(0);
+  });
+});
