@@ -110,6 +110,7 @@ orgRoutes.delete('/teams/:id', requirePermission('agents.manage'), async (c) => 
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE agents SET team_id = NULL, updated_at = ?2 WHERE team_id = ?1`).bind(id, nowIso()),
     c.env.DB.prepare(`UPDATE users SET team_id = NULL WHERE team_id = ?1`).bind(id),
+    c.env.DB.prepare(`UPDATE daily_stats SET team_id = NULL WHERE team_id = ?1`).bind(id),
     c.env.DB.prepare(`DELETE FROM teams WHERE id = ?1`).bind(id),
     auditStatement(c, 'team.deleted', 'team', id, t),
   ]);
@@ -210,6 +211,8 @@ orgRoutes.patch('/agents/:id', requirePermission('agents.manage'), async (c) => 
       input.status ?? a.status,
       nowIso(),
     ),
+    // Reports count by team from daily_stats: past results follow the agent into the new team.
+    c.env.DB.prepare(`UPDATE daily_stats SET team_id = ?2 WHERE agent_id = ?1`).bind(id, input.teamId === undefined ? a.team_id : input.teamId),
     auditStatement(c, 'agent.updated', 'agent', id, { before: a, after: input }),
   ]);
   return c.json({ ok: true });

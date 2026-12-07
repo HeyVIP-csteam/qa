@@ -163,7 +163,10 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
     if (teamId !== agent.teamId || name !== agent.name) {
       statements.push(db.prepare(`UPDATE agents SET team_id = ?2, name = ?3, updated_at = ?4 WHERE id = ?1`).bind(agent.id, teamId, name, now));
     }
+
   }
 
+  // Reports count by team from daily_stats: past results follow each agent into their current team.
+  statements.push(db.prepare(`UPDATE daily_stats SET team_id = (SELECT a.team_id FROM agents a WHERE a.id = daily_stats.agent_id)`));
   return { result, statements };
 }

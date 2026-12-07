@@ -86,6 +86,12 @@ describe('Sync teams from ICX', () => {
       { code: 'ag-b', name: 'Lavanya', team: 'India' }, // most chats in India
       { code: 'ag-c', name: 'Vrithika', team: 'India' },
     ]);
+    // Past results move with the agent: Team performance counts Lavanya's stats under India.
+    await env.DB.prepare(`INSERT OR REPLACE INTO daily_stats (date, agent_id, team_id, chats) VALUES ('2026-12-06', 'B', NULL, 3)`).run();
+    await env.DB.prepare(`UPDATE agents SET team_id = NULL WHERE id = 'B'`).run();
+    await env.DB.batch((await syncTeams({ ...env, PASSWORD_PEPPER: PEPPER }, { fetch: fakeIcx().fetch })).statements);
+    expect(await env.DB.prepare(`SELECT t.name FROM daily_stats d JOIN teams t ON t.id = d.team_id WHERE d.agent_id = 'B'`).first()).toEqual({ name: 'India' });
+
     // Team members who had no chats yet are added as agents, in their team.
     expect(await env.DB.prepare(`SELECT a.name, t.name AS team FROM agents a JOIN teams t ON t.id = a.team_id WHERE a.agent_code = 'not-in-qa'`).first()).toEqual({ name: 'Mon C', team: 'CX' });
 
