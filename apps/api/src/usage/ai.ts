@@ -92,7 +92,7 @@ export async function guardedRomanisedTranslate(ai: AiBinding | undefined, guard
     const r = await llmTranslateOnce(ai, guard, p, target, attempt === 2);
     if (r.status !== 'translated') return r;
     neurons += r.neurons;
-    if (isInLanguage(r.text, p.targetLang)) return { ...r, neurons };
+    if (isInLanguage(r.text, p.targetLang) && !looksBroken(r.text, p.text)) return { ...r, neurons };
   }
   return { status: 'unavailable', reason: 'PROVIDER_ERROR', detail: `the model did not answer in ${target}` };
 }
@@ -146,4 +146,40 @@ async function llmTranslateOnce(ai: AiBinding, guard: UsageGuard, p: Omit<Transl
     // Cloudflare's own error text, so the cause can be seen on the page (no message content is in it).
     return { status: 'unavailable', reason: 'PROVIDER_ERROR', detail: (err instanceof Error ? err.message : String(err)).slice(0, 200) };
   }
+}
+
+/**
+ * A translation that went wrong: the same character / emoji or word repeated over and over, or far
+ * longer than the original (the small translation model sometimes loops, e.g. on Kannada with emojis).
+ */
+export function looksBroken(output: string, input = ''): boolean {
+  const t = output.trim();
+  if (!t) return false;
+  if (/(\S)(?:\s*\1){7,}/u.test(t)) return true; // 😊😊😊😊😊😊😊😊 / ♡♡♡♡…
+  if (/\b(\w{2,})\b(?:\W+\1\b){4,}/iu.test(t)) return true; // the same word 5+ times in a row
+  if (input && t.length > input.length * 3 + 60) return true;
+  return false;
+}
+
+/** Emojis and symbols out of the text sent to the model (they make the small model loop); text stays as is. */
+export function textForModel(s: string): string {
+  return s
+    .replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Translate one message: romanised Hindi / Urdu and scripts the small model handles badly go to the
+ * instruction model; everything else to the translation model, with the instruction model as a
+ * fallback when the result is broken or not in the target language.
+ */
+export async function translateMessage(ai: AiBinding | undefined, guard: UsageGuard, p: TranslateParams & { sourceLang: string }): Promise<TranslateOutcome> {
+  const clean = textForModel(p.text) || p.text;
+  if (p.sourceLang === 'roman') return guardedRomanisedTranslate(ai, guard, { ...p, text: clean });
+  const r = await guardedTranslate(ai, guard, { ...p, text: clean });
+  if (r.status !== 'translated') return r;
+  if (!looksBroken(r.text, clean) && isInLanguage(r.text, p.targetLang)) return r;
+  const again = await guardedRomanisedTranslate(ai, guard, { ...p, text: clean });
+  return again.status === 'translated' ? { ...again, neurons: again.neurons + r.neurons } : again;
 }

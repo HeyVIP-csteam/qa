@@ -241,5 +241,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- One-word usernames given after the bot asked for them are recognised now: look again.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('customer_username_backfill', '1')",
       "-- Chats that got this finding (and nobody reviewed yet) are checked again right after this update.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_rule_codes', 'SOP-F1-018')"
     ]
+  },
+  {
+    "name": "0024_media_links_and_recheck.sql",
+    "queries": [
+      "-- 1. Chats whose pictures / voice messages / files were stored without their link are read again\n--    (the new version replaces the stored one and is checked again; reviewed chats are kept).\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_media', '1')",
+      "-- 2. The spam check no longer counts voice messages / pictures, and \"anything else?\" is not expected\n--    after \"Are you still connected?\" got no answer: chats with those findings are checked again.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes', COALESCE(group_concat(DISTINCT rule_code), '')\n  FROM sop_rules\n WHERE status != 'retired' AND definition_json IS NOT NULL\n   AND (rule_type = 'message_hygiene' OR (rule_type = 'required_phrase' AND json_extract(definition_json, '$.scope') = 'last'))"
+    ]
   }
 ];

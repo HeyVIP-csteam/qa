@@ -60,6 +60,44 @@ export function plainText(s: string): string {
     .trim();
 }
 
+const AUDIO_URL = /\.(ogg|oga|opus|mp3|m4a|aac|wav|amr|webm)(\?|$)/i;
+const VIDEO_URL = /\.(mp4|mov|m4v|3gp|mkv)(\?|$)/i;
+const MEDIA_KEYS = ['attachments', 'attachment', 'files', 'file', 'media', 'medias', 'url', 'file_url', 'fileUrl', 'media_url', 'mediaUrl', 'src', 'link', 'path', 'payload', 'data', 'metadata', 'extra', 'content'];
+
+/**
+ * The picture / voice / video / file a message carries, with its link, e.g. { label: '[voice]', url }.
+ * Only the message's own media fields are searched (never avatars or profile pictures).
+ */
+export function mediaOf(m: unknown): { label: string; url: string } | null {
+  if (!isObj(m)) return null;
+  const urls: string[] = [];
+  for (const k of MEDIA_KEYS) {
+    let v = m[k];
+    if (typeof v === 'string' && /^\s*[[{]/.test(v)) v = safeJson(v);
+    urls.push(...findUrls(stripAvatars(v), 0));
+    if (urls.length) break;
+  }
+  const url = urls[0];
+  if (!url) return null;
+  const type = String(m.type ?? m.message_type ?? m.content_type ?? m.media_type ?? '').toLowerCase();
+  const label =
+    /image|photo|picture|sticker/.test(type) || IMAGE_URL.test(url) ? '[image]'
+    : /audio|voice/.test(type) || AUDIO_URL.test(url) ? '[voice]'
+    : /video/.test(type) || VIDEO_URL.test(url) ? '[video]'
+    : '[file]';
+  return { label, url };
+}
+function stripAvatars(v: unknown, depth = 0): unknown {
+  if (depth > 4 || v == null) return v;
+  if (Array.isArray(v)) return v.map((x) => stripAvatars(x, depth + 1));
+  if (!isObj(v)) return v;
+  return Object.fromEntries(
+    Object.entries(v)
+      .filter(([k]) => !/avatar|profile|photo_url|picture_url|icon|logo|thumbnail_of_sender|sender|user|customer|agent|admin|bot/i.test(k))
+      .map(([k, x]) => [k, stripAvatars(x, depth + 1)]),
+  );
+}
+
 /** What to show when a message has no text (photo, sticker, file …). */
 export function attachmentLabel(m: unknown): string {
   if (!isObj(m)) return '[attachment]';

@@ -8,6 +8,7 @@ import { applyNextMigration, migrationStatus } from './migrate';
 import { backfillUsernamesIfPending } from '../icx/usernames';
 import { rebuildStatsIfPending } from '../qa/rebuild';
 import { recheckRulesIfPending } from '../qa/recheck-rules';
+import { rereadMediaIfPending } from '../icx/sync';
 import { publishRuleSet } from '../sop/publish';
 
 let ready = false; // per isolate: checked once, then free
@@ -54,6 +55,7 @@ async function update(db: D1Database) {
   await rebuildStatsIfPending(db);
   await backfillUsernamesIfPending(db);
   await recheckRulesIfPending(db);
+  await rereadMediaIfPending(db);
   ready = true;
 }
 

@@ -43,8 +43,38 @@ describe('details the customer already gave', () => {
       id: 'r', ruleCode: 'SOP-F1-018', title: 'Ask for the withdrawal ID first', sopDefined: true, category: 'incorrect_process', severity: 'major',
       ruleType: 'trigger_response', definition: { triggers: ['withdrawal pending'], responses: ['withdrawal id'], withinAgentMessages: 3, skipIfDetailsGiven: skip }, recommendedReply: null,
     });
-    const t = { pass: 85, review: 60, passSampleRate: 0, repeatMistakeThreshold: 3 } as never;
+    const t = (await import('../src')).DEFAULT_QA_THRESHOLDS;
     expect(evaluateChat([rule(false)] as never, msgs, t).findings).toHaveLength(1);
     expect(evaluateChat([rule(true)] as never, msgs, t).findings).toHaveLength(0);
+  });
+});
+
+describe('spam check', () => {
+  it('does not count voice messages, pictures or files as the same message', async () => {
+    const { evaluateChat } = await import('../src');
+    const a = (seq: number, content: string) => ({ seq, sender: 'agent', senderName: 'a', content, sentAt: `2026-12-07T09:1${seq}:00Z` });
+    const rule = { id: 'r', ruleCode: 'SOP-F1-011', title: 'No spam', sopDefined: true, category: 'unprofessional_communication', severity: 'minor', ruleType: 'message_hygiene', definition: { checks: ['duplicate'], duplicateTimes: 3 }, recommendedReply: null };
+    const t = (await import('../src')).DEFAULT_QA_THRESHOLDS;
+    const media = [a(1, '[voice]'), a(2, '[attachment]'), a(3, '[voice]'), a(4, '[voice] https://x.test/a.ogg'), a(5, '[image] https://x.test/b.png')];
+    expect(evaluateChat([rule] as never, media as never, t).findings).toHaveLength(0);
+    const text = [a(1, 'Please wait'), a(2, 'Please wait'), a(3, 'Please wait')];
+    expect(evaluateChat([rule] as never, text as never, t).findings).toHaveLength(1);
+  });
+});
+
+describe('closing after no reply', () => {
+  it('does not expect "anything else" when the agent asked if the customer is still connected and got no answer', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-07T09:${10 + seq}:00Z` });
+    const close = { id: 'c', ruleCode: 'SOP-F1-002', title: 'Ask anything else before closing', sopDefined: true, category: 'missing_closing', severity: 'minor', ruleType: 'required_phrase', definition: { phrases: ['anything else'], scope: 'last' }, recommendedReply: null };
+    const chat = [
+      m(1, 'customer', 'Sar aap Jo hai na hamari help karo'),
+      m(2, 'agent', 'Sorry sir apne koi jawab nhi dya. Kya ap abi bi connected hen?'),
+      m(3, 'agent', 'Dear Sir, ap reply nhi kr rhy, mujhy ya chat close krna ho gai. Shukriya!'),
+    ];
+    expect(evaluateChat([close] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
+    // The customer answered after the check: the closing wording is expected again.
+    const answered = [...chat.slice(0, 2), m(3, 'customer', 'yes'), m(4, 'agent', 'Thank you sir, bye')];
+    expect(evaluateChat([close] as never, answered as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(1);
   });
 });

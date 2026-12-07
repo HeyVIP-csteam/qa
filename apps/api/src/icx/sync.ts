@@ -34,6 +34,7 @@ import {
   assignNoticeName,
   assigneeName,
   attachmentLabel,
+  mediaOf,
   botName,
   channelOf,
   teamOf,
@@ -506,7 +507,11 @@ export async function readOne(
     if (x.unresolved) unresolved++;
     // Form answers are read from customer messages only (bot/workflow messages carry the form definition).
     const form = x.sender === 'customer' && mayHoldForm(x.m) ? formAnswers(x.m) : '';
-    const body = plainText(extractText(x.m)) || attachmentLabel(x.m);
+    // Pictures, voice messages, videos and files keep their link, so they can be shown / played.
+    const media = mediaOf(x.m);
+    const textPart = plainText(extractText(x.m));
+    const mediaPart = media ? `${media.label} ${media.url}` : '';
+    const body = textPart && !textPart.includes(media?.url ?? '\u0000') ? (mediaPart ? `${textPart}\n${mediaPart}` : textPart) : mediaPart || textPart || attachmentLabel(x.m);
     const text = form ? `📋 Form submitted\n${form}` : x.sender === 'customer' && isMenuChoice(x.m) && body ? `🔘 ${body}` : body;
     const name =
       x.sender === 'agent' ? senderName(x.m) || names.get(actorIds(x.m)[0] ?? '') || agentName
@@ -654,4 +659,17 @@ async function backfillStep(
   else ws.offset += LIST_PAGE_SIZE;
   finalStmts.push(saveBackfillStatement(db, job.workspaces.length ? job : null));
   void now;
+}
+
+/** One-time: chats whose media were stored without a link ("[voice]", "[attachment]" …) are read again. */
+export async function rereadMediaIfPending(db: D1Database): Promise<void> {
+  const flag = await db.prepare(`SELECT value FROM icx_state WHERE key = 'reread_media'`).first<{ value: string }>();
+  if (flag?.value !== '1') return;
+  await queueReread(
+    db,
+    300,
+    `(messages_json LIKE '%"[voice]"%' OR messages_json LIKE '%"[attachment]"%' OR messages_json LIKE '%"[image]"%'
+      OR messages_json LIKE '%"[file]"%' OR messages_json LIKE '%"[video]"%')`,
+  );
+  await db.prepare(`DELETE FROM icx_state WHERE key = 'reread_media'`).run();
 }

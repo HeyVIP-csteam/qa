@@ -215,18 +215,26 @@ export function ChatRoom({
   );
 }
 
-/** Message text; "[image] https://…" (form uploads) is shown as a picture, "[file] https://…" as a link. */
+/** Message text; "[image] https://…" is shown as a picture, "[voice] …" as a player, "[video] …" as a video, "[file] …" as a link. */
 function Content({ text }: { text: string }) {
-  const parts = text.split(/(\[(?:image|file)\] https:\/\/\S+)/g);
+  const parts = text.split(/(\[(?:image|file|voice|video|attachment)\] https:\/\/\S+)/g);
   return (
     <>
       {parts.map((p, i) => {
-        const m = /^\[(image|file)\] (https:\/\/\S+)$/.exec(p);
+        const m = /^\[(image|file|voice|video|attachment)\] (https:\/\/\S+)$/.exec(p);
         if (!m) return <Fragment key={i}>{p}</Fragment>;
-        return m[1] === 'image' ? (
-          <ImagePreview key={i} src={m[2]!} />
-        ) : (
-          <a key={i} href={m[2]} target="_blank" rel="noreferrer" className="text-brand-700 underline">
+        const [, kind, url] = m as unknown as [string, string, string];
+        if (kind === 'image' || (kind === 'attachment' && /\.(png|jpe?g|gif|webp|heic|bmp)(\?|$)/i.test(url))) return <ImagePreview key={i} src={url} />;
+        if (kind === 'voice')
+          return (
+            <span key={i} className="my-1 block">
+              <span className="mb-0.5 block text-[11px] text-slate-500">Voice message</span>
+              <audio controls preload="none" src={url} className="h-9 max-w-full" />
+            </span>
+          );
+        if (kind === 'video') return <video key={i} controls preload="none" src={url} className="my-1 block max-h-64 max-w-full rounded-md border border-slate-200" />;
+        return (
+          <a key={i} href={url} target="_blank" rel="noreferrer" className="text-brand-700 underline">
             Open file
           </a>
         );

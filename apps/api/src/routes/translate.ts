@@ -5,7 +5,7 @@ import type { AppEnv } from '../env';
 import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { HttpError, body } from '../lib/http';
 import { UsageGuard } from '../usage/guard';
-import { guardedRomanisedTranslate, guardedTranslate, isInLanguage } from '../usage/ai';
+import { isInLanguage, looksBroken, translateMessage } from '../usage/ai';
 import { TRANSLATION_TARGETS, getTranslationSettings } from './settings';
 
 /**
@@ -25,7 +25,8 @@ export const TARGET_CODES: Record<(typeof TRANSLATION_TARGETS)[number], string> 
 /** Languages the translation model reads (detected by script). Romanised Hindi / Urdu go to the instruction model instead. */
 const SOURCE_OK = new Set(['en', 'zh', 'ja', 'ko', 'vi', 'th', 'hi', 'bn', 'pa', 'ta', 'kn', 'ur', 'roman']);
 /** Scripts the translation model does not know (Telugu): they go to the instruction model, like romanised text. */
-const LLM_SCRIPTS = new Set(['te']);
+// Scripts the small translation model handles badly (it loops or answers nonsense): the instruction model translates them.
+const LLM_SCRIPTS = new Set(['te', 'kn']);
 export const BATCH = 12;
 const MAX_CHARS = 2000;
 
@@ -46,7 +47,7 @@ export function plan(messages: ChatMessage[], target: string, done: Record<strin
   const skipped: Record<string, 'same_language' | 'no_text' | 'not_supported'> = {};
   for (const m of messages) {
     // A stored translation that is not in the target language (an old model answered in romanised Hindi) is done again.
-    if (done[m.seq] !== undefined && (done[m.seq] === '' || isInLanguage(done[m.seq]!, target) || !/\p{L}{3}/u.test(done[m.seq]!))) continue;
+    if (done[m.seq] !== undefined && (done[m.seq] === '' || ((isInLanguage(done[m.seq]!, target) || !/\p{L}{3}/u.test(done[m.seq]!)) && !looksBroken(done[m.seq]!, m.content)))) continue;
     if (done[m.seq] !== undefined) delete done[m.seq];
     const text = m.content.trim();
     if (!text || /^\[[a-z ]{2,30}\]$/i.test(text) || !/\p{L}/u.test(text)) {
@@ -106,7 +107,7 @@ translateRoutes.post('/:id/translate', ...guardMw, async (c) => {
   let stop: { status: 'paused' | 'unavailable'; reason: string; resetsAt?: string; detail?: string } | null = null;
   for (const { m, source } of todo.slice(0, BATCH)) {
     const params = { text: m.content.slice(0, MAX_CHARS), targetLang: code, userId: user.id, perUserDailyNeurons: settings.perUserDailyNeurons };
-    const r = source === 'roman' ? await guardedRomanisedTranslate(c.env.AI, guard, params) : await guardedTranslate(c.env.AI, guard, { ...params, sourceLang: source });
+    const r = await translateMessage(c.env.AI, guard, { ...params, sourceLang: source });
     if (r.status !== 'translated') {
       stop = r.status === 'paused' ? { status: 'paused', reason: r.reason, resetsAt: r.resetsAt } : { status: 'unavailable', reason: r.reason, detail: r.detail };
       break;

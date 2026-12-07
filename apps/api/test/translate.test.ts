@@ -128,3 +128,12 @@ describe('translate one message on request', () => {
     expect(r.translations['2']).toBe('Brother, the money has not come');
   });
 });
+
+describe('broken translations', () => {
+  it('spots a translation that loops', async () => {
+    const { looksBroken, textForModel } = await import('../src/usage/ai');
+    expect(looksBroken('“Thank you Crickex! 😊😊😊😊😊😊😊😊😊😊😊 ♡♡♡♡♡♡♡♡♡♡♡♡', 'ಪ್ರಿಯ ಆಟಗಾರರೇ, Crickex ಆನ್‌ಲೈನ್ ಗ್ರಾಹಕ ಸೇವೆಗೆ ಸ್ವಾಗತ!')).toBe(true);
+    expect(looksBroken('Remember, player! After you request a withdrawal it can take 4 to 24 hours.', 'x'.repeat(60))).toBe(false);
+    expect(textForModel('👋 Dear player 😊🍀 welcome!')).toBe('Dear player welcome!');
+  });
+});

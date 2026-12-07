@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../src/app';
 import { IcxClient } from '../src/icx/client';
-import { formAnswers, isMenuChoice, mayHoldForm, resolveSide, senderTypeFor, plainText, summarizeFields } from '../src/icx/extract';
+import { formAnswers, mediaOf, isMenuChoice, mayHoldForm, resolveSide, senderTypeFor, plainText, summarizeFields } from '../src/icx/extract';
 import { STATE_KEYS, openJson, sealJson } from '../src/icx/secrets';
 import { queueReread, runSync, saveBackfillStatement } from '../src/icx/sync';
 import { loginAs, req } from './auth-helpers';
@@ -425,5 +425,14 @@ describe('reading: GMT+8 days, newer versions, read again, past period', () => {
     const ids = await env.DB.prepare(`SELECT external_chat_id AS id FROM chat_sessions WHERE source = 'icx'`).all();
     expect(ids.results).toEqual([{ id: 'P-in' }]);
     expect(await env.DB.prepare(`SELECT 1 FROM icx_state WHERE key = 'backfill_job'`).first()).toBeNull();
+  });
+});
+
+describe('media links', () => {
+  it('keeps the link of a voice message, picture or file, never an avatar', () => {
+    expect(mediaOf({ type: 'audio', attachments: [{ url: 'https://cdn.test/v/123.ogg' }], sender: { avatar: 'https://cdn.test/a.png' } })).toEqual({ label: '[voice]', url: 'https://cdn.test/v/123.ogg' });
+    expect(mediaOf({ type: 'image', content: JSON.stringify({ url: 'https://cdn.test/p/1.jpg' }) })).toEqual({ label: '[image]', url: 'https://cdn.test/p/1.jpg' });
+    expect(mediaOf({ type: 'file', file_url: 'https://cdn.test/f/statement.pdf' })).toEqual({ label: '[file]', url: 'https://cdn.test/f/statement.pdf' });
+    expect(mediaOf({ type: 'text', content: 'hello', sender: { avatar: 'https://cdn.test/a.png' } })).toBeNull();
   });
 });

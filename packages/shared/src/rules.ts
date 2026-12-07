@@ -265,7 +265,7 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
         break;
       }
       // The closing wording is not expected when the customer went silent after the welcome ("Are we still connected?" ends the chat).
-      if (d.scope === 'last' && silent) break;
+      if (d.scope === 'last' && (silent || closedForNoReply(messages))) break;
       // "last": the closing is often split over the last two replies ("Anything else?" then a thank-you message).
       const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? agent.slice(-2) : agent;
       if (!scope.some((m) => findAny(m.content, d.phrases))) {
@@ -425,7 +425,9 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
         if (d.checks.includes('empty') && text === '') hits.push(h(m, null, 'Empty message.'));
         else if (d.checks.includes('all_caps') && letters.length >= 12 && letters === letters.toUpperCase()) hits.push(h(m, quote(text, 60), 'Message written in all capitals.'));
         if (d.checks.includes('too_long') && text.length > d.maxLength) hits.push(h(m, null, `Message is ${text.length} characters (limit ${d.maxLength}).`));
-        if (d.checks.includes('duplicate') && text.length >= 2) {
+        // Voice messages, pictures and files are not "the same text" (each has its own content).
+        const mediaOnly = /^\[(?:voice|image|video|file|attachment|sticker|audio)\](?:\s+https?:\/\/\S+)?$/i.test(text);
+        if (d.checks.includes('duplicate') && text.length >= 2 && !mediaOnly) {
           const key = normalizeText(text);
           const n = (seen.get(key) ?? 0) + 1;
           seen.set(key, n);
@@ -453,6 +455,24 @@ export function silentAfterWelcome(messages: readonly ChatMessage[]): boolean {
   // "anything else?": the problem is solved, so "Are we still connected?" is not needed.
   return !messages.slice(first).some((m) => m.sender === 'agent' && findAny(m.content, RESOLVED_HINTS));
 }
+/**
+ * The agent asked whether the customer is still there ("Are you still connected?") or said they got
+ * no reply, and the customer never answered after that: the chat is closed for no reply, so the usual
+ * closing wording ("anything else?") is not expected.
+ */
+export function closedForNoReply(messages: readonly ChatMessage[]): boolean {
+  const at = messages.findIndex((m) => m.sender === 'agent' && findAny(m.content, NO_REPLY_HINTS));
+  if (at < 0) return false;
+  return !messages.slice(at + 1).some((m) => m.sender === 'customer' && m.content.trim());
+}
+const NO_REPLY_HINTS = [
+  'still connected', 'are we connected', 'are you connected', 'are you there', 'are you still there', 'still there', 'still online', 'still with me',
+  'no response', 'no reply', 'not responding', 'did not reply', "didn't reply", 'have not received', "haven't received", 'not received any',
+  'connected hen', 'connected hain', 'connected hai', 'connected ho', 'abi bi connected', 'abhi bhi connected', 'jawab nhi', 'jawab nahi', 'jawab nahin',
+  'reply nhi', 'reply nahi', 'reply nahin', 'koi jawab', 'online hain', 'online ho',
+  'क्या आप जुड़े', 'जवाब नहीं', 'کیا آپ ابھی', 'جواب نہیں', 'కనెక్ట్ అయ్యి', 'స్పందన లేదు',
+];
+
 /** "Anything else I can help with?" in the languages the agents use: the agent treats the problem as solved. */
 const RESOLVED_HINTS = [
   'anything else', 'any further assistance', 'further assistance', 'anything more', 'aur kuch', 'kuch aur', 'inkemaina', 'inkedaina', 'inka emaina',
