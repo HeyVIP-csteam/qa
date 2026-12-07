@@ -1,6 +1,7 @@
 import { MessagesSquare } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { DATE_PRESETS } from '../../components/DateRangePicker';
 import { api, errorMessage } from '../../lib/api';
 import { ChatList, type Filters } from './ChatList';
 import { ChatRoom } from './ChatRoom';
@@ -17,7 +18,8 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
   const { chatId } = useParams();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const [filters, setFilters] = useState<Filters>({ q: '', status: mode === 'review' ? 'needs_review' : '', workspace: '', agentId: '', from: '', to: '' });
+  // Opens on today's chats (as the Dashboard does); pick another range to see older chats.
+  const [filters, setFilters] = useState<Filters>(() => ({ q: '', status: mode === 'review' ? 'needs_review' : '', workspace: '', agentId: '', ...DATE_PRESETS[0]!.range() }));
   const [detail, setDetail] = useState<ChatDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
