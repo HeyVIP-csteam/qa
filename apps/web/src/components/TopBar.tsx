@@ -1,4 +1,4 @@
-import { Activity, CalendarDays, ChevronDown, LogOut, Moon, Sun, UserRound } from 'lucide-react';
+import { Activity, CalendarDays, Check, ChevronDown, LogOut, Moon, Sun, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
@@ -67,22 +67,7 @@ export function TopBar({ left }: { left?: React.ReactNode }) {
 
         {/* Time zone + clock */}
         <div className="flex items-center rounded-xl border border-slate-200 bg-white">
-          <label className="relative flex h-11 items-center border-r border-slate-200 pr-6 pl-3">
-            <span className="sr-only">Time zone of the clock</span>
-            <select
-              value={zone}
-              onChange={(e) => pickZone(e.target.value)}
-              className="cursor-pointer appearance-none bg-transparent text-xs font-semibold text-slate-600 outline-none"
-              title="Time zone of the clock"
-            >
-              {ZONES.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.label} · {z.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-1.5 size-3.5 text-slate-400" aria-hidden />
-          </label>
+          <ZonePicker zone={zone} now={now} onPick={pickZone} />
           <span className="px-3.5 font-semibold text-slate-900 tabular-nums sm:text-lg" aria-label={`Time ${time}`}>
             {time}
           </span>
@@ -135,6 +120,66 @@ function AutoReading() {
       <span className="hidden sm:inline">Auto reading</span>
       <span className={cn('rounded-md px-1.5 py-0.5 text-[11px]', on ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600')}>{on ? 'ON' : 'OFF'}</span>
     </Link>
+  );
+}
+
+/** Time zone of the clock: a menu in the same style as the account menu, with the time in each zone. */
+function ZonePicker({ zone, now, onPick }: { zone: string; now: Date; onPick: (z: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    window.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  const current = ZONES.find((z) => z.id === zone) ?? ZONES[0];
+  const hm = (id: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: id }).format(now);
+  return (
+    <div className="relative h-11 border-r border-slate-200" ref={box}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title="Time zone of the clock"
+        className={cn('flex h-full items-center gap-1.5 rounded-l-xl px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50', open && 'bg-slate-50 text-slate-900')}
+      >
+        {current.label} · {current.name}
+        <ChevronDown className={cn('size-3.5 text-slate-400 transition-transform', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open && (
+        <ul role="listbox" aria-label="Time zone" className="absolute left-0 z-50 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+          {ZONES.map((z) => {
+            const active = z.id === zone;
+            return (
+              <li key={z.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onClick={() => {
+                    onPick(z.id);
+                    setOpen(false);
+                  }}
+                  className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm', active ? 'bg-brand-50 text-brand-700' : 'text-slate-700 hover:bg-slate-100')}
+                >
+                  <span className={cn('w-16 shrink-0 text-xs font-semibold', active ? 'text-brand-700' : 'text-slate-500')}>{z.label}</span>
+                  <span className="flex-1 font-medium">{z.name}</span>
+                  <span className="text-xs text-slate-500 tabular-nums">{hm(z.id)}</span>
+                  <Check className={cn('size-4', active ? 'text-brand-600' : 'invisible')} aria-hidden />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
