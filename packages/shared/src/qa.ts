@@ -108,7 +108,8 @@ export function customerUsernameFrom(messages: readonly { sender: string; conten
 
 /**
  * Whether the customer already gave their details in the chat: a username (see above), an ID-like
- * word on its own (letters and digits, e.g. "malikmubashir11"), or a screenshot / file.
+ * word on its own (letters and digits, e.g. "malikmubashir11"), a screenshot / file, the deposit form,
+ * or a 12-digit UTR.
  */
 export function customerGaveDetails(messages: readonly { sender: string; content: string }[]): boolean {
   if (customerUsernameFrom(messages)) return true;
@@ -117,6 +118,9 @@ export function customerGaveDetails(messages: readonly { sender: string; content
       m.sender === 'customer' &&
       (/^\s*@?[A-Za-z0-9_.\-]*\d[A-Za-z0-9_.\-]*\s*$/.test(m.content) && m.content.trim().length >= 5
         ? true
-        : /\[(?:image|file|attachment)\]/i.test(m.content)),
+        : /\[(?:image|file|attachment)\]/i.test(m.content) ||
+          // The deposit form, or a UTR / reference number (12 digits) typed in the chat.
+          /form submitted/i.test(m.content) ||
+          /(?<!\d)\d{12}(?!\d)/.test(m.content)),
   );
 }

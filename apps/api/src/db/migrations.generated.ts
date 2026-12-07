@@ -254,5 +254,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Text read from a picture (\"Read text\") or a voice message (\"Transcribe\"), on request, kept so it is read once.\nCREATE TABLE IF NOT EXISTS media_texts (\n  session_id  TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,\n  url         TEXT NOT NULL,\n  kind        TEXT NOT NULL CHECK (kind IN ('image', 'voice')),\n  text        TEXT NOT NULL,\n  neurons     REAL NOT NULL DEFAULT 0,\n  created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,\n  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  PRIMARY KEY (session_id, url)\n);"
     ]
+  },
+  {
+    "name": "0026_utr_details_given.sql",
+    "queries": [
+      "-- \"Ask for UTR and screenshot\": not needed when the player already gave them\n-- (the deposit form, a 12-digit UTR, or a screenshot). Rule set is republished right after this update.\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json, '$.skipIfDetailsGiven', json('true')),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE rule_type = 'trigger_response' AND status != 'retired' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F1-016' OR lower(title) LIKE 'ask for utr%')",
+      "-- Chats that got this finding (and nobody reviewed yet) are checked again right after this update.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes', COALESCE(group_concat(DISTINCT rule_code), 'SOP-F1-016')\n  FROM sop_rules\n WHERE rule_type = 'trigger_response' AND status != 'retired'\n   AND (rule_code = 'SOP-F1-016' OR lower(title) LIKE 'ask for utr%')"
+    ]
   }
 ];

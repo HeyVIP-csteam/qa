@@ -49,6 +49,17 @@ describe('details the customer already gave', () => {
   });
 });
 
+describe('deposit form', () => {
+  it('counts the form, a 12-digit UTR or a picture as details already given', async () => {
+    const { customerGaveDetails } = await import('../src');
+    const c = (content: string) => [{ seq: 1, sender: 'customer', senderName: 'c', content, sentAt: '2026-12-07T08:40:00Z' }] as never[];
+    expect(customerGaveDetails(c('📋 Form submitted\nPlease enter the 12 digits UTR: 222268308000'))).toBe(true);
+    expect(customerGaveDetails(c('my utr 222268308000'))).toBe(true);
+    expect(customerGaveDetails(c('[image] https://x.test/slip.png'))).toBe(true);
+    expect(customerGaveDetails(c('deposit not credited'))).toBe(false);
+  });
+});
+
 describe('spam check', () => {
   it('does not count voice messages, pictures or files as the same message', async () => {
     const { evaluateChat } = await import('../src');

@@ -35,7 +35,8 @@ const listQuery = z.object({
 });
 
 /** Chats that a human should look at: the engine asked for review, or the chat was sampled; not yet reviewed. */
-const NEEDS_REVIEW = `((s.qa_status = 'review' OR s.sampled_for_review = 1) AND s.reviewed_at IS NULL)`;
+// Only chats the checks are unsure about; passed chats (even if picked as a random sample) are not listed.
+const NEEDS_REVIEW = `(s.qa_status = 'review' AND s.reviewed_at IS NULL)`;
 
 chatRoutes.get('/', async (c) => {
   const user = mustUser(c.get('user'));
