@@ -1,9 +1,10 @@
 import { confirmDialog } from '../../components/Feedback';
 import { BotTag } from './ChatList';
-import { AlertTriangle, ArrowUpRight, Bot, Check, ChevronDown, Copy, Headset, Info, Languages, Trash2, User, Workflow, X } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, ArrowUpRight, Bot, Check, ChevronDown, Copy, Headset, Info, Languages, Trash2, User, Workflow, X, AudioLines, ScanText } from 'lucide-react';
+import { Fragment, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { LANGUAGE_NAMES } from '@icx/shared';
 import { api, errorMessage } from '../../lib/api';
+import { Button } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
 import { channelLabel, counts, deleteChats, dayLabel, duration, effectiveSeverity, SEVERITY_ORDER, severityColor, timeOnly, type ChatDetail, type Finding, type Message } from './shared';
@@ -28,6 +29,17 @@ export function ChatRoom({
   const { chat, messages, findings } = detail;
   const listRef = useRef<HTMLDivElement>(null);
   const { can } = useAuth();
+  // Text read from pictures / voice messages ("Read text", "Transcribe"), kept per link.
+  const [mediaTexts, setMediaTexts] = useState<Record<string, string>>(detail.mediaTexts ?? {});
+  useEffect(() => setMediaTexts(detail.mediaTexts ?? {}), [detail.mediaTexts]);
+  const media: MediaCtx = {
+    texts: mediaTexts,
+    canRead: can('chats.translate'),
+    read: async (url, kind) => {
+      const r = await api<{ text: string }>(`/chats/${chat.id}/media-text`, { json: { url, kind } });
+      setMediaTexts((t) => ({ ...t, [url]: r.text }));
+    },
+  };
   const [tr, setTr] = useState<TranslationState>(emptyTranslation);
   // Chat details are folded away; the choice is remembered in this browser.
   const [showInfo, setShowInfoRaw] = useState(() => {
@@ -93,6 +105,7 @@ export function ChatRoom({
   }, [chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
+    <MediaContext.Provider value={media}>
     <section className="flex min-w-0 flex-1 flex-col bg-slate-50" aria-label="Chat">
       <header className="border-b border-slate-200 bg-white px-5 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -212,6 +225,7 @@ export function ChatRoom({
         })}
       </div>
     </section>
+    </MediaContext.Provider>
   );
 }
 
@@ -224,12 +238,19 @@ function Content({ text }: { text: string }) {
         const m = /^\[(image|file|voice|video|attachment)\] (https:\/\/\S+)$/.exec(p);
         if (!m) return <Fragment key={i}>{p}</Fragment>;
         const [, kind, url] = m as unknown as [string, string, string];
-        if (kind === 'image' || (kind === 'attachment' && /\.(png|jpe?g|gif|webp|heic|bmp)(\?|$)/i.test(url))) return <ImagePreview key={i} src={url} />;
+        if (kind === 'image' || (kind === 'attachment' && /\.(png|jpe?g|gif|webp|heic|bmp)(\?|$)/i.test(url)))
+          return (
+            <span key={i} className="block">
+              <ImagePreview src={url} />
+              <MediaText url={url} kind={kind === 'image' ? 'image' : null} />
+            </span>
+          );
         if (kind === 'voice')
           return (
             <span key={i} className="my-1 block">
               <span className="mb-0.5 block text-[11px] text-slate-500">Voice message</span>
               <audio controls preload="none" src={url} className="h-9 max-w-full" />
+              <MediaText url={url} kind="voice" />
             </span>
           );
         if (kind === 'video') return <video key={i} controls preload="none" src={url} className="my-1 block max-h-64 max-w-full rounded-md border border-slate-200" />;
@@ -240,6 +261,50 @@ function Content({ text }: { text: string }) {
         );
       })}
     </>
+  );
+}
+
+interface MediaCtx {
+  texts: Record<string, string>;
+  canRead: boolean;
+  read: (url: string, kind: 'image' | 'voice') => Promise<void>;
+}
+const MediaContext = createContext<MediaCtx>({ texts: {}, canRead: false, read: async () => undefined });
+
+/** Under a picture / voice message: its text once read, or the "Read text" / "Transcribe" button (uses the AI allowance). */
+function MediaText({ url, kind }: { url: string; kind: 'image' | 'voice' | null }) {
+  const { texts, canRead, read } = useContext(MediaContext);
+  const [error, setError] = useState<string | null>(null);
+  const text = texts[url];
+  if (text)
+    return (
+      <span className="mt-1.5 block rounded-lg border border-slate-200 bg-white/70 px-2.5 py-2 text-xs whitespace-pre-wrap text-slate-700">
+        <span className="mb-0.5 block text-[10px] font-semibold text-slate-500">{kind === 'voice' ? 'Transcript' : 'Text in the picture'}</span>
+        {text}
+      </span>
+    );
+  if (!canRead || !kind) return null;
+  return (
+    <span className="mt-1 block">
+      <Button
+        className="h-7 px-2.5 text-xs"
+        doneLabel="Read"
+        title="Uses the daily AI allowance (counted in Free-tier Usage)"
+        onClick={async () => {
+          setError(null);
+          try {
+            await read(url, kind);
+            return true;
+          } catch (e) {
+            setError(errorMessage(e));
+            return false;
+          }
+        }}
+      >
+        {kind === 'voice' ? <AudioLines className="size-3.5" /> : <ScanText className="size-3.5" />} {kind === 'voice' ? 'Transcribe' : 'Read text'}
+      </Button>
+      {error && <span className="mt-1 block text-[11px] text-red-600">{error}</span>}
+    </span>
   );
 }
 

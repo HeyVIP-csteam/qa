@@ -99,6 +99,8 @@ export interface ChatDetail {
     icxLink?: string | null;
   };
   messages: Message[];
+  /** Text read from pictures / voice messages, by link. */
+  mediaTexts?: Record<string, string>;
   ai: { status: QaStatus; score: number | null; findingCount: number; criticalCount: number; ruleSetVersion: number | null; evaluatedAt: string | null; sampled: boolean };
   human: { status: Exclude<QaStatus, 'pending'> | null; reviewedAt: string | null; reviewedBy: string | null };
   findings: Finding[];

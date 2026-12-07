@@ -248,5 +248,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- 1. Chats whose pictures / voice messages / files were stored without their link are read again\n--    (the new version replaces the stored one and is checked again; reviewed chats are kept).\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_media', '1')",
       "-- 2. The spam check no longer counts voice messages / pictures, and \"anything else?\" is not expected\n--    after \"Are you still connected?\" got no answer: chats with those findings are checked again.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes', COALESCE(group_concat(DISTINCT rule_code), '')\n  FROM sop_rules\n WHERE status != 'retired' AND definition_json IS NOT NULL\n   AND (rule_type = 'message_hygiene' OR (rule_type = 'required_phrase' AND json_extract(definition_json, '$.scope') = 'last'))"
     ]
+  },
+  {
+    "name": "0025_media_texts.sql",
+    "queries": [
+      "-- Text read from a picture (\"Read text\") or a voice message (\"Transcribe\"), on request, kept so it is read once.\nCREATE TABLE IF NOT EXISTS media_texts (\n  session_id  TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,\n  url         TEXT NOT NULL,\n  kind        TEXT NOT NULL CHECK (kind IN ('image', 'voice')),\n  text        TEXT NOT NULL,\n  neurons     REAL NOT NULL DEFAULT 0,\n  created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,\n  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  PRIMARY KEY (session_id, url)\n);"
+    ]
   }
 ];

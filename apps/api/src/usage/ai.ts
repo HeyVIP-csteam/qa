@@ -24,7 +24,7 @@ export interface TranslateParams {
   perUserDailyNeurons?: number;
 }
 
-function looksLikeQuotaError(err: unknown): boolean {
+export function looksLikeQuotaError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return /neuron|quota|limit|429|exceeded|capacity/i.test(msg);
 }

@@ -220,11 +220,12 @@ export function humanState(reviews: ReviewRow[]): { decision: 'confirmed' | 'rej
 chatRoutes.get('/:id', async (c) => {
   const user = mustUser(c.get('user'));
   const s = await loadSession(c.env.DB, user, c.req.param('id'));
-  const [findings, reviews] = await c.env.DB.batch([
+  const [findings, reviews, media] = await c.env.DB.batch([
     c.env.DB.prepare(`SELECT * FROM qa_findings WHERE session_id = ?1 ORDER BY message_seq, created_at`).bind(s.id),
     c.env.DB.prepare(
       `SELECT r.*, u.name AS reviewer_name FROM qa_reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.session_id = ?1 ORDER BY r.created_at, r.id`,
     ).bind(s.id),
+    c.env.DB.prepare(`SELECT url, text FROM media_texts WHERE session_id = ?1`).bind(s.id),
   ]);
   const allReviews = reviews!.results as unknown as ReviewRow[];
   const byFinding = new Map<string, ReviewRow[]>();
@@ -266,6 +267,8 @@ chatRoutes.get('/:id', async (c) => {
       icxLink: s.source === 'icx' ? await icxChatLink(c.env.DB, s.external_chat_id, s.workspace, s.agent_code, s.icx_team_id) : null,
     },
     messages,
+    /** Text read from pictures / voice messages ("Read text", "Transcribe"), by link. */
+    mediaTexts: Object.fromEntries((media!.results as { url: string; text: string }[]).map((m) => [m.url, m.text])),
     ai: {
       status: s.qa_status,
       score: s.qa_score,
@@ -420,6 +423,7 @@ chatRoutes.post('/delete', requirePermission('integrations.manage'), async (c) =
     stmts.push(
       db.prepare(`DELETE FROM qa_findings WHERE session_id = ?1`).bind(id),
       db.prepare(`DELETE FROM translations WHERE session_id = ?1`).bind(id),
+      db.prepare(`DELETE FROM media_texts WHERE session_id = ?1`).bind(id),
       db.prepare(`DELETE FROM chat_sessions WHERE id = ?1`).bind(id),
       // Let the ICX reader pick it up again if it is still in its reading window.
       db.prepare(`DELETE FROM icx_queue WHERE session_id = ?1`).bind(chat.source === 'icx' ? chat.external_chat_id : ''),

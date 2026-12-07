@@ -29,6 +29,10 @@ const MESSAGES: Record<string, string> = {
   USER_NOT_ACTIVATED: 'This user has not activated the account yet. Send a new activation link instead.',
   SUPER_ADMIN_PERMISSIONS_LOCKED: 'The Owner must keep "users.manage" and "permissions.manage".',
   DATABASE_NOT_INITIALIZED: 'Initialize the database first.',
+  MEDIA_NOT_IN_CHAT: 'This picture or voice message is not in this chat.',
+  MEDIA_UNREADABLE: 'The file could not be downloaded from ICX.',
+  MEDIA_TOO_LARGE: 'The file is too large to read (pictures up to 4 MB, voice messages up to 8 MB).',
+  MEDIA_READ_FAILED: 'The AI could not read this file.',
   PERIOD_INVALID: 'Choose an end time after the start time, at most 7 days later.',
   INTERNAL_ERROR: 'Something went wrong on the server. Try again in a moment; if it keeps happening, tell an administrator.',
   DATABASE_UPDATE_FAILED: 'The system could not update its database by itself after the new version. Open /setup and run the update there; the reason is shown below.',
@@ -59,7 +63,7 @@ const MESSAGES: Record<string, string> = {
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     const text = MESSAGES[e.code] ?? `${e.code} (${e.status})`;
-    return e.code === 'DATABASE_UPDATE_FAILED' && typeof e.detail === 'string' ? `${text} (${e.detail})` : text;
+    return ['DATABASE_UPDATE_FAILED', 'MEDIA_UNREADABLE', 'MEDIA_READ_FAILED'].includes(e.code) && typeof e.detail === 'string' ? `${text} (${e.detail})` : text;
   }
   return e instanceof Error ? e.message : String(e);
 }
