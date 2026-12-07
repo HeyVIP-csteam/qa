@@ -1,6 +1,6 @@
 import { confirmDialog } from '../../components/Feedback';
 import { BotTag } from './ChatList';
-import { AlertTriangle, ArrowUpRight, Bot, Check, ChevronDown, Copy, Headset, Info, Languages, Trash2, User, Workflow } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Bot, Check, ChevronDown, Copy, Headset, Info, Languages, Trash2, User, Workflow, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { LANGUAGE_NAMES } from '@icx/shared';
 import { api, errorMessage } from '../../lib/api';
@@ -204,15 +204,57 @@ function Content({ text }: { text: string }) {
         const m = /^\[(image|file)\] (https:\/\/\S+)$/.exec(p);
         if (!m) return <Fragment key={i}>{p}</Fragment>;
         return m[1] === 'image' ? (
-          <a key={i} href={m[2]} target="_blank" rel="noreferrer" className="my-1 block w-fit" title="Open the picture">
-            <img src={m[2]} alt="Uploaded picture" loading="lazy" referrerPolicy="no-referrer" className="max-h-48 max-w-full rounded-md border border-slate-200 bg-white object-contain" />
-          </a>
+          <ImagePreview key={i} src={m[2]!} />
         ) : (
           <a key={i} href={m[2]} target="_blank" rel="noreferrer" className="text-brand-700 underline">
             Open file
           </a>
         );
       })}
+    </>
+  );
+}
+
+/** A picture in the chat: click to see it large in a pop-up (Esc, ✕ or a click outside closes it). */
+function ImagePreview({ src }: { src: string }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [open]);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="my-1 block w-fit cursor-zoom-in" title="View the picture">
+        <img src={src} alt="Uploaded picture" loading="lazy" referrerPolicy="no-referrer" className="max-h-48 max-w-full rounded-md border border-slate-200 bg-white object-contain" />
+      </button>
+      {open && (
+        <div role="dialog" aria-modal="true" aria-label="Picture" className="fixed inset-0 z-[70] flex flex-col bg-slate-950/85 p-4" onMouseDown={() => setOpen(false)}>
+          <div className="flex justify-end gap-2" onMouseDown={(e) => e.stopPropagation()}>
+            <a
+              href={src}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-sm font-medium text-white hover:bg-white/20"
+            >
+              <ArrowUpRight className="size-4" /> Open original
+            </a>
+            <button type="button" onClick={() => setOpen(false)} className="grid size-9 place-items-center rounded-lg bg-white/10 text-white hover:bg-white/20" aria-label="Close">
+              <X className="size-5" />
+            </button>
+          </div>
+          <div className="flex min-h-0 flex-1 items-center justify-center p-2">
+            <img
+              src={src}
+              alt="Uploaded picture, large"
+              referrerPolicy="no-referrer"
+              className="max-h-full max-w-full rounded-lg bg-white object-contain shadow-2xl"
+              onMouseDown={(e) => e.stopPropagation()}
+            />
+          </div>
+        </div>
+      )}
     </>
   );
 }
