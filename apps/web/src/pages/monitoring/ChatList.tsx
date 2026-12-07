@@ -287,7 +287,7 @@ export function ChatList({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className={cn('truncate text-sm font-semibold', c.customerUsername ? 'text-slate-900' : 'text-slate-400 italic font-medium')} title="Player username">
-                  {c.customerUsername ?? 'No username'}
+                  {c.customerUsername ?? 'Anonymous'}
                 </span>
                 <span className="shrink-0 text-[11px] text-slate-500">{shortDate(c.endedAt)}</span>
               </div>

@@ -76,9 +76,9 @@ export function ChatRoom({
     <section className="flex min-w-0 flex-1 flex-col bg-slate-50" aria-label="Chat">
       <header className="border-b border-slate-200 bg-white px-5 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            {chat.agent.name}
-            {chat.agent.kind === 'bot' && <BotTag />}
+          {/* Title: the player. Who handled the chat is under Details (Agent). */}
+          <h2 className={cn('text-base font-semibold', !chat.customerUsername && 'italic text-slate-500')} title="Player username">
+            {chat.customerUsername ?? 'Anonymous'}
           </h2>
           <span className="flex items-center gap-2">
             <button
@@ -138,6 +138,7 @@ export function ChatRoom({
           <InfoItem label="Agent">
             {chat.agent.name}
             {chat.agent.team ? ` · ${chat.agent.team}` : ''}
+            {chat.agent.kind === 'bot' && <span className="ml-1.5 inline-block align-middle"><BotTag /></span>}
           </InfoItem>
           <InfoItem label="Workspace">{chat.workspace || '—'}</InfoItem>
           <InfoItem label="Brand">{chat.brand || '—'}</InfoItem>
