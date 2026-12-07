@@ -13,10 +13,6 @@ interface Agent {
   supervisorUserId: string | null;
   supervisorName: string | null;
   status: 'active' | 'inactive';
-  totalChats: number;
-  totalMistakes: number;
-  criticalMistakes: number;
-  qaScore: number | null;
 }
 interface Team {
   id: string;
@@ -119,7 +115,7 @@ export function Agents() {
     <div className="space-y-8 p-8">
       <PageHeader
         title="Agents & Teams"
-        description="The customer-service agents whose chats are quality-checked. Totals update as chats are imported and evaluated."
+        description="The customer-service agents whose chats are quality-checked. Each agent’s QA results are in QA Reports → Agent performance."
         actions={
           manage && (
             <>
@@ -225,10 +221,6 @@ export function Agents() {
                 <th className="px-4 py-3 font-medium">Team</th>
                 <th className="px-4 py-3 font-medium">Supervisor</th>
                 <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 text-right font-medium">Total chats</th>
-                <th className="px-4 py-3 text-right font-medium">QA score</th>
-                <th className="px-4 py-3 text-right font-medium">Mistakes</th>
-                <th className="px-4 py-3 text-right font-medium">Critical</th>
                 {manage && <th className="px-4 py-3" />}
               </tr>
             </thead>
@@ -241,12 +233,6 @@ export function Agents() {
                   <td className="px-4 py-2.5">{a.supervisorName ?? '—'}</td>
                   <td className="px-4 py-2.5">
                     <Badge tone={a.status === 'active' ? 'green' : 'slate'}>{a.status}</Badge>
-                  </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{a.totalChats}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{a.qaScore ?? '—'}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{a.totalMistakes}</td>
-                  <td className={`px-4 py-2.5 text-right tabular-nums ${a.criticalMistakes > 0 ? 'font-semibold text-red-600' : ''}`}>
-                    {a.criticalMistakes}
                   </td>
                   {manage && (
                     <td className="px-4 py-2.5 text-right">
@@ -264,7 +250,7 @@ export function Agents() {
               ))}
               {agents.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
                     No agents found. Agents are also created automatically when chats are imported.
                   </td>
                 </tr>

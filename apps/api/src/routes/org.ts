@@ -145,20 +145,13 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
     where.push(`(a.name LIKE ?${args.length} OR a.agent_code LIKE ?${args.length})`);
   }
 
-  // Totals come from the pre-aggregated daily_stats table, never from scanning chats.
   const { results } = await c.env.DB.prepare(
     `SELECT a.id, a.agent_code AS agentCode, a.name, a.team_id AS teamId, t.name AS teamName,
-            a.supervisor_user_id AS supervisorUserId, s.name AS supervisorName, a.status,
-            COALESCE(SUM(d.chats), 0) AS totalChats,
-            COALESCE(SUM(d.findings), 0) AS totalMistakes,
-            COALESCE(SUM(d.critical), 0) AS criticalMistakes,
-            CASE WHEN COALESCE(SUM(d.chats), 0) > 0 THEN ROUND(SUM(d.score_sum) / SUM(d.chats), 1) END AS qaScore
+            a.supervisor_user_id AS supervisorUserId, s.name AS supervisorName, a.status
        FROM agents a
        LEFT JOIN teams t ON t.id = a.team_id
        LEFT JOIN users s ON s.id = a.supervisor_user_id
-       LEFT JOIN daily_stats d ON d.agent_id = a.id
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-      GROUP BY a.id
       ORDER BY a.status, a.name
       LIMIT 1000`,
   )
