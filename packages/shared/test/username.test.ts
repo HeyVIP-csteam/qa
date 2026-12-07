@@ -7,6 +7,10 @@ describe('player username', () => {
     expect(customerUsernameFrom([c('Form submitted\nPlease input your Betvisa Username: La4too\nSir please provide the screenshot')])).toBe('La4too');
     expect(customerUsernameFrom([c('hi'), c('my username : raj_123')])).toBe('raj_123');
     expect(customerUsernameFrom([{ sender: 'agent', content: 'Username: agent1' }, c('deposit not received')])).toBeNull();
+    expect(customerUsernameFrom([c('Username afaq112233')])).toBe('afaq112233');
+    expect(customerUsernameFrom([c('Username afaq112233 3k withdraw')])).toBe('afaq112233');
+    expect(customerUsernameFrom([c('username is raj99')])).toBe('raj99');
+    expect(customerUsernameFrom([c('I forgot my username please help')])).toBeNull();
   });
 });
 

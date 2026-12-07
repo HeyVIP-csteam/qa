@@ -85,11 +85,14 @@ export function looksLikeBot(agentCode: string, name: string): boolean {
  * ("Please input your Betvisa Username: La4too"). null when the chat does not contain one.
  */
 export function customerUsernameFrom(messages: { sender: string; content: string }[]): string | null {
-  const re = /user\s*-?\s*name[^:：\n]{0,60}[:：]\s*@?([A-Za-z0-9][A-Za-z0-9_.@\-]{1,59})/i;
+  // "Username: La4too" / "Please input your Crickex Username: Lingappalinga" (with a colon), or
+  // "Username afaq112233" (no colon: then the name must contain a digit, so ordinary words are not taken).
+  const withColon = /user\s*-?\s*name[^:：\n]{0,60}[:：]\s*@?([A-Za-z0-9][A-Za-z0-9_.@\-]{1,59})/i;
+  const noColon = /user\s*-?\s*name\s+(?:is\s+)?@?([A-Za-z0-9_.@\-]*\d[A-Za-z0-9_.@\-]*)/i;
   for (const m of messages) {
     if (m.sender !== 'customer') continue;
-    const hit = re.exec(m.content);
-    if (hit) return hit[1]!;
+    const hit = withColon.exec(m.content) ?? noColon.exec(m.content);
+    if (hit && hit[1]!.length >= 2) return hit[1]!.slice(0, 60);
   }
   return null;
 }

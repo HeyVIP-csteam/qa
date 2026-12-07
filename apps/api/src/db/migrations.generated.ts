@@ -227,5 +227,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "CREATE INDEX IF NOT EXISTS idx_chat_sessions_customer_username ON chat_sessions (customer_username)",
       "INSERT OR REPLACE INTO icx_state (key, value) VALUES ('customer_username_backfill', '1')"
     ]
+  },
+  {
+    "name": "0022_customer_username_again.sql",
+    "queries": [
+      "-- Usernames written without a colon (\"Username afaq112233\") are recognised now: look again in the\n-- chats that have none yet (filled in automatically right after this update).\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('customer_username_backfill', '1');"
+    ]
   }
 ];
