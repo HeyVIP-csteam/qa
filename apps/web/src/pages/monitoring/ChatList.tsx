@@ -5,7 +5,7 @@ import { api, errorMessage } from '../../lib/api';
 import { DateRangeButton } from '../../components/DateRangePicker';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
-import { deleteChats, shortDate, StatusBadge, type ChatListItem } from './shared';
+import { deleteChats, StatusBadge, type ChatListItem } from './shared';
 
 export interface Filters {
   q: string;
@@ -289,25 +289,28 @@ export function ChatList({
                 <span className={cn('truncate text-sm font-semibold', c.customerUsername ? 'text-slate-900' : 'text-slate-400 italic font-medium')} title="Player username">
                   {c.customerUsername ?? 'Anonymous'}
                 </span>
-                <span className="shrink-0 text-[11px] text-slate-500">{shortDate(c.endedAt)}</span>
+                <span className="shrink-0 text-[11px] text-slate-500 tabular-nums" title="Ended (GMT+8); newest first">
+                  {listTime(c.endedAt)}
+                </span>
               </div>
+              {/* Same layout for every chat: agent left, currency and brand right, on one line. */}
               <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
                 <span className="truncate">Agent: {c.agentName}</span>
                 {c.agentKind === 'bot' && <BotTag />}
+                <span className="ml-auto flex shrink-0 items-center gap-1">
+                  {c.workspace && <span className="whitespace-nowrap rounded-full bg-brand-50 px-1.5 py-0.5 font-medium text-brand-700">{c.workspace}</span>}
+                  {c.brand && <span className="max-w-28 truncate rounded-full bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">{c.brand}</span>}
+                </span>
               </div>
               <p className="mt-0.5 truncate text-xs text-slate-500">{c.preview || '—'}</p>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <div className="mt-1.5 flex flex-nowrap items-center gap-1.5 overflow-hidden">
                 <StatusBadge status={c.humanStatus ?? c.qaStatus} human={!!c.humanStatus} size="sm" />
                 <SeverityCounts c={c} />
                 {c.reviewedAt && !c.humanStatus && (
-                  <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-500">
+                  <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-slate-500">
                     <UserCheck className="size-3" aria-hidden /> reviewed
                   </span>
                 )}
-                <span className="ml-auto flex min-w-0 items-center gap-1">
-                  {c.workspace && <span className="whitespace-nowrap rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700">{c.workspace}</span>}
-                  {c.brand && <span className="truncate rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">{c.brand}</span>}
-                </span>
               </div>
             </button>
           </li>
@@ -357,4 +360,14 @@ function FilterLabel({ label, className, children }: { label: string; className?
       {children}
     </label>
   );
+}
+
+/** "16:22" today, "6 Dec 16:22" before (GMT+8), so the newest-first order is visible. */
+function listTime(iso: string): string {
+  const tz = 'Asia/Taipei';
+  const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
+  const d = new Date(iso);
+  const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(d);
+  if (day(d) === day(new Date())) return time;
+  return `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: tz }).format(d)} ${time}`;
 }
