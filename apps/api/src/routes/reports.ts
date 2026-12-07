@@ -46,12 +46,24 @@ interface Drill {
   category?: string;
   severity?: string;
 }
+const hasFindingFilters = (q: { severity?: string; category?: string; review?: string; ruleCode?: string }) => !!(q.severity || q.category || q.review || q.ruleCode);
+const AGENT_MATCH = `SELECT id FROM agents WHERE name LIKE ? OR email LIKE ? OR agent_code LIKE ?`;
 
+const REVIEW_FILTERS = ['not_reviewed', 'confirmed', 'rejected'] as const;
 const query = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   teamId: z.string().max(64).optional(),
   agentId: z.string().max(64).optional(),
+  /** Currency = ICX workspace of the agent's team (INR, PKR). */
+  workspace: z.string().max(16).optional(),
+  /** Agent name, e-mail or Agent ID (part of it). */
+  q: z.string().trim().max(40).optional(),
+  // Finding filters: severity, mistake category, human review, SOP rule.
+  severity: z.enum(SEVERITIES).optional(),
+  category: z.string().max(60).optional(),
+  review: z.enum(REVIEW_FILTERS).optional(),
+  ruleCode: z.string().max(60).optional(),
 });
 type Q = z.infer<typeof query>;
 
@@ -72,6 +84,13 @@ function statsWhere(user: AuthUser, q: Q) {
   if (!scope.all) add('d.team_id = ?', scope.teamId ?? '');
   if (q.teamId) add('d.team_id = ?', q.teamId);
   if (q.agentId) add('d.agent_id = ?', q.agentId);
+  if (q.workspace) add('d.team_id IN (SELECT id FROM teams WHERE workspace = ?)', q.workspace);
+  if (q.q) {
+    const like = `%${q.q}%`;
+    args.push(like);
+    const n = args.length;
+    where.push(`d.agent_id IN (${AGENT_MATCH.replace(/\?/g, `?${n}`)})`);
+  }
   return { where: where.join(' AND '), args };
 }
 
@@ -137,8 +156,11 @@ async function ruleTitles(db: D1Database, codes: string[]): Promise<Map<string, 
   return m;
 }
 
-/** Message-level findings for a period (critical report and every drill-down). */
-async function findings(db: D1Database, user: AuthUser, q: Q & Drill, limit = 500) {
+const FINDINGS_FROM = `qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = a.team_id`;
+const LATEST_DECISION = `(SELECT r.decision FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision IN ('confirmed','rejected') ORDER BY r.created_at DESC LIMIT 1)`;
+
+/** WHERE over FINDINGS_FROM: period, team scope and every report filter. */
+function findingsWhere(user: AuthUser, q: Q & Drill) {
   const where = ['s.conversation_date BETWEEN ?1 AND ?2'];
   const args: unknown[] = [q.from, q.to];
   const add = (sql: string, v: unknown) => {
@@ -149,9 +171,25 @@ async function findings(db: D1Database, user: AuthUser, q: Q & Drill, limit = 50
   if (!scope.all) add('a.team_id = ?', scope.teamId ?? '');
   if (q.teamId) add('a.team_id = ?', q.teamId);
   if (q.agentId) add('s.agent_id = ?', q.agentId);
+  if (q.workspace) add('a.team_id IN (SELECT id FROM teams WHERE workspace = ?)', q.workspace);
+  if (q.q) {
+    args.push(`%${q.q}%`);
+    const n = args.length;
+    where.push(`s.agent_id IN (${AGENT_MATCH.replace(/\?/g, `?${n}`)})`);
+  }
   if (q.ruleCode) add('f.rule_code = ?', q.ruleCode);
   if (q.category) add('f.category = ?', q.category);
   if (q.severity) add('f.severity = ?', q.severity);
+  const review = (q as { review?: string }).review;
+  if (review === 'not_reviewed') where.push(`${LATEST_DECISION} IS NULL`);
+  else if (review) add(`${LATEST_DECISION} = ?`, review);
+  return { where: where.join(' AND '), args };
+}
+
+/** Message-level findings for a period (critical report and every drill-down). */
+async function findings(db: D1Database, user: AuthUser, q: Q & Drill, limit = 500) {
+  const { where: w, args } = findingsWhere(user, q);
+  const where = [w];
   const { results } = await db
     .prepare(
       `SELECT f.id, f.session_id AS chatId, f.message_seq AS seq, f.rule_code AS ruleCode, f.category, f.severity, f.finding_type AS findingType,
@@ -159,7 +197,7 @@ async function findings(db: D1Database, user: AuthUser, q: Q & Drill, limit = 50
               s.workspace, a.name AS agent, t.name AS team,
               (SELECT r.decision FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision IN ('confirmed','rejected') ORDER BY r.created_at DESC LIMIT 1) AS humanDecision,
               (SELECT r.new_severity FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision = 'severity_changed' ORDER BY r.created_at DESC LIMIT 1) AS humanSeverity
-         FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = a.team_id
+         FROM ${FINDINGS_FROM}
         WHERE ${where.join(' AND ')}
         ORDER BY s.conversation_date DESC, s.ended_at DESC, f.message_seq LIMIT ${limit + 1}`,
     )
@@ -194,16 +232,26 @@ function findingRow(f: Record<string, unknown>) {
 
 reportRoutes.get('/findings', requirePermission('chats.view'), async (c) => {
   const user = mustUser(c.get('user'));
-  const q = query
-    .extend({
-      ruleCode: z.string().max(60).optional(),
-      category: z.string().max(60).optional(),
-      severity: z.enum(SEVERITIES).optional(),
-    })
-    .parse(c.req.query());
+  const q = query.parse(c.req.query());
   checkRange(q);
   const r = await findings(c.env.DB, user, q);
   return c.json({ columns: FINDING_COLUMNS, rows: r.rows.map(findingRow), truncated: r.truncated });
+});
+
+/** Choices for the report filters: SOP rules, mistake categories and currencies. */
+reportRoutes.get('/options', async (c) => {
+  const db = c.env.DB;
+  const [rules, cats, ws] = await Promise.all([
+    db.prepare(`SELECT DISTINCT rule_code AS code FROM qa_findings ORDER BY rule_code LIMIT 90`).all<{ code: string }>(),
+    db.prepare(`SELECT DISTINCT category FROM qa_findings ORDER BY category LIMIT 100`).all<{ category: string }>(),
+    db.prepare(`SELECT DISTINCT workspace FROM teams WHERE workspace IS NOT NULL ORDER BY workspace`).all<{ workspace: string }>(),
+  ]);
+  const titles = await ruleTitles(db, rules.results.map((r) => r.code));
+  return c.json({
+    rules: rules.results.map((r) => ({ code: r.code, title: titles.get(r.code)?.title ?? '' })),
+    categories: cats.results.map((r) => ({ id: r.category, label: CATEGORY_LABELS[r.category] ?? r.category })),
+    currencies: ws.results.map((r) => r.workspace),
+  });
 });
 
 reportRoutes.get('/:type', async (c) => {
@@ -258,10 +306,17 @@ reportRoutes.get('/:type', async (c) => {
     }));
     totals = { name: 'Total', ...(await totalRow()) };
   } else if (type === 'category') {
-    const { results } = await db
-      .prepare(`SELECT j.key AS category, SUM(j.value) AS n, COUNT(DISTINCT d.agent_id) AS agents FROM daily_stats d, json_each(d.by_category_json) j WHERE ${where} GROUP BY j.key HAVING SUM(j.value) > 0 ORDER BY n DESC`)
-      .bind(...args)
-      .all<{ category: string; n: number; agents: number }>();
+    // With finding filters (severity, review, rule) the counts come from the findings themselves.
+    const fw = findingsWhere(user, q);
+    const { results } = hasFindingFilters(q)
+      ? await db
+          .prepare(`SELECT f.category, COUNT(*) AS n, COUNT(DISTINCT s.agent_id) AS agents FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY f.category ORDER BY n DESC`)
+          .bind(...fw.args)
+          .all<{ category: string; n: number; agents: number }>()
+      : await db
+          .prepare(`SELECT j.key AS category, SUM(j.value) AS n, COUNT(DISTINCT d.agent_id) AS agents FROM daily_stats d, json_each(d.by_category_json) j WHERE ${where} GROUP BY j.key HAVING SUM(j.value) > 0 ORDER BY n DESC`)
+          .bind(...args)
+          .all<{ category: string; n: number; agents: number }>();
     const total = results.reduce((s, r) => s + r.n, 0);
     columns = [
       { key: 'label', label: 'Category', kind: 'text' },
@@ -272,10 +327,16 @@ reportRoutes.get('/:type', async (c) => {
     rows = results.map((r) => ({ label: CATEGORY_LABELS[r.category] ?? r.category, n: r.n, share: total ? r.n / total : null, agents: r.agents, drill: { category: r.category } }));
     totals = { label: 'Total', n: total, share: total ? 1 : null };
   } else if (type === 'sop') {
-    const { results } = await db
-      .prepare(`SELECT j.key AS ruleCode, SUM(j.value) AS n, COUNT(DISTINCT d.agent_id) AS agents FROM daily_stats d, json_each(d.rule_hits_json) j WHERE ${where} GROUP BY j.key HAVING SUM(j.value) > 0 ORDER BY n DESC`)
-      .bind(...args)
-      .all<{ ruleCode: string; n: number; agents: number }>();
+    const fw = findingsWhere(user, q);
+    const { results } = hasFindingFilters(q)
+      ? await db
+          .prepare(`SELECT f.rule_code AS ruleCode, COUNT(*) AS n, COUNT(DISTINCT s.agent_id) AS agents FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY f.rule_code ORDER BY n DESC`)
+          .bind(...fw.args)
+          .all<{ ruleCode: string; n: number; agents: number }>()
+      : await db
+          .prepare(`SELECT j.key AS ruleCode, SUM(j.value) AS n, COUNT(DISTINCT d.agent_id) AS agents FROM daily_stats d, json_each(d.rule_hits_json) j WHERE ${where} GROUP BY j.key HAVING SUM(j.value) > 0 ORDER BY n DESC`)
+          .bind(...args)
+          .all<{ ruleCode: string; n: number; agents: number }>();
     const titles = await ruleTitles(db, results.map((r) => r.ruleCode));
     const t = await totalRow();
     columns = [
@@ -310,14 +371,24 @@ reportRoutes.get('/:type', async (c) => {
     note = 'Severity as found by the rule engine; the Human review column shows reviewers’ decisions.';
   } else if (type === 'repeat') {
     const threshold = (await getQaThresholds(db)).repeatMistakeThreshold;
-    const { results } = await db
-      .prepare(
-        `SELECT d.agent_id AS agentId, a.name AS agent, a.agent_code AS code, t.name AS team, j.key AS ruleCode, SUM(j.value) AS n, MAX(d.date) AS lastDate
-           FROM daily_stats d JOIN agents a ON a.id = d.agent_id LEFT JOIN teams t ON t.id = a.team_id, json_each(d.rule_hits_json) j
-          WHERE ${where} GROUP BY d.agent_id, j.key HAVING SUM(j.value) >= ${threshold} ORDER BY n DESC LIMIT 1000`,
-      )
-      .bind(...args)
-      .all<{ agentId: string; agent: string; code: string; team: string | null; ruleCode: string; n: number; lastDate: string }>();
+    type RepeatRow = { agentId: string; agent: string; code: string; team: string | null; ruleCode: string; n: number; lastDate: string };
+    const fw = findingsWhere(user, q);
+    const { results } = hasFindingFilters(q)
+      ? await db
+          .prepare(
+            `SELECT s.agent_id AS agentId, a.name AS agent, a.agent_code AS code, t.name AS team, f.rule_code AS ruleCode, COUNT(*) AS n, MAX(s.conversation_date) AS lastDate
+               FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY s.agent_id, f.rule_code HAVING COUNT(*) >= ${threshold} ORDER BY n DESC LIMIT 1000`,
+          )
+          .bind(...fw.args)
+          .all<RepeatRow>()
+      : await db
+          .prepare(
+            `SELECT d.agent_id AS agentId, a.name AS agent, a.agent_code AS code, t.name AS team, j.key AS ruleCode, SUM(j.value) AS n, MAX(d.date) AS lastDate
+               FROM daily_stats d JOIN agents a ON a.id = d.agent_id LEFT JOIN teams t ON t.id = a.team_id, json_each(d.rule_hits_json) j
+              WHERE ${where} GROUP BY d.agent_id, j.key HAVING SUM(j.value) >= ${threshold} ORDER BY n DESC LIMIT 1000`,
+          )
+          .bind(...args)
+          .all<RepeatRow>();
     const titles = await ruleTitles(db, [...new Set(results.map((r) => r.ruleCode))]);
     columns = [
       { key: 'agent', label: 'Agent', kind: 'text' },

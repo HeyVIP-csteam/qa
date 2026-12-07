@@ -51,6 +51,27 @@ type Report = { title: string; columns: { key: string }[]; rows: Record<string, 
 const get = async (cookie: string, path: string) => (await (await req(cookie, `/api/reports/${path}`)).json()) as Report;
 
 describe('QA reports', () => {
+  it('filters by agent name, currency and finding filters', async () => {
+    const { cookie } = await loginAs('qa_manager');
+    await env.DB.prepare(`UPDATE teams SET workspace = 'INR' WHERE id = 'team-rpa'`).run();
+    await env.DB.prepare(`UPDATE teams SET workspace = 'PKR' WHERE id = 'team-rpb'`).run();
+    await env.DB.prepare(`UPDATE daily_stats SET team_id = (SELECT team_id FROM agents a WHERE a.id = daily_stats.agent_id)`).run();
+    const pkr = await get(cookie, `daily?${R}&workspace=PKR`);
+    expect(pkr.totals).toMatchObject({ chats: 2, findings: 0 });
+    const names = await get(cookie, `agent?${R}&q=rpa`);
+    expect(names.rows.map((r) => r.code)).toEqual(['Arpa']);
+    // Finding filters: the SOP report counts only minor findings.
+    const minor = await get(cookie, `sop?${R}&severity=minor`);
+    expect(minor.rows.map((r) => [r.ruleCode, r.n])).toEqual([['SOP-R-002', 3]]);
+    const notReviewed = await get(cookie, `critical?${R}&review=not_reviewed&workspace=INR`);
+    expect(notReviewed.rows).toHaveLength(1);
+    const confirmedOnly = await get(cookie, `critical?${R}&review=confirmed`);
+    expect(confirmedOnly.rows).toHaveLength(0);
+    const opts = (await (await req(cookie, '/api/reports/options')).json()) as { rules: { code: string }[]; currencies: string[] };
+    expect(opts.rules.map((r) => r.code)).toEqual(['SOP-R-001', 'SOP-R-002']);
+    expect(opts.currencies).toEqual(['INR', 'PKR']);
+  });
+
   it('period reports add up to the dashboard', async () => {
     const { cookie } = await loginAs('qa_manager');
     const daily = await get(cookie, `daily?${R}&teamId=team-rpa`);

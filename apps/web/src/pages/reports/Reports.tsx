@@ -1,8 +1,8 @@
-import { FileSpreadsheet, Printer } from 'lucide-react';
+import { FileSpreadsheet, Printer, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { DateRangeButton } from '../../components/DateRangePicker';
-import { Alert, Button, FilterField, FilterPanel, Modal, PageHeader, Select } from '../../components/ui';
+import { Alert, Button, FilterField, FilterPanel, Input, Modal, PageHeader, Select } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtInt } from '../../lib/charts';
@@ -69,6 +69,19 @@ export function formatCell(v: unknown, kind: Kind): string {
   return String(v);
 }
 
+const FILTER_KEYS = ['from', 'to', 'q', 'workspace', 'teamId', 'agentId', 'severity', 'category', 'review', 'ruleCode'] as const;
+type FilterKey = (typeof FILTER_KEYS)[number];
+type Filters = Record<FilterKey, string>;
+/** Finding filters only exist on reports built from single findings; the others show the first five. */
+const ONLY_FOR: Partial<Record<FilterKey, string[]>> = {
+  severity: ['category', 'sop', 'repeat'],
+  category: ['critical', 'sop', 'repeat'],
+  review: ['critical', 'category', 'sop', 'repeat'],
+  ruleCode: ['critical', 'category', 'repeat'],
+};
+const SEVERITY_TEXT: Record<string, string> = { critical: 'Critical', major: 'Major', minor: 'Minor', opportunity_for_improvement: 'Opportunity' };
+const REVIEW_TEXT: Record<string, string> = { not_reviewed: 'Not reviewed', confirmed: 'Confirmed', rejected: 'Rejected' };
+
 export function Reports() {
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -76,22 +89,26 @@ export function Reports() {
   const initial = preset('30');
   const from = params.get('from') ?? initial.from;
   const to = params.get('to') ?? initial.to;
-  const teamId = params.get('teamId') ?? '';
-  const agentId = params.get('agentId') ?? '';
+  // Every filter lives in the URL; the panel edits a draft that "Search" applies.
+  const applied = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? ''])) as Filters;
+  applied.from = from;
+  applied.to = to;
+  const { teamId, agentId } = applied;
   const [types, setTypes] = useState<{ type: string; title: string }[]>([]);
-  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
+  const [teams, setTeams] = useState<{ id: string; name: string; workspace: string | null }[]>([]);
   const [agents, setAgents] = useState<{ id: string; name: string; teamId: string | null }[]>([]);
+  const [options, setOptions] = useState<{ rules: { code: string; title: string }[]; categories: { id: string; label: string }[]; currencies: string[] }>({
+    rules: [],
+    categories: [],
+    currencies: [],
+  });
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Filters are edited here and applied with "Search".
-  const [draft, setDraft] = useState({ from, to, teamId, agentId });
-  useEffect(() => setDraft({ from, to, teamId, agentId }), [from, to, teamId, agentId]);
-  // Filters apply as soon as one changes.
-  const apply = (next: typeof draft) => {
-    setDraft(next);
-    set(next);
-  };
+  const [draft, setDraft] = useState<Filters>(applied);
+  const appliedKey = FILTER_KEYS.map((k) => applied[k]).join('|');
+  useEffect(() => setDraft(applied), [appliedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = (k: FilterKey) => !ONLY_FOR[k] || ONLY_FOR[k]!.includes(type);
   const [drill, setDrill] = useState<{ title: string; filters: Record<string, string> } | null>(null);
 
   const set = (patch: Record<string, string>) => {
@@ -102,16 +119,19 @@ export function Reports() {
 
   useEffect(() => {
     void api<{ types: { type: string; title: string }[] }>('/reports').then((r) => setTypes(r.types), (e) => setError(errorMessage(e)));
-    void api<{ teams: { id: string; name: string }[] }>('/teams').then((r) => setTeams(r.teams), () => undefined);
+    void api<{ teams: { id: string; name: string; workspace: string | null }[] }>('/teams').then((r) => setTeams(r.teams), () => undefined);
+    void api<typeof options>('/reports/options').then(setOptions, () => undefined);
     void api<{ agents: { id: string; name: string; teamId: string | null }[] }>('/agents').then((r) => setAgents(r.agents), () => undefined);
   }, []);
 
-  const qs = useMemo(() => {
-    const p = new URLSearchParams({ from, to });
-    if (teamId) p.set('teamId', teamId);
-    if (agentId) p.set('agentId', agentId);
-    return p.toString();
-  }, [from, to, teamId, agentId]);
+  // Only the filters this report uses are sent (finding filters exist for finding-based reports).
+  const activeFilters = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const k of FILTER_KEYS) if (applied[k] && (k === 'from' || k === 'to' || shown(k))) out[k] = applied[k];
+    if (type === 'team') delete out.agentId;
+    return out;
+  }, [appliedKey, type]); // eslint-disable-line react-hooks/exhaustive-deps
+  const qs = useMemo(() => new URLSearchParams(activeFilters).toString(), [activeFilters]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -133,8 +153,20 @@ export function Reports() {
   async function doExport(format: 'xlsx' | 'pdf') {
     if (!data) return;
     try {
-      await api('/reports/exports', { json: { type: data.type, format, from, to, filters: { ...(teamId ? { teamId } : {}), ...(agentId ? { agentId } : {}) } } });
-      const filterText = [teamId && `Team: ${teams.find((t) => t.id === teamId)?.name}`, agentId && `Agent: ${agents.find((a) => a.id === agentId)?.name}`].filter(Boolean).join(' · ');
+      const { from: _f, to: _t, ...filters } = activeFilters;
+      await api('/reports/exports', { json: { type: data.type, format, from, to, filters } });
+      const filterText = [
+        filters.q && `Search: ${filters.q}`,
+        filters.workspace && `Currency: ${filters.workspace}`,
+        teamId && filters.teamId && `Team: ${teams.find((t) => t.id === teamId)?.name}`,
+        agentId && filters.agentId && `Agent: ${agents.find((a) => a.id === agentId)?.name}`,
+        filters.severity && `Severity: ${SEVERITY_TEXT[filters.severity]}`,
+        filters.category && `Category: ${options.categories.find((x) => x.id === filters.category)?.label ?? filters.category}`,
+        filters.review && `Human review: ${REVIEW_TEXT[filters.review]}`,
+        filters.ruleCode && `Rule: ${filters.ruleCode}`,
+      ]
+        .filter(Boolean)
+        .join(' · ');
       if (format === 'xlsx') await exportExcel(data, filterText);
       else printReport(data, filterText);
     } catch (e) {
@@ -143,7 +175,9 @@ export function Reports() {
   }
 
   const canDrill = can('chats.view');
-  const filteredAgents = teamId ? agents.filter((a) => a.teamId === teamId) : agents;
+  const draftTeams = teams.filter((t) => !draft.workspace || t.workspace === draft.workspace);
+  const draftAgents = agents.filter((a) => (draft.teamId ? a.teamId === draft.teamId : !draft.workspace || draftTeams.some((t) => t.id === a.teamId)));
+  const upd = (patch: Partial<Filters>) => setDraft({ ...draft, ...patch });
   const selectCls = 'h-9 rounded-md border border-slate-300 bg-white px-2 text-sm';
 
   return (
@@ -184,33 +218,94 @@ export function Reports() {
           }
         />
 
-        <FilterPanel>
-          <FilterField label="Period">
-            <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => apply({ ...draft, ...r })} />
+        <FilterPanel grid onSearch={() => set(draft)}>
+          <FilterField label="Agent name or email">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-slate-400" />
+              <Input className="pl-8" placeholder="Name, email or Agent ID" value={draft.q} onChange={(e) => upd({ q: e.target.value })} />
+            </div>
           </FilterField>
-          {teams.length > 1 && (
-            <FilterField label="Team">
-              <Select value={draft.teamId} onChange={(e) => apply({ ...draft, teamId: e.target.value, agentId: '' })}>
-                <option value="">All teams</option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
+          <FilterField label="Period">
+            <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => upd(r)} />
+          </FilterField>
+          <FilterField label="Currency">
+            <Select value={draft.workspace} onChange={(e) => upd({ workspace: e.target.value, teamId: '', agentId: '' })}>
+              <option value="">All currencies</option>
+              {options.currencies.map((w) => (
+                <option key={w} value={w}>
+                  {w}
+                </option>
+              ))}
+            </Select>
+          </FilterField>
+          <FilterField label="Team">
+            <Select value={draft.teamId} onChange={(e) => upd({ teamId: e.target.value, agentId: '' })}>
+              <option value="">All teams</option>
+              {draftTeams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          </FilterField>
+          {type !== 'team' && (
+            <FilterField label="Agent">
+              <Select value={draft.agentId} onChange={(e) => upd({ agentId: e.target.value })}>
+                <option value="">All agents</option>
+                {draftAgents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
                   </option>
                 ))}
               </Select>
             </FilterField>
           )}
-          {type !== 'team' && (
-            <FilterField label="Agent">
-              <Select value={draft.agentId} onChange={(e) => apply({ ...draft, agentId: e.target.value })}>
-                <option value="">All agents</option>
-                {agents
-                  .filter((a) => !draft.teamId || a.teamId === draft.teamId)
-                  .map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
+          {shown('severity') && (
+            <FilterField label="Severity">
+              <Select value={draft.severity} onChange={(e) => upd({ severity: e.target.value })}>
+                <option value="">All severities</option>
+                {Object.entries(SEVERITY_TEXT).map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+          )}
+          {shown('category') && (
+            <FilterField label="Mistake category">
+              <Select value={draft.category} onChange={(e) => upd({ category: e.target.value })}>
+                <option value="">All categories</option>
+                {options.categories.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.label}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+          )}
+          {shown('review') && (
+            <FilterField label="Human review">
+              <Select value={draft.review} onChange={(e) => upd({ review: e.target.value })}>
+                <option value="">All</option>
+                {Object.entries(REVIEW_TEXT).map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+          )}
+          {shown('ruleCode') && (
+            <FilterField label="SOP rule">
+              <Select value={draft.ruleCode} onChange={(e) => upd({ ruleCode: e.target.value })}>
+                <option value="">All rules</option>
+                {options.rules.map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {r.code}
+                    {r.title ? ` · ${r.title}` : ''}
+                  </option>
+                ))}
               </Select>
             </FilterField>
           )}
@@ -228,7 +323,7 @@ export function Reports() {
               canDrill
                 ? (row) => {
                     const label = String(row.name ?? row.label ?? row.ruleCode ?? row.period ?? row.agent ?? '');
-                    setDrill({ title: `${data.title}: ${label}`, filters: { from, to, ...(teamId ? { teamId } : {}), ...(agentId ? { agentId } : {}), ...row.drill } });
+                    setDrill({ title: `${data.title}: ${label}`, filters: { ...activeFilters, ...row.drill } });
                   }
                 : undefined
             }

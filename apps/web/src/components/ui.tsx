@@ -153,23 +153,47 @@ export function formatDateTime(iso: string | null | undefined): string {
 }
 
 /** A filter panel: labelled fields in a grid, applied with "Search". */
-export function FilterPanel({ children, onSearch, searchLabel = 'Search' }: { children: ReactNode; onSearch?: () => void; searchLabel?: string }) {
+export function FilterPanel({
+  children,
+  onSearch,
+  searchLabel = 'Search',
+  grid,
+}: {
+  children: ReactNode;
+  onSearch?: () => void;
+  searchLabel?: string;
+  /** Many fields: rows of 4, the Search button in the cell after the last field. */
+  grid?: boolean;
+}) {
+  const button = onSearch && (
+    <div className="flex shrink-0 items-end">
+      <button type="submit" className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700">
+        {searchLabel}
+      </button>
+    </div>
+  );
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         onSearch?.();
       }}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-end lg:gap-4"
+      className={cn(
+        'min-w-0 rounded-xl border border-slate-200 bg-white p-4',
+        grid ? 'grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0' : 'flex flex-col gap-3 lg:flex-row lg:items-end lg:gap-4',
+      )}
     >
-      {/* All fields in one row on wide screens, the Search button at the end of it. */}
-      <div className="grid min-w-0 flex-1 grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:auto-cols-[minmax(0,1fr)] lg:grid-flow-col lg:grid-cols-none [&>*]:min-w-0">{children}</div>
-      {onSearch && (
-        <div className="flex shrink-0 items-end">
-          <button type="submit" className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700">
-            {searchLabel}
-          </button>
-        </div>
+      {grid ? (
+        <>
+          {children}
+          {button}
+        </>
+      ) : (
+        <>
+          {/* All fields in one row on wide screens, the Search button at the end of it. */}
+          <div className="grid min-w-0 flex-1 grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:auto-cols-[minmax(0,1fr)] lg:grid-flow-col lg:grid-cols-none [&>*]:min-w-0">{children}</div>
+          {button}
+        </>
       )}
     </form>
   );
