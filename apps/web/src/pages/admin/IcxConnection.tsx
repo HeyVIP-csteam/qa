@@ -268,7 +268,6 @@ export function IcxConnection() {
       </div>
 
       <SettingsCard config={cfg.config} onSaved={load} />
-      <ReadMoreCard />
 
       <ProblemsCard status={status} onChanged={load} />
 
@@ -491,7 +490,7 @@ function SettingsCard({ config, onSaved }: { config: ReaderConfig; onSaved: () =
           <Field label="Chat status to read" hint="ICX status value(s) of finished chats. The connection test lists the values ICX uses.">
             <Input value={statuses} onChange={(e) => setStatuses(e.target.value)} />
           </Field>
-          <Field label="Read chats from the last (hours)" hint="Every run looks back this far, so chats that close late are not missed. Older chats: use Read a past period.">
+          <Field label="Read chats from the last (hours)" hint="Every run looks back this far, so chats that close late are not missed. Raise it to read older chats.">
             <Input
               type="number"
               min={1}
@@ -870,85 +869,5 @@ function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onCh
     >
       <span className={cn('inline-block size-4 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-4.5' : 'translate-x-0.5')} />
     </button>
-  );
-}
-
-/** Read more: a past period (GMT+8) or the latest chats again. The reading pop-up shows the progress. */
-export function ReadMoreCard() {
-  const yesterday = businessDay(Date.now() - 86_400_000);
-  const [day, setDay] = useState(yesterday);
-  const [from, setFrom] = useState('00:00');
-  const [to, setTo] = useState('23:59');
-  const [count, setCount] = useState(50);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
-
-  async function pastPeriod(): Promise<boolean> {
-    setBusy('past');
-    setMsg(null);
-    try {
-      await api('/icx/backfill', { json: { from: `${day}T${from}`, to: `${day}T${to}` } });
-      setMsg({ tone: 'success', text: `Looking for chats of ${day}, ${from} – ${to} (GMT+8). They are read one batch after another.` });
-      startReadingAll();
-      return true;
-    } catch (e) {
-      setMsg({ tone: 'error', text: errorMessage(e) });
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  }
-  async function readAgain(): Promise<boolean> {
-    setBusy('again');
-    setMsg(null);
-    try {
-      const r = await api<{ queued: number }>('/icx/reread', { json: { count } });
-      setMsg({ tone: 'success', text: `${r.queued} chat${r.queued === 1 ? '' : 's'} will be read again. Changed chats are replaced and checked again; the same chat is never stored twice.` });
-      startReadingAll();
-      return true;
-    } catch (e) {
-      setMsg({ tone: 'error', text: errorMessage(e) });
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <Card title="Read more">
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 p-4">
-          <div className="text-sm font-semibold text-slate-900">Read a past period</div>
-          <p className="mt-0.5 text-xs text-slate-500">Chats that ended in this period (GMT+8). Up to 7 days at a time.</p>
-          <div className="mt-3 grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
-            <Input type="date" value={day} max={businessDay()} onChange={(e) => setDay(e.target.value)} aria-label="Day" />
-            <Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
-            <Input type="time" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
-          </div>
-          <Button className="mt-3" onClick={() => pastPeriod()} doneLabel="Started">
-            Read this period
-          </Button>
-        </div>
-        <div className="rounded-xl border border-slate-200 p-4">
-          <div className="text-sm font-semibold text-slate-900">Read again</div>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Reads the latest stored chats from ICX again: fills in missing details (team, links). If ICX has a newer version, it replaces the stored one and is checked again.
-          </p>
-          <div className="mt-3 flex items-center gap-2 text-sm">
-            The latest
-            <Input type="number" min={1} max={500} value={count} onChange={(e) => setCount(Math.max(1, Math.min(500, Number(e.target.value) || 1)))} className="w-24" aria-label="Number of chats" />
-            chats
-          </div>
-          <Button className="mt-3" onClick={() => readAgain()} doneLabel="Started">
-            Read again
-          </Button>
-        </div>
-      </div>
-      {msg && (
-        <div className="mt-4">
-          <Alert tone={msg.tone}>{msg.text}</Alert>
-        </div>
-      )}
-    </Card>
   );
 }
