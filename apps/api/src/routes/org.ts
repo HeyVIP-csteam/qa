@@ -110,7 +110,7 @@ orgRoutes.delete('/teams/:id', requirePermission('agents.manage'), async (c) => 
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE agents SET team_id = NULL, updated_at = ?2 WHERE team_id = ?1`).bind(id, nowIso()),
     c.env.DB.prepare(`UPDATE users SET team_id = NULL WHERE team_id = ?1`).bind(id),
-    c.env.DB.prepare(`UPDATE daily_stats SET team_id = NULL WHERE team_id = ?1`).bind(id),
+    // Past results keep this team's ID: reports show them under "Deleted team", not under another team.
     c.env.DB.prepare(`DELETE FROM teams WHERE id = ?1`).bind(id),
     auditStatement(c, 'team.deleted', 'team', id, t),
   ]);
@@ -126,6 +126,7 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
       q: z.string().trim().max(100).optional(),
       teamId: z.string().max(64).optional(),
       status: z.enum(['active', 'inactive']).optional(),
+      kind: z.enum(['agent', 'bot']).optional(),
       /** Currency = ICX workspace of the agent's team (INR, PKR). */
       workspace: z.string().max(16).optional(),
     })
@@ -141,13 +142,14 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
   if (q.teamId) add('a.team_id = ?', q.teamId);
   if (q.status) add('a.status = ?', q.status);
   if (q.workspace) add('t.workspace = ?', q.workspace);
+  if (q.kind) add('a.kind = ?', q.kind);
   if (q.q) {
     args.push(`%${q.q}%`);
     where.push(`(a.name LIKE ?${args.length} OR a.agent_code LIKE ?${args.length} OR a.email LIKE ?${args.length})`);
   }
 
   const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.agent_code AS agentCode, a.name, a.email, a.team_id AS teamId, t.name AS teamName,
+    `SELECT a.id, a.agent_code AS agentCode, a.name, a.email, a.kind, a.team_id AS teamId, t.name AS teamName,
             a.supervisor_user_id AS supervisorUserId, s.name AS supervisorName, a.status
        FROM agents a
        LEFT JOIN teams t ON t.id = a.team_id
@@ -164,6 +166,8 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
 const agentInput = z.object({
   agentCode: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(100),
+  /** Agent = a person whose chats are scored; Bot = kept out of QA scores and reports. */
+  kind: z.enum(['agent', 'bot']).optional(),
   teamId: z.string().min(1).max(64).nullable().optional(),
   supervisorUserId: z.string().min(1).max(64).nullable().optional(),
   status: z.enum(['active', 'inactive']).optional(),
@@ -183,8 +187,8 @@ orgRoutes.post('/agents', requirePermission('agents.manage'), async (c) => {
   const id = crypto.randomUUID();
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO agents (id, agent_code, name, team_id, supervisor_user_id, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
-    ).bind(id, input.agentCode, input.name, input.teamId ?? null, input.supervisorUserId ?? null, input.status ?? 'active'),
+      `INSERT INTO agents (id, agent_code, name, team_id, supervisor_user_id, status, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+    ).bind(id, input.agentCode, input.name, input.teamId ?? null, input.supervisorUserId ?? null, input.status ?? 'active', input.kind ?? 'agent'),
     auditStatement(c, 'agent.created', 'agent', id, input),
   ]);
   return c.json({ id }, 201);
@@ -194,25 +198,39 @@ orgRoutes.patch('/agents/:id', requirePermission('agents.manage'), async (c) => 
   const id = c.req.param('id');
   // The Agent ID from the source system links imported chats; it cannot be changed here.
   const input = await body(c, agentInput.omit({ agentCode: true }).partial());
-  const a = await c.env.DB.prepare(`SELECT name, team_id, supervisor_user_id, status FROM agents WHERE id = ?1`)
+  const a = await c.env.DB.prepare(`SELECT name, team_id, supervisor_user_id, status, kind FROM agents WHERE id = ?1`)
     .bind(id)
-    .first<{ name: string; team_id: string | null; supervisor_user_id: string | null; status: string }>();
+    .first<{ name: string; team_id: string | null; supervisor_user_id: string | null; status: string; kind: string }>();
   if (!a) throw new HttpError(404, 'AGENT_NOT_FOUND');
   await assertTeam(c.env.DB, input.teamId);
   await assertLeader(c.env.DB, input.supervisorUserId);
+  const newTeamId = input.teamId === undefined ? a.team_id : input.teamId;
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE agents SET name = ?2, team_id = ?3, supervisor_user_id = ?4, status = ?5, updated_at = ?6 WHERE id = ?1`,
+      `UPDATE agents SET name = ?2, team_id = ?3, supervisor_user_id = ?4, status = ?5, updated_at = ?6, kind = ?7 WHERE id = ?1`,
     ).bind(
       id,
       input.name ?? a.name,
-      input.teamId === undefined ? a.team_id : input.teamId,
+      newTeamId,
       input.supervisorUserId === undefined ? a.supervisor_user_id : input.supervisorUserId,
       input.status ?? a.status,
       nowIso(),
+      input.kind ?? a.kind,
     ),
-    // Reports count by team from daily_stats: past results follow the agent into the new team.
-    c.env.DB.prepare(`UPDATE daily_stats SET team_id = ?2 WHERE agent_id = ?1`).bind(id, input.teamId === undefined ? a.team_id : input.teamId),
+    // Past results stay with the team at the time; only results without a team get the new one.
+    c.env.DB.prepare(`UPDATE chat_sessions SET team_id = ?2 WHERE agent_id = ?1 AND team_id IS NULL`).bind(id, newTeamId),
+    c.env.DB.prepare(`UPDATE daily_stats SET team_id = ?2 WHERE agent_id = ?1 AND team_id IS NULL`).bind(id, newTeamId),
+    ...(newTeamId !== a.team_id
+      ? [
+          c.env.DB.prepare(`INSERT INTO agent_team_history (id, agent_id, from_team_id, to_team_id, source, changed_by) VALUES (?1, ?2, ?3, ?4, 'manual', ?5)`).bind(
+            crypto.randomUUID(),
+            id,
+            a.team_id,
+            newTeamId,
+            mustUser(c.get('user')).id,
+          ),
+        ]
+      : []),
     auditStatement(c, 'agent.updated', 'agent', id, { before: a, after: input }),
   ]);
   return c.json({ ok: true });
@@ -232,6 +250,19 @@ orgRoutes.delete('/agents/:id', requirePermission('agents.manage'), async (c) =>
     auditStatement(c, 'agent.deleted', 'agent', id, a),
   ]);
   return c.json({ ok: true });
+});
+
+// When the agent moved between teams (by hand or by "Sync teams from ICX").
+orgRoutes.get('/agents/:id/team-history', requirePermission(...READERS), async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT h.changed_at AS changedAt, h.source, f.name AS fromTeam, t.name AS toTeam, u.name AS changedBy
+       FROM agent_team_history h LEFT JOIN teams f ON f.id = h.from_team_id LEFT JOIN teams t ON t.id = h.to_team_id
+       LEFT JOIN users u ON u.id = h.changed_by
+      WHERE h.agent_id = ?1 ORDER BY h.changed_at DESC LIMIT 50`,
+  )
+    .bind(c.req.param('id'))
+    .all();
+  return c.json({ history: results });
 });
 
 // Lightweight user list for pickers (team leader / supervisor). Names only.

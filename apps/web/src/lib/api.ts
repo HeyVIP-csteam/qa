@@ -29,6 +29,9 @@ const MESSAGES: Record<string, string> = {
   USER_NOT_ACTIVATED: 'This user has not activated the account yet. Send a new activation link instead.',
   SUPER_ADMIN_PERMISSIONS_LOCKED: 'The Owner must keep "users.manage" and "permissions.manage".',
   DATABASE_NOT_INITIALIZED: 'Initialize the database first.',
+  PERIOD_INVALID: 'Choose an end time after the start time, at most 7 days later.',
+  INTERNAL_ERROR: 'Something went wrong on the server. Try again in a moment; if it keeps happening, tell an administrator.',
+  DATABASE_UPDATE_FAILED: 'The system could not update its database by itself after the new version. Open /setup and run the update there; the reason is shown below.',
   FORBIDDEN: 'You do not have permission to do this.',
   VALIDATION_FAILED: 'Please check the highlighted fields.',
   SOP_CODE_IN_USE: 'Another SOP already uses this code.',
@@ -54,12 +57,39 @@ const MESSAGES: Record<string, string> = {
 };
 
 export function errorMessage(e: unknown): string {
-  if (e instanceof ApiError) return MESSAGES[e.code] ?? `${e.code} (${e.status})`;
+  if (e instanceof ApiError) {
+    const text = MESSAGES[e.code] ?? `${e.code} (${e.status})`;
+    return e.code === 'DATABASE_UPDATE_FAILED' && typeof e.detail === 'string' ? `${text} (${e.detail})` : text;
+  }
   return e instanceof Error ? e.message : String(e);
 }
 
-export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
-  const { json, ...rest } = init;
+// Loads in progress (GET requests that are not background refreshes), for the loading pop-up.
+let loading = 0;
+const loadingListeners = new Set<(busy: boolean) => void>();
+export function onLoadingChange(fn: (busy: boolean) => void): () => void {
+  loadingListeners.add(fn);
+  return () => loadingListeners.delete(fn);
+}
+function setLoading(delta: number) {
+  const before = loading > 0;
+  loading = Math.max(0, loading + delta);
+  if (before !== loading > 0) for (const fn of loadingListeners) fn(loading > 0);
+}
+
+/** `quiet`: a background refresh, no loading pop-up. */
+export async function api<T>(path: string, init: RequestInit & { json?: unknown; quiet?: boolean } = {}): Promise<T> {
+  const { json, quiet, ...rest } = init;
+  const counted = !quiet && json === undefined && (rest.method ?? 'GET') === 'GET';
+  if (counted) setLoading(+1);
+  try {
+    return await request<T>(path, json, rest);
+  } finally {
+    if (counted) setLoading(-1);
+  }
+}
+
+async function request<T>(path: string, json: unknown, rest: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     credentials: 'same-origin',
     ...rest,

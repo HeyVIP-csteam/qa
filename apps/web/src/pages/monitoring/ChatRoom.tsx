@@ -1,3 +1,5 @@
+import { confirmDialog } from '../../components/Feedback';
+import { BotTag } from './ChatList';
 import { AlertTriangle, ArrowUpRight, Bot, Check, ChevronDown, Copy, Headset, Info, Languages, Trash2, User, Workflow } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { LANGUAGE_NAMES } from '@icx/shared';
@@ -74,7 +76,10 @@ export function ChatRoom({
     <section className="flex min-w-0 flex-1 flex-col bg-slate-50" aria-label="Chat">
       <header className="border-b border-slate-200 bg-white px-5 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h2 className="text-base font-semibold">{chat.agent.name}</h2>
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            {chat.agent.name}
+            {chat.agent.kind === 'bot' && <BotTag />}
+          </h2>
           <span className="flex items-center gap-2">
             <button
               type="button"
@@ -100,7 +105,7 @@ export function ChatRoom({
                 title="Delete this chat (testing phase)"
                 className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
                 onClick={async () => {
-                  if (!confirm('Delete this chat? This cannot be undone. A chat a person already reviewed is kept.')) return;
+                  if (!(await confirmDialog({ title: 'Delete this chat?', message: 'This cannot be undone. A chat a person already reviewed is kept. It can be read from ICX again.', danger: true }))) return;
                   try {
                     const r = await deleteChats([chat.id]);
                     if (r.skippedReviewed) alert('Not deleted: a person already reviewed this chat, and review history is always kept.');

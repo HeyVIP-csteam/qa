@@ -13,7 +13,7 @@ describe('migrations', () => {
     const names = results.map((r) => r.name).sort();
     expect(names).toEqual(
       [
-        'agents', 'app_settings', 'audit_logs', 'auth_sessions', 'chat_sessions', 'daily_stats', 'files',
+        'agent_team_history', 'agents', 'app_settings', 'audit_logs', 'auth_sessions', 'chat_sessions', 'daily_stats', 'files',
         'icx_errors', 'icx_queue', 'icx_state', 'icx_sync_daily', 'icx_users', 'icx_workspace_state',
         'import_jobs', 'mapping_templates', 'password_reset_requests', 'qa_findings', 'qa_reports', 'qa_reviews',
         'reset_tokens', 'role_permissions', 'rule_sets', 'sop_documents', 'sop_rules', 'sop_versions', 'teams',

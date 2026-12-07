@@ -37,6 +37,7 @@ export interface ChatListItem {
   agentId: string;
   agentName: string;
   agentCode: string;
+  agentKind?: 'agent' | 'bot';
   preview: string | null;
 }
 
@@ -92,7 +93,7 @@ export interface ChatDetail {
     language: string | null;
     messageCount: number;
     archived: boolean;
-    agent: { id: string; name: string; code: string; team: string | null };
+    agent: { id: string; name: string; code: string; team: string | null; kind?: 'agent' | 'bot' };
     icxLink?: string | null;
   };
   messages: Message[];

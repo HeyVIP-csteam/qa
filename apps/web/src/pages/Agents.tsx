@@ -1,6 +1,8 @@
+import { confirmDialog } from '../components/Feedback';
 import { Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Field, Input, Modal, PageHeader, Select, FilterField, FilterPanel } from '../components/ui';
+import { Alert, Badge, Button, Field, Input, Modal, PageHeader, Select, FilterField, FilterPanel, formatDateTime } from '../components/ui';
+import { cn } from '../lib/cn';
 import { ApiError, api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
@@ -9,6 +11,7 @@ interface Agent {
   agentCode: string;
   name: string;
   email: string | null;
+  kind: 'agent' | 'bot';
   teamId: string | null;
   teamName: string | null;
   supervisorUserId: string | null;
@@ -47,8 +50,8 @@ export function Agents() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
-  const [filters, setFilters] = useState({ q: '', workspace: '', teamId: '', status: '' });
-  const [draft, setDraft] = useState({ q: '', workspace: '', teamId: '', status: '' });
+  const [filters, setFilters] = useState({ q: '', workspace: '', teamId: '', status: '', kind: '' });
+  const [draft, setDraft] = useState({ q: '', workspace: '', teamId: '', status: '', kind: '' });
   // Drop-downs apply at once; the name / ID box applies with Search or Enter.
   const apply = (next: typeof draft) => {
     setDraft(next);
@@ -83,7 +86,14 @@ export function Agents() {
   }
 
   async function deleteTeam(t: Team) {
-    if (!confirm(`Delete the team "${t.name}"? Its agents stay, without a team.${t.icxTeamId ? ' "Sync teams from ICX" adds it again while it exists in ICX.' : ''}`)) return;
+    if (
+      !(await confirmDialog({
+        title: `Delete the team ${t.name}?`,
+        message: `Its agents stay, without a team. Past results keep this team.${t.icxTeamId ? ' "Sync teams from ICX" adds it again while it exists in ICX.' : ''}`,
+        danger: true,
+      }))
+    )
+      return;
     try {
       await api(`/teams/${t.id}`, { method: 'DELETE' });
       await load();
@@ -92,8 +102,17 @@ export function Agents() {
     }
   }
 
+  async function setKind(a: Agent, kind: Agent['kind']) {
+    try {
+      await api(`/agents/${a.id}`, { method: 'PATCH', json: { kind } });
+      setAgents((list) => list.map((x) => (x.id === a.id ? { ...x, kind } : x)));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
   async function deleteAgent(a: Agent) {
-    if (!confirm(`Delete the agent "${a.name}" (${a.agentCode})?`)) return;
+    if (!(await confirmDialog({ title: `Delete the agent ${a.name}?`, message: `Agent ID ${a.agentCode}. Only agents without chats can be deleted.`, danger: true }))) return;
     try {
       await api(`/agents/${a.id}`, { method: 'DELETE' });
       await load();
@@ -172,6 +191,13 @@ export function Agents() {
               </Select>
             </FilterField>
           )}
+          <FilterField label="Type">
+            <Select value={draft.kind} onChange={(e) => apply({ ...draft, kind: e.target.value })}>
+              <option value="">Agents and bots</option>
+              <option value="agent">Agents</option>
+              <option value="bot">Bots</option>
+            </Select>
+          </FilterField>
           <FilterField label="Status">
             <Select value={draft.status} onChange={(e) => apply({ ...draft, status: e.target.value })}>
               <option value="">All statuses</option>
@@ -224,6 +250,7 @@ export function Agents() {
               <tr>
                 <th className="px-4 py-3 font-medium">Name</th>
                 <th className="px-4 py-3 font-medium">Email</th>
+                <th className="px-4 py-3 font-medium">Type</th>
                 <th className="px-4 py-3 font-medium">Team</th>
                 <th className="px-4 py-3 font-medium">Supervisor</th>
                 <th className="px-4 py-3 font-medium">Status</th>
@@ -237,6 +264,26 @@ export function Agents() {
                     {a.name}
                   </td>
                   <td className="px-4 py-2.5 text-slate-600">{a.email ?? '—'}</td>
+                  <td className="px-4 py-2.5">
+                    {manage ? (
+                      <select
+                        value={a.kind}
+                        onChange={(e) => void setKind(a, e.target.value as Agent['kind'])}
+                        aria-label={`Type of ${a.name}`}
+                        className={cn(
+                          'h-7 cursor-pointer rounded-md border px-2 text-xs font-semibold',
+                          a.kind === 'bot' ? 'border-violet-200 bg-violet-50 text-violet-700' : 'border-slate-200 bg-white text-slate-700',
+                        )}
+                      >
+                        <option value="agent">Agent</option>
+                        <option value="bot">Bot</option>
+                      </select>
+                    ) : a.kind === 'bot' ? (
+                      <Badge>Bot</Badge>
+                    ) : (
+                      'Agent'
+                    )}
+                  </td>
                   <td className="px-4 py-2.5">{a.teamName ?? '—'}</td>
                   <td className="px-4 py-2.5">{a.supervisorName ?? '—'}</td>
                   <td className="px-4 py-2.5">
@@ -258,7 +305,7 @@ export function Agents() {
               ))}
               {agents.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                     No agents found. Agents are also created automatically when chats are imported.
                   </td>
                 </tr>
@@ -302,6 +349,7 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
     teamId: agent?.teamId ?? '',
     supervisorUserId: agent?.supervisorUserId ?? '',
     status: agent?.status ?? 'active',
+    kind: agent?.kind ?? 'agent',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -310,7 +358,7 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
     setBusy(true);
     setError(null);
     try {
-      const payload = { name: f.name, teamId: f.teamId || null, supervisorUserId: f.supervisorUserId || null, status: f.status };
+      const payload = { name: f.name, kind: f.kind, teamId: f.teamId || null, supervisorUserId: f.supervisorUserId || null, status: f.status };
       if (agent) await api(`/agents/${agent.id}`, { method: 'PATCH', json: payload });
       else await api('/agents', { json: { ...payload, agentCode: f.agentCode } });
       onSaved();
@@ -329,7 +377,13 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
         <Field label="Name">
           <Input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </Field>
-        <Field label="Team">
+        <Field label="Type" hint="Bot: kept out of QA scores and reports; its chats can still be opened.">
+          <Select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as Agent['kind'] })}>
+            <option value="agent">Agent</option>
+            <option value="bot">Bot</option>
+          </Select>
+        </Field>
+        <Field label="Team" hint={agent ? 'Past results stay with the team the agent was in at the time.' : undefined}>
           <Select value={f.teamId} onChange={(e) => setF({ ...f, teamId: e.target.value })}>
             <option value="">No team</option>
             {teams.map((t) => (
@@ -355,6 +409,7 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
             <option value="inactive">Inactive (kept for history)</option>
           </Select>
         </Field>
+        {agent && <TeamHistory agentId={agent.id} />}
         {error && <Alert>{error}</Alert>}
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose}>
@@ -366,6 +421,38 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
         </div>
       </form>
     </Modal>
+  );
+}
+
+function TeamHistory({ agentId }: { agentId: string }) {
+  const [rows, setRows] = useState<{ changedAt: string; source: string; fromTeam: string | null; toTeam: string | null; changedBy: string | null }[] | null>(null);
+  useEffect(() => {
+    api<{ history: NonNullable<typeof rows> }>(`/agents/${agentId}/team-history`).then(
+      (r) => setRows(r.history),
+      () => setRows([]),
+    );
+  }, [agentId]);
+  if (!rows) return null;
+  return (
+    <div>
+      <div className="mb-1.5 text-sm font-medium">Team history</div>
+      {rows.length === 0 ? (
+        <p className="text-xs text-slate-500">No team changes yet.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-xs">
+          {rows.map((h, i) => (
+            <li key={i} className="flex items-center justify-between gap-3 px-3 py-2">
+              <span>
+                <span className="text-slate-500">{h.fromTeam ?? 'No team'}</span> → <span className="font-semibold text-slate-800">{h.toTeam ?? 'No team'}</span>
+              </span>
+              <span className="text-right text-slate-500">
+                {formatDateTime(h.changedAt)} · {h.source === 'icx' ? 'Sync from ICX' : (h.changedBy ?? 'by hand')}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

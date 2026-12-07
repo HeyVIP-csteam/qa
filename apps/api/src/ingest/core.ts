@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SENDER_TYPES, canonicalMessagesJson, detectLanguage, sha256Hex, type ChatMessage, type SenderType } from '@icx/shared';
+import { SENDER_TYPES, canonicalMessagesJson, detectLanguage, sha256Hex, type ChatMessage, type SenderType, businessDay, looksLikeBot } from '@icx/shared';
 import type { UsageGuard } from '../usage/guard';
 import { trackedBatch } from '../usage/d1';
 
@@ -156,7 +156,11 @@ export async function storeSessions(
   const newAgents = new Map<string, string>();
   for (const s of toInsert) if (!agentCodes.has(s.agentCode) && !newAgents.has(s.agentCode)) newAgents.set(s.agentCode, s.agentName);
   for (const [code, name] of newAgents) {
-    stmts.push(db.prepare(`INSERT OR IGNORE INTO agents (id, agent_code, name) VALUES (?1, ?2, ?3)`).bind(crypto.randomUUID(), code, name));
+    stmts.push(
+      db
+        .prepare(`INSERT OR IGNORE INTO agents (id, agent_code, name, kind) VALUES (?1, ?2, ?3, ?4)`)
+        .bind(crypto.randomUUID(), code, name, looksLikeBot(code, name) ? 'bot' : 'agent'),
+    );
   }
   const firstSessionStmt = stmts.length;
   for (const s of toInsert) {
@@ -175,7 +179,7 @@ export async function storeSessions(
           s.chatId,
           s.agentCode,
           s.customerId ? await hashCustomerId(s.customerId, customerSalt) : null,
-          first.sentAt.slice(0, 10),
+          businessDay(last.sentAt),
           first.sentAt,
           last.sentAt,
           s.language,

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../components/Feedback';
 import { FlaskConical, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -278,7 +279,7 @@ export function RuleEditor({
         {error && <Alert>{error}</Alert>}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
           {rule && status !== 'retired' && (status === 'approved' || rule.sopDefined) && (can('sop.manage_rules') || can('sop.approve_rules')) && (
-            <Button variant="danger" className="mr-auto" loading={busy === 'retire'} onClick={() => confirm(general ? 'Turn this check off?' : 'Retire this rule? It stops being checked.') && void act('retire', 'retire')}>
+            <Button variant="danger" className="mr-auto" loading={busy === 'retire'} onClick={async () => (await confirmDialog({ title: general ? 'Turn this check off?' : 'Retire this rule?', message: 'It stops being checked. Past QA results are kept.', confirmLabel: general ? 'Turn off' : 'Retire', danger: true })) && void act('retire', 'retire')}>
               {general ? 'Turn off' : 'Retire'}
             </Button>
           )}

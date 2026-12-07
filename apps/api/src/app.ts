@@ -19,6 +19,8 @@ import { reportRoutes } from './routes/reports';
 import { translateRoutes } from './routes/translate';
 import { UsageGuard } from './usage/guard';
 
+import { DatabaseUpdateError, ensureDatabaseUpdated } from './db/auto-update';
+
 export const VERSION = '1.0.0';
 
 export const app = new Hono<AppEnv>().basePath('/api');
@@ -57,6 +59,19 @@ app.use('*', async (c, next) => {
     // File uploads send raw bytes; the custom header cannot be set by another site without CORS approval.
     const upload = c.req.header('x-icx-upload') === '1' && ct === 'application/octet-stream';
     if (hasBody && !upload && !ct.includes('application/json')) return c.json({ error: 'JSON_REQUIRED' }, 415);
+  }
+  await next();
+});
+
+// Database updates run by themselves after a deploy (no manual /setup step).
+app.use('*', async (c, next) => {
+  const path = new URL(c.req.url).pathname;
+  if (path.startsWith('/api/setup') || path === '/api/health') return next();
+  try {
+    await ensureDatabaseUpdated(c.env.DB);
+  } catch (e) {
+    if (e instanceof DatabaseUpdateError) return c.json({ error: 'DATABASE_UPDATE_FAILED', detail: `${e.migration}: ${e.message}` }, 503);
+    throw e;
   }
   await next();
 });

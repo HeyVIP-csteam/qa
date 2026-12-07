@@ -1,4 +1,4 @@
-import { CATEGORY_LABELS } from '@icx/shared';
+import { CATEGORY_LABELS, businessDay } from '@icx/shared';
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Gauge, MessagesSquare, Minus, RefreshCw, ShieldCheck, UserCheck, XCircle } from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts';
@@ -39,8 +39,8 @@ interface DashboardData {
     | null;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
-const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const today = () => businessDay();
+const daysAgo = (n: number) => businessDay(Date.now() - n * 86_400_000);
 const shiftDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const PRESETS = [
@@ -203,7 +203,7 @@ export function Dashboard() {
 
   useEffect(() => {
     api<{ teams: { id: string; name: string }[] }>('/teams').then((r) => setTeams(r.teams), () => undefined);
-    if (can('dashboard.view')) api<{ agents: { id: string; name: string; teamId: string | null }[] }>('/agents').then((r) => setAgentList(r.agents), () => undefined);
+    if (can('dashboard.view')) api<{ agents: { id: string; name: string; teamId: string | null }[] }>('/agents?kind=agent').then((r) => setAgentList(r.agents), () => undefined);
   }, [can]);
 
   useEffect(() => {

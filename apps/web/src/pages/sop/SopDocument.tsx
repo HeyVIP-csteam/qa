@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../components/Feedback';
 import { ArrowLeft, Download, FileUp, Search, Upload, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -104,7 +105,7 @@ export function SopDocument() {
   const label = `${data.document.code} v${version?.versionNo ?? ''}`;
 
   async function activate() {
-    if (!version || !confirm(`Make v${version.versionNo} the live version? Rules whose SOP sentence is unchanged carry over; changed ones must be approved again.`)) return;
+    if (!version || !(await confirmDialog({ title: `Make v${version.versionNo} the live version?`, message: 'Rules whose SOP sentence is unchanged carry over; changed ones must be approved again.', confirmLabel: 'Make live' }))) return;
     try {
       const r = await api<{ carried: number; reconfirm: number }>(`/sop/versions/${version.id}/activate`, { method: 'POST' });
       setNotice(`v${version.versionNo} is now live. ${r.carried} rule(s) carried over${r.reconfirm ? `; ${r.reconfirm} need(s) re-approval because their SOP sentence changed` : ''}.`);
@@ -138,7 +139,7 @@ export function SopDocument() {
               <Button
                 variant="danger"
                 onClick={async () => {
-                  if (!confirm('Delete this SOP? Its rules stop being checked. Past QA results are kept.')) return;
+                  if (!(await confirmDialog({ title: 'Delete this SOP?', message: 'Its rules stop being checked. Past QA results are kept.', danger: true }))) return;
                   await api(`/sop/documents/${data.document.id}`, { method: 'DELETE' });
                   navigate('/sop');
                 }}

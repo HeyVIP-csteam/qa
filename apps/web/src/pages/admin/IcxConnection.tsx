@@ -1,8 +1,11 @@
+import { confirmDialog } from '../../components/Feedback';
+import { businessDay } from '@icx/shared';
 import { AlertTriangle, Check, CheckCircle2, Circle, Copy, KeyRound, Pencil, PlayCircle, Plus, RefreshCw, RotateCcw, Stethoscope, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import workerCode from '../../../../cron/worker.js?raw';
 import { Alert, Badge, Button, Field, Input, Modal, PageHeader, formatDateTime } from '../../components/ui';
 import { cn } from '../../lib/cn';
+import { startReadingAll } from '../../components/ReadingPopup';
 import { api, errorMessage } from '../../lib/api';
 import { fmtInt } from '../../lib/charts';
 import { channelLabel } from '../monitoring/shared';
@@ -127,9 +130,9 @@ export function IcxConnection() {
   const [triggerKey, setTriggerKey] = useState<string | null>(null);
   const [showTriggerHelp, setShowTriggerHelp] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     try {
-      const [c, s] = await Promise.all([api<ConfigResponse>('/icx/config'), api<StatusResponse>('/icx/status')]);
+      const [c, s] = await Promise.all([api<ConfigResponse>('/icx/config', { quiet }), api<StatusResponse>('/icx/status', { quiet })]);
       setCfg(c);
       setStatus(s);
       setError(null);
@@ -139,13 +142,21 @@ export function IcxConnection() {
   }, []);
   useEffect(() => {
     void load();
-    const t = setInterval(() => void load(), 30_000);
+    const t = setInterval(() => void load(true), 30_000);
     return () => clearInterval(t);
+  }, [load]);
+  useEffect(() => {
+    const done = () => {
+      setSyncing(false);
+      void load();
+    };
+    window.addEventListener('icx-read-done', done);
+    return () => window.removeEventListener('icx-read-done', done);
   }, [load]);
 
   if (!cfg || !status) return <div className="p-8 text-sm text-slate-500">{error ?? 'Loading…'}</div>;
 
-  const today = status.days.find((d) => d.date === new Date().toISOString().slice(0, 10));
+  const today = status.days.find((d) => d.date === businessDay());
   const alive = triggerAlive(cfg.lastTriggerAt);
   const steps: { done: boolean; label: string; hint: string }[] = [
     { done: !!cfg.account, label: 'Genie account', hint: 'A dedicated ICX Genie account for the QA system.' },
@@ -154,17 +165,10 @@ export function IcxConnection() {
     { done: cfg.config.enabled, label: 'Reading switched on', hint: 'Turn on under Reading settings.' },
   ];
 
-  async function runNow() {
+  // Sync now: the reading pop-up reads run after run until nothing is waiting.
+  function runNow() {
     setSyncing(true);
-    try {
-      const r = await api<RunResult>('/icx/sync', { method: 'POST' });
-      setLastRun(r);
-      await load();
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setSyncing(false);
-    }
+    startReadingAll();
   }
 
   async function test() {
@@ -264,6 +268,7 @@ export function IcxConnection() {
       </div>
 
       <SettingsCard config={cfg.config} onSaved={load} />
+      <ReadMoreCard />
 
       <ProblemsCard status={status} onChanged={load} />
 
@@ -343,7 +348,7 @@ function AccountCard({ cfg, onSaved }: { cfg: ConfigResponse; onSaved: () => Pro
               type="button"
               variant="danger"
               onClick={async () => {
-                if (!confirm('Remove the Genie account? Reading stops until a new one is saved.')) return;
+                if (!(await confirmDialog({ title: 'Remove the Genie account?', message: 'Reading stops until a new one is saved.', confirmLabel: 'Remove', danger: true }))) return;
                 await api('/icx/account', { method: 'DELETE' });
                 setEmail('');
                 await onSaved();
@@ -370,7 +375,7 @@ function TriggerCard({ cfg, alive, onCreate, onHelp }: { cfg: ConfigResponse; al
         <span className="text-slate-500">Last call: {formatDateTime(cfg.lastTriggerAt)}</span>
       </div>
       <div className="flex gap-2">
-        <Button variant={cfg.triggerConfigured ? 'secondary' : 'primary'} onClick={() => (!cfg.triggerConfigured || confirm('Create a new key? The old key stops working; update the Worker secret.')) && onCreate()}>
+        <Button variant={cfg.triggerConfigured ? 'secondary' : 'primary'} onClick={async () => (!cfg.triggerConfigured || (await confirmDialog({ title: 'Create a new key?', message: 'The old key stops working; update the Worker secret.', confirmLabel: 'Create key' }))) && onCreate()}>
           <KeyRound className="size-4" /> {cfg.triggerConfigured ? 'Replace trigger key' : 'Create trigger key'}
         </Button>
         <Button variant="ghost" onClick={onHelp}>
@@ -482,17 +487,23 @@ function SettingsCard({ config, onSaved }: { config: ReaderConfig; onSaved: () =
 
         <WorkspacesEditor workspaces={c.workspaces} onChange={(workspaces) => setC({ ...c, workspaces })} />
 
-        <div className="grid gap-4 md:grid-cols-4">
+        <div className="grid gap-4 md:grid-cols-3">
           <Field label="Chat status to read" hint="ICX status value(s) of finished chats. The connection test lists the values ICX uses.">
             <Input value={statuses} onChange={(e) => setStatuses(e.target.value)} />
           </Field>
-          <Field label="First read: hours back" hint="How far back the very first scan goes.">
-            <Input type="number" min={1} max={720} value={c.backfillHours} onChange={num('backfillHours')} />
+          <Field label="Read chats from the last (hours)" hint="Every run looks back this far, so chats that close late are not missed. Older chats: use Read a past period.">
+            <Input
+              type="number"
+              min={1}
+              max={72}
+              value={c.overlapHours}
+              onChange={(e) => {
+                const h = Math.max(1, Math.min(72, Number(e.target.value) || 1));
+                setC({ ...c, overlapHours: h, backfillHours: h });
+              }}
+            />
           </Field>
-          <Field label="Re-check window (hours)" hint="Catches chats that close some hours after their last message.">
-            <Input type="number" min={1} max={72} value={c.overlapHours} onChange={num('overlapHours')} />
-          </Field>
-          <Field label="Chats per run" hint="Per minute. 4 = up to ~5,700 chats a day.">
+          <Field label="Chats per run" hint="Per minute when reading automatically. 4 = up to ~5,700 chats a day. Sync now reads 8 per run.">
             <Input type="number" min={1} max={10} value={c.sessionsPerRun} onChange={num('sessionsPerRun')} />
           </Field>
         </div>
@@ -539,7 +550,7 @@ function ProblemsCard({ status, onChanged }: { status: StatusResponse; onChanged
           <Button
             variant="ghost"
             onClick={async () => {
-              if (!confirm('Scan the ICX chat list again from the newest chats? Chats already stored are not stored twice.')) return;
+              if (!(await confirmDialog({ title: 'Scan the ICX chat list again?', message: 'From the newest chats. Chats already stored are not stored twice.', confirmLabel: 'Scan again' }))) return;
               await api('/icx/rescan', { method: 'POST' });
               await onChanged();
             }}
@@ -758,9 +769,9 @@ function WorkspacesEditor({ workspaces, onChange }: { workspaces: Ws[]; onChange
     onChange(editing! < workspaces.length ? workspaces.map((w, j) => (j === editing ? next : w)) : [...workspaces, next]);
     cancel();
   }
-  function remove(i: number) {
+  async function remove(i: number) {
     if (workspaces.length <= 1) return setErr('Keep at least one workspace.');
-    if (!confirm(`Remove the workspace ${workspaces[i]!.key}? Chats already read stay. Press "Save settings" to keep the change.`)) return;
+    if (!(await confirmDialog({ title: `Remove the workspace ${workspaces[i]!.key}?`, message: 'Chats already read stay. Press Save settings to keep the change.', confirmLabel: 'Remove', danger: true }))) return;
     onChange(workspaces.filter((_, j) => j !== i));
     cancel();
   }
@@ -831,7 +842,7 @@ function WorkspacesEditor({ workspaces, onChange }: { workspaces: Ws[]; onChange
                     <button type="button" disabled={editing !== null} onClick={() => start(i)} className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40" aria-label={`Edit ${w.key}`} title="Edit">
                       <Pencil className="size-4" />
                     </button>
-                    <button type="button" disabled={editing !== null} onClick={() => remove(i)} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40" aria-label={`Delete ${w.key}`} title="Delete">
+                    <button type="button" disabled={editing !== null} onClick={() => void remove(i)} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40" aria-label={`Delete ${w.key}`} title="Delete">
                       <Trash2 className="size-4" />
                     </button>
                   </td>
@@ -859,5 +870,81 @@ function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onCh
     >
       <span className={cn('inline-block size-4 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-4.5' : 'translate-x-0.5')} />
     </button>
+  );
+}
+
+/** Read more: a past period (GMT+8) or the latest chats again. The reading pop-up shows the progress. */
+export function ReadMoreCard() {
+  const yesterday = businessDay(Date.now() - 86_400_000);
+  const [day, setDay] = useState(yesterday);
+  const [from, setFrom] = useState('00:00');
+  const [to, setTo] = useState('23:59');
+  const [count, setCount] = useState(50);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+
+  async function pastPeriod() {
+    setBusy('past');
+    setMsg(null);
+    try {
+      await api('/icx/backfill', { json: { from: `${day}T${from}`, to: `${day}T${to}` } });
+      setMsg({ tone: 'success', text: `Looking for chats of ${day}, ${from} – ${to} (GMT+8). They are read one batch after another.` });
+      startReadingAll();
+    } catch (e) {
+      setMsg({ tone: 'error', text: errorMessage(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function readAgain() {
+    setBusy('again');
+    setMsg(null);
+    try {
+      const r = await api<{ queued: number }>('/icx/reread', { json: { count } });
+      setMsg({ tone: 'success', text: `${r.queued} chat${r.queued === 1 ? '' : 's'} will be read again. Changed chats are replaced and checked again; the same chat is never stored twice.` });
+      startReadingAll();
+    } catch (e) {
+      setMsg({ tone: 'error', text: errorMessage(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Card title="Read more">
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="rounded-xl border border-slate-200 p-4">
+          <div className="text-sm font-semibold text-slate-900">Read a past period</div>
+          <p className="mt-0.5 text-xs text-slate-500">Chats that ended in this period (GMT+8). Up to 7 days at a time.</p>
+          <div className="mt-3 grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
+            <Input type="date" value={day} max={businessDay()} onChange={(e) => setDay(e.target.value)} aria-label="Day" />
+            <Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
+            <Input type="time" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+          </div>
+          <Button className="mt-3" onClick={() => void pastPeriod()} loading={busy === 'past'}>
+            Read this period
+          </Button>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-4">
+          <div className="text-sm font-semibold text-slate-900">Read again</div>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Reads the latest stored chats from ICX again: fills in missing details (team, links). If ICX has a newer version, it replaces the stored one and is checked again.
+          </p>
+          <div className="mt-3 flex items-center gap-2 text-sm">
+            The latest
+            <Input type="number" min={1} max={500} value={count} onChange={(e) => setCount(Math.max(1, Math.min(500, Number(e.target.value) || 1)))} className="w-24" aria-label="Number of chats" />
+            chats
+          </div>
+          <Button className="mt-3" onClick={() => void readAgain()} loading={busy === 'again'}>
+            Read again
+          </Button>
+        </div>
+      </div>
+      {msg && (
+        <div className="mt-4">
+          <Alert tone={msg.tone}>{msg.text}</Alert>
+        </div>
+      )}
+    </Card>
   );
 }

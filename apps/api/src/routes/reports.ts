@@ -85,6 +85,7 @@ function statsWhere(user: AuthUser, q: Q) {
   if (q.teamId) add('d.team_id = ?', q.teamId);
   if (q.agentId) add('d.agent_id = ?', q.agentId);
   if (q.workspace) add('d.team_id IN (SELECT id FROM teams WHERE workspace = ?)', q.workspace);
+  where.push(`d.agent_id NOT IN (SELECT id FROM agents WHERE kind = 'bot')`);
   if (q.q) {
     const like = `%${q.q}%`;
     args.push(like);
@@ -156,7 +157,8 @@ async function ruleTitles(db: D1Database, codes: string[]): Promise<Map<string, 
   return m;
 }
 
-const FINDINGS_FROM = `qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = a.team_id`;
+// The team is the one the agent was in when the chat was checked (s.team_id), else the current one.
+const FINDINGS_FROM = `qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = COALESCE(s.team_id, a.team_id)`;
 const LATEST_DECISION = `(SELECT r.decision FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision IN ('confirmed','rejected') ORDER BY r.created_at DESC LIMIT 1)`;
 
 /** WHERE over FINDINGS_FROM: period, team scope and every report filter. */
@@ -168,10 +170,11 @@ function findingsWhere(user: AuthUser, q: Q & Drill) {
     where.push(sql.replace('?', `?${args.length}`));
   };
   const scope = teamScope(user);
-  if (!scope.all) add('a.team_id = ?', scope.teamId ?? '');
-  if (q.teamId) add('a.team_id = ?', q.teamId);
+  if (!scope.all) add('COALESCE(s.team_id, a.team_id) = ?', scope.teamId ?? '');
+  if (q.teamId) add('COALESCE(s.team_id, a.team_id) = ?', q.teamId);
   if (q.agentId) add('s.agent_id = ?', q.agentId);
-  if (q.workspace) add('a.team_id IN (SELECT id FROM teams WHERE workspace = ?)', q.workspace);
+  if (q.workspace) add('COALESCE(s.team_id, a.team_id) IN (SELECT id FROM teams WHERE workspace = ?)', q.workspace);
+  where.push(`a.kind <> 'bot'`);
   if (q.q) {
     args.push(`%${q.q}%`);
     const n = args.length;
@@ -289,7 +292,7 @@ reportRoutes.get('/:type', async (c) => {
       type === 'agent'
         ? `SELECT d.agent_id AS id, a.name, a.agent_code AS code, t.name AS team, ${SUMS} FROM daily_stats d JOIN agents a ON a.id = d.agent_id
              LEFT JOIN teams t ON t.id = a.team_id WHERE ${where} GROUP BY d.agent_id ORDER BY SUM(d.chats) DESC`
-        : `SELECT d.team_id AS id, COALESCE(t.name, 'No team') AS name, COUNT(DISTINCT d.agent_id) AS agents, ${SUMS} FROM daily_stats d
+        : `SELECT d.team_id AS id, COALESCE(t.name, CASE WHEN d.team_id IS NULL THEN 'No team' ELSE 'Deleted team' END) AS name, COUNT(DISTINCT d.agent_id) AS agents, ${SUMS} FROM daily_stats d
              LEFT JOIN teams t ON t.id = d.team_id WHERE ${where} GROUP BY d.team_id ORDER BY SUM(d.chats) DESC`;
     const { results } = await db.prepare(sql).bind(...args).all<Sums & { id: string | null; name: string; code?: string; team?: string | null; agents?: number }>();
     columns =

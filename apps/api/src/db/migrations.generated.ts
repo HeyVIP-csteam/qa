@@ -195,5 +195,29 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Agent e-mail from ICX (read by \"Sync teams from ICX\"), shown on Agents & Teams instead of the Agent ID.\nALTER TABLE agents ADD COLUMN email TEXT;"
     ]
+  },
+  {
+    "name": "0019_business_day_and_history.sql",
+    "queries": [
+      "-- 1. Business day in GMT+8: a chat belongs to the day it ENDED on in GMT+8 (was: start date in UTC).\n-- 2. Each chat keeps the team its agent was in (team_id), so moving an agent never moves past results.\n-- 3. content_version: the only way to change a stored chat's content is a \"Read again\" that finds a newer\n--    version in ICX; it bumps the version. Anything else stays blocked by the trigger, as before.\n-- 4. agents.kind: Agent or Bot (bots are kept out of QA scores and reports).\n-- 5. agent_team_history: who moved from which team to which, and when.\n-- daily_stats is emptied here and rebuilt from the stored results right after this update.\nDROP TRIGGER IF EXISTS trg_chat_sessions_immutable",
+      "ALTER TABLE chat_sessions ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE chat_sessions ADD COLUMN team_id TEXT",
+      "UPDATE chat_sessions SET conversation_date = date(ended_at, '+8 hours') WHERE ended_at IS NOT NULL",
+      "UPDATE chat_sessions SET team_id = (SELECT a.team_id FROM agents a WHERE a.id = chat_sessions.agent_id)",
+      "CREATE INDEX IF NOT EXISTS idx_chat_sessions_team ON chat_sessions (team_id)",
+      "CREATE TRIGGER trg_chat_sessions_immutable\nBEFORE UPDATE ON chat_sessions\nFOR EACH ROW\nWHEN NEW.source IS NOT OLD.source\n  OR NEW.external_chat_id IS NOT OLD.external_chat_id\n  OR (NEW.content_version IS OLD.content_version AND (\n       NEW.content_hash IS NOT OLD.content_hash\n    OR NEW.started_at IS NOT OLD.started_at\n    OR NEW.ended_at IS NOT OLD.ended_at\n    OR NEW.conversation_date IS NOT OLD.conversation_date\n    OR (NEW.messages_json IS NOT OLD.messages_json AND NOT (NEW.messages_json IS NULL AND NEW.archive_key IS NOT NULL))))\n  OR NEW.content_version < OLD.content_version\nBEGIN\n  SELECT RAISE(ABORT, 'chat_sessions: original chat content is immutable');\nEND",
+      "ALTER TABLE agents ADD COLUMN kind TEXT NOT NULL DEFAULT 'agent' CHECK (kind IN ('agent', 'bot'))",
+      "UPDATE agents SET kind = 'bot'\n WHERE agent_code = 'WORKFLOW_BOT' OR lower(name) LIKE '%bot%' OR lower(name) LIKE '%genie report%'",
+      "CREATE TABLE IF NOT EXISTS agent_team_history (\n  id            TEXT PRIMARY KEY,\n  agent_id      TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,\n  from_team_id  TEXT,\n  to_team_id    TEXT,\n  source        TEXT NOT NULL CHECK (source IN ('manual', 'icx')),\n  changed_by    TEXT,\n  changed_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "CREATE INDEX IF NOT EXISTS idx_agent_team_history_agent ON agent_team_history (agent_id, changed_at)",
+      "DELETE FROM daily_stats",
+      "INSERT OR REPLACE INTO icx_state (key, value) VALUES ('stats_rebuild_pending', '1')"
+    ]
+  },
+  {
+    "name": "0020_icx_reread.sql",
+    "queries": [
+      "-- \"Read again\": queued chats that were already stored and are read again on purpose.\nALTER TABLE icx_queue ADD COLUMN reread INTEGER NOT NULL DEFAULT 0;"
+    ]
   }
 ];

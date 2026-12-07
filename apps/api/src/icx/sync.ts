@@ -1,3 +1,4 @@
+import { businessDay } from '@icx/shared';
 /**
  * The ICX reader. Each run (every minute from the trigger Worker, or "Sync now") does a small,
  * bounded amount of work so it fits the free plan (10 ms CPU, <= 50 outbound requests):
@@ -13,6 +14,7 @@
 import type { SenderType } from '@icx/shared';
 import type { Env } from '../env';
 import { prepareSession, storeSessions, MAX_MESSAGE_LENGTH, type PreparedSession } from '../ingest/core';
+import { fillDetailsStatement, replaceStoredChat } from './replace';
 import { UsageGuard } from '../usage/guard';
 import { IcxClient, IcxError, type FetchFn } from './client';
 import {
@@ -77,6 +79,8 @@ export interface RunResult {
   stored: number;
   duplicates: number;
   conflicts: number;
+  /** Stored chats that ICX had a newer version of: replaced and checked again. */
+  replaced: number;
   failed: number;
   unresolvedSenders: number;
   /** Bot-only chats passed over (setting "Read bot-only chats" off). */
@@ -86,7 +90,7 @@ export interface RunResult {
   errors: string[];
 }
 
-const emptyResult = (): RunResult => ({ ran: false, listed: 0, queued: 0, stored: 0, duplicates: 0, conflicts: 0, failed: 0, unresolvedSenders: 0, skipped: 0, icxRequests: 0, errors: [] });
+const emptyResult = (): RunResult => ({ ran: false, listed: 0, queued: 0, stored: 0, duplicates: 0, conflicts: 0, replaced: 0, failed: 0, unresolvedSenders: 0, skipped: 0, icxRequests: 0, errors: [] });
 
 export function metaFromSession(s: unknown): QueueMeta {
   return {
@@ -101,12 +105,16 @@ export function metaFromSession(s: unknown): QueueMeta {
   };
 }
 
+/** Chats read per run when someone presses Sync now (each needs ~3 ICX requests; 30 per run). */
+export const MANUAL_CHATS_PER_RUN = 8;
+
 export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; manual?: boolean } = {}): Promise<RunResult> {
   const db = env.DB;
   const now = opts.now ?? Date.now();
   const out = emptyResult();
-  const config = await getReaderConfig(db);
-  if (!config.enabled && !opts.manual) return { ...out, reason: 'disabled' };
+  const saved = await getReaderConfig(db);
+  if (!saved.enabled && !opts.manual) return { ...out, reason: 'disabled' };
+  const config = opts.manual ? { ...saved, sessionsPerRun: Math.max(saved.sessionsPerRun, MANUAL_CHATS_PER_RUN) } : saved;
   if (!env.PASSWORD_PEPPER || !env.CUSTOMER_ID_SALT) return { ...out, reason: 'not_configured' };
 
   const hasAccount = await db.prepare(`SELECT 1 AS x FROM icx_state WHERE key = ?1`).bind(STATE_KEYS.credentials).first();
@@ -139,15 +147,19 @@ export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; m
     const pending = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending'`).first<{ n: number }>();
     // Discovery every run while the queue is short; when there is a backlog, read first.
     if ((pending?.n ?? 0) < config.sessionsPerRun * 10) {
-      await discover(db, client, config, now, out, finalStmts, logError);
+      const job = await getBackfill(db);
+      if (job) await backfillStep(db, client, config, job, now, out, finalStmts, logError);
+      else await discover(db, client, config, now, out, finalStmts, logError);
     }
+    // Chats read before team IDs were stored get theirs, a couple per run, while the queue is short.
+    if ((pending?.n ?? 0) < config.sessionsPerRun) await queueMissingTeams(db, 2);
     await readQueued(env, db, client, config, guard, now, out, finalStmts, logError);
   } catch (e) {
     if (e instanceof IcxError) logError(e.kind, e.message);
     else logError('internal', (e as Error).message);
   } finally {
     out.icxRequests = client.requests;
-    const day = new Date(now).toISOString().slice(0, 10);
+    const day = businessDay(now);
     finalStmts.push(
       db
         .prepare(
@@ -264,6 +276,7 @@ interface QueueRow {
   workspace_key: string;
   meta_json: string;
   attempts: number;
+  reread: number;
 }
 
 async function readQueued(
@@ -278,7 +291,7 @@ async function readQueued(
   logError: LogError,
 ) {
   const { results: rows } = await db
-    .prepare(`SELECT session_id, workspace_key, meta_json, attempts FROM icx_queue WHERE status = 'pending' AND next_try_ms <= ?1 ORDER BY activity_ms LIMIT ?2`)
+    .prepare(`SELECT session_id, workspace_key, meta_json, attempts, reread FROM icx_queue WHERE status = 'pending' AND next_try_ms <= ?1 ORDER BY activity_ms LIMIT ?2`)
     .bind(now, config.sessionsPerRun)
     .all<QueueRow>();
   if (rows.length === 0) return;
@@ -342,19 +355,34 @@ async function readQueued(
   const results = await storeSessions(db, guard, 'icx', env.CUSTOMER_ID_SALT!, prepared.map((p) => p.session));
   for (const r of results) {
     const p = prepared.find((x) => x.session.index === r.index)!;
+    let note: string | null = null;
     if (r.status === 'inserted') out.stored++;
-    else if (r.status === 'duplicate') out.duplicates++;
-    else if (r.status === 'conflict') {
-      out.conflicts++;
-      logError('conflict', r.reason ?? 'conflict', p.row.session_id, p.row.workspace_key);
+    else if (r.status === 'duplicate') {
+      out.duplicates++;
+      finalStmts.push(fillDetailsStatement(db, 'icx', p.session)); // same chat: fill in missing team / brand / channel
+    } else if (r.status === 'conflict') {
+      // ICX has a newer version of a stored chat: it replaces the stored one and is checked again.
+      const rep = await replaceStoredChat(db, 'icx', p.session);
+      if (rep.outcome === 'replaced') {
+        out.replaced++;
+        finalStmts.push(...rep.statements);
+        note = 'replaced by the newer version in ICX';
+      } else {
+        out.conflicts++;
+        note = 'conflict: original kept (a person already reviewed it)';
+        logError('conflict', 'ICX has a newer version, but the stored chat was already reviewed: original kept', p.row.session_id, p.row.workspace_key);
+      }
     }
-    finalStmts.push(queueUpdate(db, p.row.session_id, 'done', p.row.attempts, now, r.status === 'conflict' ? 'conflict: original kept' : null));
+    finalStmts.push(queueUpdate(db, p.row.session_id, 'done', p.row.attempts, now, note));
   }
 }
 
 function queueUpdate(db: D1Database, id: string, status: 'pending' | 'done' | 'failed', attempts: number, nextTry: number, error: string | null) {
   return db
-    .prepare(`UPDATE icx_queue SET status = ?2, attempts = ?3, next_try_ms = ?4, last_error = ?5, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE session_id = ?1`)
+    .prepare(
+      `UPDATE icx_queue SET status = ?2, attempts = ?3, next_try_ms = ?4, last_error = ?5, reread = CASE WHEN ?2 = 'pending' THEN reread ELSE 0 END,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE session_id = ?1`,
+    )
     .bind(id, status, attempts, nextTry, error ? error.slice(0, 300) : null);
 }
 
@@ -502,4 +530,128 @@ export async function readOne(
     meta,
     detailSummary,
   };
+}
+
+// ---------------------------------------------------------------- read again / past period / missing teams
+
+/** Queue stored chats to be read again (newest first). Returns how many were queued. */
+export async function queueReread(db: D1Database, count: number, where = '1 = 1', args: unknown[] = []): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT external_chat_id AS id, COALESCE(workspace, '') AS ws, CAST(strftime('%s', ended_at) AS INTEGER) * 1000 AS act
+         FROM chat_sessions WHERE source = 'icx' AND ${where} ORDER BY ended_at DESC LIMIT ${Math.max(1, Math.min(500, Math.floor(count)))}`,
+    )
+    .bind(...args)
+    .all<{ id: string; ws: string; act: number }>();
+  if (results.length === 0) return 0;
+  const stmts = results.map((r) =>
+    db
+      .prepare(
+        `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, reread) VALUES (?1, ?2, ?3, '{}', 1)
+         ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, reread = 1,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+      )
+      .bind(r.id, r.ws || 'INR', r.act || Date.now()),
+  );
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  return results.length;
+}
+
+/** A few chats stored before team IDs were read get read again (same content: only the team is filled in). */
+async function queueMissingTeams(db: D1Database, n: number) {
+  await queueReread(
+    db,
+    n,
+    `icx_team_id IS NULL AND agent_id NOT IN (SELECT id FROM agents WHERE agent_code = 'WORKFLOW_BOT')
+     AND external_chat_id NOT IN (SELECT session_id FROM icx_queue WHERE status = 'pending' OR (reread = 0 AND updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')))`,
+  );
+}
+
+export interface BackfillJob {
+  /** Workspaces still to list, with the list offset reached. */
+  workspaces: { id: string; key: string; offset: number }[];
+  fromMs: number;
+  toMs: number;
+  queued: number;
+  startedAt: string;
+}
+const BACKFILL_KEY = 'backfill_job';
+
+export async function getBackfill(db: D1Database): Promise<BackfillJob | null> {
+  const r = await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(BACKFILL_KEY).first<{ value: string }>();
+  if (!r) return null;
+  try {
+    return JSON.parse(r.value) as BackfillJob;
+  } catch {
+    return null;
+  }
+}
+
+export function saveBackfillStatement(db: D1Database, job: BackfillJob | null): D1PreparedStatement {
+  return job
+    ? db
+        .prepare(`INSERT INTO icx_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
+        .bind(BACKFILL_KEY, JSON.stringify(job))
+    : db.prepare(`DELETE FROM icx_state WHERE key = ?1`).bind(BACKFILL_KEY);
+}
+
+/** One page of "Read a past period": queue the finished chats whose last activity is inside the period. */
+async function backfillStep(
+  db: D1Database,
+  client: IcxClient,
+  config: ReaderConfig,
+  job: BackfillJob,
+  now: number,
+  out: RunResult,
+  finalStmts: D1PreparedStatement[],
+  logError: LogError,
+) {
+  const ws = job.workspaces[0];
+  if (!ws) {
+    finalStmts.push(saveBackfillStatement(db, null));
+    return;
+  }
+  out.workspace = ws.key;
+  let page: unknown[];
+  try {
+    page = await client.listSessions(ws.id, ws.offset, config.statuses);
+  } catch (e) {
+    logError(e instanceof IcxError ? e.kind : 'list', (e as Error).message, null, ws.key);
+    return;
+  }
+  const wanted = new Set(config.statuses);
+  const stmts: D1PreparedStatement[] = [];
+  let older = page.length < LIST_PAGE_SIZE;
+  for (const s of page) {
+    const id = s && typeof s === 'object' && 'id' in s ? String((s as { id: unknown }).id ?? '') : '';
+    if (!id) continue;
+    out.listed++;
+    const act = activityMs(s);
+    if (!act || act > job.toMs) continue;
+    if (act < job.fromMs) {
+      older = true;
+      continue;
+    }
+    const meta = metaFromSession(s);
+    if (meta.status && !wanted.has(meta.status)) continue;
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json) VALUES (?1, ?2, ?3, ?4)
+           ON CONFLICT(session_id) DO NOTHING`,
+        )
+        .bind(id, ws.key, act, JSON.stringify(meta)),
+    );
+  }
+  if (stmts.length) {
+    const res = await db.batch(stmts);
+    const n = res.reduce((k, r) => k + (r.meta.changes ? 1 : 0), 0);
+    out.queued += n;
+    job.queued += n;
+  }
+  // Done with this workspace when the list is older than the period (or very deep); else next page.
+  if (older || ws.offset / LIST_PAGE_SIZE + 1 >= MAX_SCAN_PAGES) job.workspaces.shift();
+  else ws.offset += LIST_PAGE_SIZE;
+  finalStmts.push(saveBackfillStatement(db, job.workspaces.length ? job : null));
+  void now;
 }

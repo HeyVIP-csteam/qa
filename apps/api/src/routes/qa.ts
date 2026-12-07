@@ -1,3 +1,4 @@
+import { businessDay, BUSINESS_UTC_OFFSET_HOURS } from '@icx/shared';
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireAuth, requirePermission } from '../auth/middleware';
@@ -15,7 +16,8 @@ qaRoutes.post('/run', async (c) => {
 
 qaRoutes.get('/status', requireAuth, requirePermission('chats.view', 'sop.manage_rules', 'sop.approve_rules', 'integrations.manage'), async (c) => {
   const db = c.env.DB;
-  const today = new Date().toISOString().slice(0, 10);
+  // Checked since the start of today in GMT+8.
+  const today = new Date(Date.parse(`${businessDay()}T00:00:00Z`) - BUSINESS_UTC_OFFSET_HOURS * 3_600_000).toISOString();
   const [pending, checkedToday, rs] = await Promise.all([
     db.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE qa_status = 'pending'`).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE evaluated_at >= ?1`).bind(today).first<{ n: number }>(),

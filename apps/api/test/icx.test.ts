@@ -4,7 +4,7 @@ import { app } from '../src/app';
 import { IcxClient } from '../src/icx/client';
 import { formAnswers, isMenuChoice, mayHoldForm, resolveSide, senderTypeFor, plainText, summarizeFields } from '../src/icx/extract';
 import { STATE_KEYS, openJson, sealJson } from '../src/icx/secrets';
-import { runSync } from '../src/icx/sync';
+import { queueReread, runSync, saveBackfillStatement } from '../src/icx/sync';
 import { loginAs, req } from './auth-helpers';
 
 const PEPPER = 'test-pepper-0123456789';
@@ -24,7 +24,7 @@ interface FakeSession {
 }
 
 /** A small fake of the Genie backend, shaped like the responses the busy-message script handles. */
-function fakeIcx(sessions: FakeSession[], opts: { password?: string; users?: Record<string, string> } = {}) {
+function fakeIcx(sessions: FakeSession[], opts: { password?: string; users?: Record<string, string>; team?: string } = {}) {
   const log: string[] = [];
   let tokenN = 0;
   const valid = new Set<string>();
@@ -75,7 +75,7 @@ function fakeIcx(sessions: FakeSession[], opts: { password?: string; users?: Rec
       const id = decodeURIComponent(path.slice(7));
       return Response.json({ data: { id, name: opts.users?.[id] ?? 'Someone' } });
     }
-    if (path.startsWith('/chat-sessions/')) return Response.json({ data: { id: path.slice(15) } });
+    if (path.startsWith('/chat-sessions/')) return Response.json({ data: { id: path.slice(15), ...(opts.team ? { team_id: opts.team } : {}) } });
     return new Response('not found', { status: 404 });
   };
   return { fetch: fetchFn, log, expireTokens: () => valid.clear() };
@@ -370,5 +370,60 @@ describe('connection test', () => {
     expect(r.icxRequests).toBeLessThanOrEqual(24);
     // read-only: nothing stored
     expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE source = 'icx'`).first<{ n: number }>()).toEqual({ n: 0 });
+  });
+});
+
+describe('reading: GMT+8 days, newer versions, read again, past period', () => {
+  it('dates a chat by the day it ended in GMT+8', async () => {
+    await configure();
+    const late = Date.parse('2026-12-05T17:30:00Z'); // 01:30 on 6 Dec in Taipei
+    const icx = fakeIcx([chat('D1', INR, 'CLOSED', late)]);
+    await runSync(env, { fetch: icx.fetch, now: NOW });
+    const row = await env.DB.prepare(`SELECT conversation_date FROM chat_sessions WHERE external_chat_id = 'D1'`).first();
+    expect(row).toEqual({ conversation_date: '2026-12-06' });
+  });
+
+  it('replaces a stored chat when ICX has a newer version, and checks it again', async () => {
+    await configure();
+    const s1 = chat('V1');
+    const icx = fakeIcx([s1]);
+    await runSync(env, { fetch: icx.fetch, now: NOW });
+    await env.DB.prepare(`UPDATE chat_sessions SET qa_status = 'pass', qa_score = 100 WHERE external_chat_id = 'V1'`).run();
+    // Two more messages arrive in ICX after the chat was stored.
+    s1.msgs.push(msg('V1-7', s1.last + 60_000, { sender_id: 'cust-V1', customer_id: 'cust-V1', content: 'one more thing' }));
+    s1.msgs.push(msg('V1-8', s1.last + 120_000, { sender: { type: 'agent', name: 'Nagis' }, content: 'Sure sir' }));
+    s1.last += 120_000;
+    await env.DB.prepare(`UPDATE icx_workspace_state SET high_water_ms = NULL, scan_offset = 0`).run();
+    const r = await runSync(env, { fetch: icx.fetch, now: NOW + 3_600_000 });
+    expect(r.replaced).toBe(1);
+    const row = await env.DB.prepare(`SELECT message_count, content_version, qa_status FROM chat_sessions WHERE external_chat_id = 'V1'`).first();
+    expect(row).toEqual({ message_count: 8, content_version: 2, qa_status: 'pending' });
+    // Content still cannot be changed any other way.
+    await expect(env.DB.prepare(`UPDATE chat_sessions SET messages_json = '[]' WHERE external_chat_id = 'V1'`).run()).rejects.toThrow(/immutable/);
+  });
+
+  it('reads stored chats again and fills in a missing team, without storing them twice', async () => {
+    await configure();
+    await runSync(env, { fetch: fakeIcx([chat('R1')]).fetch, now: NOW });
+    expect(await env.DB.prepare(`SELECT icx_team_id FROM chat_sessions WHERE external_chat_id = 'R1'`).first()).toEqual({ icx_team_id: null });
+    expect(await queueReread(env.DB, 10)).toBe(1);
+    const r = await runSync(env, { fetch: fakeIcx([chat('R1')], { team: 'team-cx' }).fetch, now: NOW + 60_000, manual: true });
+    expect(r).toMatchObject({ duplicates: 1, stored: 0 });
+    expect(await env.DB.prepare(`SELECT icx_team_id FROM chat_sessions WHERE external_chat_id = 'R1'`).first()).toEqual({ icx_team_id: 'team-cx' });
+    const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE external_chat_id = 'R1'`).first();
+    expect(n).toEqual({ n: 1 });
+  });
+
+  it('reads a past period: only chats that ended inside it', async () => {
+    await configure();
+    const day = Date.parse('2026-12-04T00:00:00Z');
+    const icx = fakeIcx([chat('P-in', INR, 'CLOSED', day + 3_600_000), chat('P-after', INR, 'CLOSED', day + 30 * 3_600_000), chat('P-before', INR, 'CLOSED', day - 3_600_000)]);
+    await env.DB.batch([saveBackfillStatement(env.DB, { workspaces: [{ id: INR, key: 'INR', offset: 0 }], fromMs: day, toMs: day + 86_400_000 - 1, queued: 0, startedAt: '' })]);
+    const r = await runSync(env, { fetch: icx.fetch, now: NOW, manual: true });
+    expect(r.queued).toBe(1);
+    expect(r.stored).toBe(1);
+    const ids = await env.DB.prepare(`SELECT external_chat_id AS id FROM chat_sessions WHERE source = 'icx'`).all();
+    expect(ids.results).toEqual([{ id: 'P-in' }]);
+    expect(await env.DB.prepare(`SELECT 1 FROM icx_state WHERE key = 'backfill_job'`).first()).toBeNull();
   });
 });

@@ -1,7 +1,8 @@
+import { businessDay } from '@icx/shared';
 /**
  * Date range picker: preset list on the left, two months side by side, From / To below, and
- * "N days selected · Clear · Apply range" at the bottom. Dates are calendar days (YYYY-MM-DD, UTC),
- * the same days the reports and the dashboard count by.
+ * "N days selected · Clear · Apply range" at the bottom. Dates are calendar days (YYYY-MM-DD, GMT+8),
+ * the same days the reports and the dashboard count by (GMT+8).
  */
 import { CalendarDays, ChevronLeft, ChevronRight, Save, X } from 'lucide-react';
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -16,7 +17,7 @@ export interface DateRange {
 const DAY = 86_400_000;
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 const parse = (d: string) => Date.parse(`${d}T00:00:00Z`);
-const todayIso = () => iso(Date.now());
+const todayIso = () => businessDay(); // today in GMT+8
 const addDays = (d: string, n: number) => iso(parse(d) + n * DAY);
 const monthStart = (d: string) => `${d.slice(0, 7)}-01`;
 const addMonths = (d: string, n: number) => {

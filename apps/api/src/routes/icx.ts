@@ -8,7 +8,8 @@ import { HttpError, body } from '../lib/http';
 import { getReaderConfig, readerConfigSchema } from '../icx/config';
 import { probeConnection } from '../icx/probe';
 import { STATE_KEYS, getState, openJson, sealJson, setStateStmt, type GenieCredentials } from '../icx/secrets';
-import { runSync } from '../icx/sync';
+import { BUSINESS_UTC_OFFSET_HOURS, businessDay } from '@icx/shared';
+import { getBackfill, queueReread, runSync, saveBackfillStatement, MANUAL_CHATS_PER_RUN } from '../icx/sync';
 
 /**
  * ICX connection (Administration > ICX Connection) and the run endpoint called every minute by the
@@ -121,7 +122,7 @@ admin.post('/trigger-key', async (c) => {
 
 admin.get('/status', async (c) => {
   const db = c.env.DB;
-  const since = new Date(Date.now() - 13 * 86_400_000).toISOString().slice(0, 10);
+  const since = businessDay(Date.now() - 13 * 86_400_000);
   const [queue, days, ws, errors, failed] = await db.batch([
     db.prepare(`SELECT status, COUNT(*) AS n FROM icx_queue GROUP BY status`),
     db.prepare(`SELECT date, runs, listed, queued, stored, duplicates, conflicts, failed, icx_requests AS icxRequests, last_run_at AS lastRunAt FROM icx_sync_daily WHERE date >= ?1 ORDER BY date DESC`).bind(since),
@@ -139,6 +140,75 @@ admin.post('/queue/retry-failed', async (c) => {
   const r = await c.env.DB.prepare(`UPDATE icx_queue SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL WHERE status = 'failed'`).run();
   await c.env.DB.batch([auditStatement(c, 'icx.retry_failed', 'setting', 'icx_queue', { count: r.meta.changes })]);
   return c.json({ retried: r.meta.changes });
+});
+
+/** Reading progress (the pop-up while chats are being read). */
+admin.get('/progress', async (c) => {
+  const db = c.env.DB;
+  const [config, perWs, today, lock, job] = await Promise.all([
+    getReaderConfig(db),
+    db
+      .prepare(
+        `SELECT workspace_key AS workspace, COUNT(*) AS waiting, MIN(activity_ms) AS oldestMs, MAX(activity_ms) AS newestMs
+           FROM icx_queue WHERE status = 'pending' GROUP BY workspace_key ORDER BY workspace_key`,
+      )
+      .all<{ workspace: string; waiting: number; oldestMs: number; newestMs: number }>(),
+    db.prepare(`SELECT stored, last_run_at AS lastRunAt FROM icx_sync_daily WHERE date = ?1`).bind(businessDay()).first<{ stored: number; lastRunAt: string }>(),
+    db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(STATE_KEYS.lock).first<{ value: string }>(),
+    getBackfill(db),
+  ]);
+  const doneToday = await db
+    .prepare(`SELECT workspace_key AS workspace, COUNT(*) AS n FROM icx_queue WHERE status = 'done' AND updated_at >= ?1 GROUP BY workspace_key`)
+    .bind(new Date(Date.parse(`${businessDay()}T00:00:00Z`) - BUSINESS_UTC_OFFSET_HOURS * 3_600_000).toISOString())
+    .all<{ workspace: string; n: number }>();
+  const done = new Map(doneToday.results.map((r) => [r.workspace, r.n]));
+  const keys = [...new Set([...perWs.results.map((r) => r.workspace), ...done.keys()])].sort();
+  return c.json({
+    autoReading: config.enabled,
+    chatsPerRun: config.sessionsPerRun,
+    manualChatsPerRun: Math.max(config.sessionsPerRun, MANUAL_CHATS_PER_RUN),
+    running: Number(lock?.value ?? 0) > Date.now(),
+    storedToday: today?.stored ?? 0,
+    lastRunAt: today?.lastRunAt ?? null,
+    workspaces: keys.map((k) => {
+      const w = perWs.results.find((r) => r.workspace === k);
+      return { workspace: k, waiting: w?.waiting ?? 0, readToday: done.get(k) ?? 0, oldestMs: w?.oldestMs ?? null, newestMs: w?.newestMs ?? null };
+    }),
+    waiting: perWs.results.reduce((n, r) => n + r.waiting, 0),
+    pastPeriod: job ? { fromMs: job.fromMs, toMs: job.toMs, queued: job.queued, workspacesLeft: job.workspaces.map((w) => w.key) } : null,
+  });
+});
+
+/** "Read again": the latest N stored chats are read from ICX again (newer versions replace the stored ones). */
+admin.post('/reread', async (c) => {
+  const { count } = await body(c, z.object({ count: z.number().int().min(1).max(500) }));
+  const n = await queueReread(c.env.DB, count);
+  await c.env.DB.batch([auditStatement(c, 'icx.read_again', 'setting', 'icx_queue', { count: n })]);
+  return c.json({ queued: n });
+});
+
+/** "Read a past period" (times in GMT+8): finished chats whose last activity is inside it are queued. */
+admin.post('/backfill', async (c) => {
+  const input = await body(
+    c,
+    z.object({
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+    }),
+  );
+  const off = BUSINESS_UTC_OFFSET_HOURS * 3_600_000;
+  const fromMs = Date.parse(`${input.from}:00Z`) - off;
+  const toMs = Date.parse(`${input.to}:59.999Z`) - off;
+  if (!(toMs > fromMs) || toMs - fromMs > 7 * 86_400_000) throw new HttpError(422, 'PERIOD_INVALID');
+  const config = await getReaderConfig(c.env.DB);
+  const job = { workspaces: config.workspaces.filter((w) => w.enabled).map((w) => ({ id: w.id, key: w.key, offset: 0 })), fromMs, toMs, queued: 0, startedAt: new Date().toISOString() };
+  await c.env.DB.batch([saveBackfillStatement(c.env.DB, job), auditStatement(c, 'icx.read_past_period', 'setting', 'icx_queue', { from: input.from, to: input.to })]);
+  return c.json({ ok: true });
+});
+
+admin.delete('/backfill', async (c) => {
+  await c.env.DB.batch([saveBackfillStatement(c.env.DB, null)]);
+  return c.json({ ok: true });
 });
 
 /** Start the scan again from the newest chats (e.g. after changing statuses or the backfill window). */

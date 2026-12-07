@@ -117,3 +117,40 @@ describe('Sync teams from ICX', () => {
     expect((await req(leader, '/api/agents/C', { method: 'DELETE' })).status).toBe(403);
   });
 });
+
+describe('team history, bots and rebuilt stats', () => {
+  it('keeps past results with the old team when an agent moves, and logs the move', async () => {
+    const owner = (await loginAs('super_admin')).cookie;
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO teams (id, name) VALUES ('th-a', 'Hist A'), ('th-b', 'Hist B')`),
+      env.DB.prepare(`INSERT INTO agents (id, agent_code, name, team_id) VALUES ('TH', 'th-code', 'Mover', 'th-a')`),
+      env.DB.prepare(`INSERT INTO daily_stats (date, agent_id, team_id, chats) VALUES ('2026-12-01', 'TH', 'th-a', 5)`),
+    ]);
+    expect((await req(owner, '/api/agents/TH', { method: 'PATCH', json: { teamId: 'th-b' } })).status).toBe(200);
+    expect(await env.DB.prepare(`SELECT team_id FROM daily_stats WHERE agent_id = 'TH'`).first()).toEqual({ team_id: 'th-a' });
+    const h = (await (await req(owner, '/api/agents/TH/team-history')).json()) as { history: { fromTeam: string; toTeam: string; source: string }[] };
+    expect(h.history[0]).toMatchObject({ fromTeam: 'Hist A', toTeam: 'Hist B', source: 'manual' });
+  });
+
+  it('marks bots, keeps them out of reports, and rebuilds daily stats from stored results', async () => {
+    const owner = (await loginAs('super_admin')).cookie;
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO agents (id, agent_code, name, team_id) VALUES ('RB', 'rb-code', 'Rebuild agent', NULL)`),
+      await insertSessionStatement({ id: 'rb-1', externalId: 'RB-1', agentId: 'RB', messages: sampleMessages(2) }),
+    ]);
+    await env.DB.prepare(`UPDATE chat_sessions SET qa_status = 'fail', qa_score = 80 WHERE id = 'rb-1'`).run();
+    await env.DB.prepare(
+      `INSERT INTO qa_findings (id, session_id, message_seq, rule_code, category, severity, finding_type, confidence, reason, rule_set_version) VALUES ('rbf', 'rb-1', 2, 'SOP-X-1', 'other', 'major', 'potential', 0.9, 'x', 1)`,
+    ).run();
+    const { rebuildDailyStats } = await import('../src/qa/rebuild');
+    await rebuildDailyStats(env.DB);
+    const date = (await env.DB.prepare(`SELECT conversation_date AS d FROM chat_sessions WHERE id = 'rb-1'`).first<{ d: string }>())!.d;
+    expect(await env.DB.prepare(`SELECT chats, fail, major, findings FROM daily_stats WHERE agent_id = 'RB' AND date = ?1`).bind(date).first()).toEqual({ chats: 1, fail: 1, major: 1, findings: 1 });
+
+    expect((await req(owner, '/api/agents/RB', { method: 'PATCH', json: { kind: 'bot' } })).status).toBe(200);
+    const r = (await (await req(owner, `/api/reports/agent?from=${date}&to=${date}`)).json()) as { rows: { code: string }[] };
+    expect(r.rows.map((x) => x.code)).not.toContain('rb-code');
+    await rebuildDailyStats(env.DB);
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM daily_stats WHERE agent_id = 'RB'`).first()).toEqual({ n: 0 });
+  });
+});

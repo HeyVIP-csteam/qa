@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../components/Feedback';
 import { AlertTriangle, CheckSquare, MoreHorizontal, Search, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
@@ -33,7 +34,7 @@ const STATUS_OPTIONS: [string, string][] = [
   ['overridden', 'Result overridden'],
 ];
 
-const selectCls = 'h-8 min-w-0 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-brand-500 focus:outline-none';
+const selectCls = 'h-9 min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-700 focus:border-brand-500 focus:outline-none';
 
 export function ChatList({
   filters,
@@ -61,7 +62,7 @@ export function ChatList({
   const [notice, setNotice] = useState<string | null>(null);
   async function deletePicked() {
     const ids = [...picked];
-    if (!confirm(`Delete ${ids.length} chat(s)? This cannot be undone. Chats a person already reviewed are kept.`)) return;
+    if (!(await confirmDialog({ title: `Delete ${ids.length} chat${ids.length === 1 ? '' : 's'}?`, message: 'This cannot be undone. Chats a person already reviewed are kept. They can be read from ICX again.', danger: true }))) return;
     setDeleting(true);
     try {
       const r = await deleteChats(ids);
@@ -168,32 +169,40 @@ export function ChatList({
           </div>
         )}
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <select aria-label="Status" className={cn(selectCls, 'col-span-2')} value={filters.status} onChange={set('status')}>
-            {STATUS_OPTIONS.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-                {v === 'needs_review' && facets ? ` (${facets.needsReview})` : ''}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Workspace" className={selectCls} value={filters.workspace} onChange={set('workspace')}>
-            <option value="">All workspaces</option>
-            {facets?.workspaces.map((w) => (
-              <option key={w} value={w}>
-                {w}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Agent" className={selectCls} value={filters.agentId} onChange={set('agentId')}>
-            <option value="">All agents</option>
-            {facets?.agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} ({a.agentCode.length > 12 ? `${a.agentCode.slice(0, 8)}…` : a.agentCode})
-              </option>
-            ))}
-          </select>
-          <DateRangeButton className="col-span-2 w-full" allowEmpty value={{ from: filters.from, to: filters.to }} onChange={(r) => onFilters({ ...filters, from: r.from, to: r.to })} />
+        <div className="grid grid-cols-2 gap-x-2 gap-y-2.5">
+          <FilterLabel label="Period" className="col-span-2">
+            <DateRangeButton className="w-full" allowEmpty value={{ from: filters.from, to: filters.to }} onChange={(r) => onFilters({ ...filters, from: r.from, to: r.to })} />
+          </FilterLabel>
+          <FilterLabel label="Result" className="col-span-2">
+            <select className={cn(selectCls, 'w-full')} value={filters.status} onChange={set('status')}>
+              {STATUS_OPTIONS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                  {v === 'needs_review' && facets ? ` (${facets.needsReview})` : ''}
+                </option>
+              ))}
+            </select>
+          </FilterLabel>
+          <FilterLabel label="Currency">
+            <select className={cn(selectCls, 'w-full')} value={filters.workspace} onChange={set('workspace')}>
+              <option value="">All</option>
+              {facets?.workspaces.map((w) => (
+                <option key={w} value={w}>
+                  {w}
+                </option>
+              ))}
+            </select>
+          </FilterLabel>
+          <FilterLabel label="Agent">
+            <select className={cn(selectCls, 'w-full')} value={filters.agentId} onChange={set('agentId')}>
+              <option value="">All agents</option>
+              {facets?.agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </FilterLabel>
         </div>
       </div>
 
@@ -277,7 +286,10 @@ export function ChatList({
               className={cn('block min-w-0 flex-1 px-3 py-2.5 text-left hover:bg-slate-50', c.id === selectedId && 'bg-brand-50 hover:bg-brand-50')}
             >
               <div className="flex items-baseline justify-between gap-2">
-                <span className="truncate text-sm font-medium text-slate-900">{c.agentName}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-sm font-medium text-slate-900">{c.agentName}</span>
+                  {c.agentKind === 'bot' && <BotTag />}
+                </span>
                 <span className="shrink-0 text-[11px] text-slate-500">{shortDate(c.endedAt)}</span>
               </div>
               <p className="mt-0.5 truncate text-xs text-slate-500">{c.preview || '—'}</p>
@@ -327,5 +339,19 @@ function SeverityCounts({ c }: { c: ChatListItem }) {
         </span>
       ))}
     </>
+  );
+}
+
+export function BotTag() {
+  return <span className="shrink-0 rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-200">Bot</span>;
+}
+
+/** A labelled filter in the chat list (same look as the filter panels on other pages, sized for the narrow column). */
+function FilterLabel({ label, className, children }: { label: string; className?: string; children: React.ReactNode }) {
+  return (
+    <label className={cn('block min-w-0', className)}>
+      <span className="mb-1 block text-xs font-semibold text-slate-700">{label}</span>
+      {children}
+    </label>
   );
 }

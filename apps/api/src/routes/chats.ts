@@ -93,7 +93,7 @@ chatRoutes.get('/', async (c) => {
             (SELECT COUNT(*) FROM qa_findings f WHERE f.session_id = s.id AND f.severity = 'minor') AS minorCount,
             (SELECT COUNT(*) FROM qa_findings f WHERE f.session_id = s.id AND f.severity = 'opportunity_for_improvement') AS ofiCount,
             s.reviewed_at AS reviewedAt, s.sampled_for_review AS sampled,
-            a.id AS agentId, a.name AS agentName, a.agent_code AS agentCode,
+            a.id AS agentId, a.name AS agentName, a.agent_code AS agentCode, a.kind AS agentKind,
             substr(json_extract(s.messages_json, '$[#-1].content'), 1, 100) AS preview
        FROM chat_sessions s INDEXED BY idx_chat_sessions_ended
        JOIN agents a ON a.id = s.agent_id
@@ -154,6 +154,7 @@ interface SessionRow {
   reviewer_name: string | null;
   agent_id: string;
   agent_name: string;
+  agent_kind: string;
   agent_code: string;
   team_id: string | null;
   team_name: string | null;
@@ -162,7 +163,7 @@ interface SessionRow {
 async function loadSession(db: D1Database, user: AuthUser, id: string): Promise<SessionRow> {
   const row = await db
     .prepare(
-      `SELECT s.*, a.id AS agent_id, a.name AS agent_name, a.agent_code, a.team_id, t.name AS team_name, u.name AS reviewer_name
+      `SELECT s.*, a.id AS agent_id, a.name AS agent_name, a.agent_code, a.kind AS agent_kind, a.team_id, t.name AS team_name, u.name AS reviewer_name
          FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
          LEFT JOIN teams t ON t.id = a.team_id LEFT JOIN users u ON u.id = s.reviewed_by
         WHERE s.id = ?1`,
@@ -259,7 +260,7 @@ chatRoutes.get('/:id', async (c) => {
       language: s.language,
       messageCount: s.message_count,
       archived: !s.messages_json && !!s.archive_key,
-      agent: { id: s.agent_id, name: s.agent_name, code: s.agent_code, team: s.team_name },
+      agent: { id: s.agent_id, name: s.agent_name, code: s.agent_code, team: s.team_name, kind: s.agent_kind },
       icxLink: s.source === 'icx' ? await icxChatLink(c.env.DB, s.external_chat_id, s.workspace, s.agent_code, s.icx_team_id) : null,
     },
     messages,

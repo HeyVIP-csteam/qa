@@ -8,6 +8,7 @@
  * - An agent in several ICX teams goes to the team with most of their chats (ties: team name).
  * - Agent names are updated to the ICX names.
  */
+import { looksLikeBot } from '@icx/shared';
 import type { Env } from '../env';
 import { IcxClient, type FetchFn } from './client';
 import { getReaderConfig } from './config';
@@ -142,8 +143,8 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
       const name = (pick.name || code).slice(0, 100);
       statements.push(
         db
-          .prepare(`INSERT OR IGNORE INTO agents (id, agent_code, name, team_id, status, email) VALUES (?1, ?2, ?3, ?4, 'active', ?5)`)
-          .bind(crypto.randomUUID(), code.slice(0, 64), name, teamIdOf.get(pick.icxTeamId)!, pick.email || null),
+          .prepare(`INSERT OR IGNORE INTO agents (id, agent_code, name, team_id, status, email, kind) VALUES (?1, ?2, ?3, ?4, 'active', ?5, ?6)`)
+          .bind(crypto.randomUUID(), code.slice(0, 64), name, teamIdOf.get(pick.icxTeamId)!, pick.email || null, looksLikeBot(code, name) ? 'bot' : 'agent'),
       );
       result.agentsAdded++;
       continue;
@@ -163,13 +164,24 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
     if (teamId !== agent.teamId) result.agentsAssigned++;
     if (name !== agent.name) result.agentsRenamed++;
     const email = list.find((x) => x.email)?.email || agent.email || null;
+    if (teamId !== agent.teamId) {
+      statements.push(
+        db
+          .prepare(`INSERT INTO agent_team_history (id, agent_id, from_team_id, to_team_id, source) VALUES (?1, ?2, ?3, ?4, 'icx')`)
+          .bind(crypto.randomUUID(), agent.id, agent.teamId, teamId),
+      );
+    }
     if (teamId !== agent.teamId || name !== agent.name || email !== agent.email) {
       statements.push(db.prepare(`UPDATE agents SET team_id = ?2, name = ?3, email = ?4, updated_at = ?5 WHERE id = ?1`).bind(agent.id, teamId, name, email, now));
     }
 
   }
 
-  // Reports count by team from daily_stats: past results follow each agent into their current team.
-  statements.push(db.prepare(`UPDATE daily_stats SET team_id = (SELECT a.team_id FROM agents a WHERE a.id = daily_stats.agent_id)`));
+  // Results stay with the team the agent was in at the time. Only results that had no team yet
+  // (agent not in any team when the chat was checked) are given the agent's team now.
+  statements.push(
+    db.prepare(`UPDATE chat_sessions SET team_id = (SELECT a.team_id FROM agents a WHERE a.id = chat_sessions.agent_id) WHERE team_id IS NULL`),
+    db.prepare(`UPDATE daily_stats SET team_id = (SELECT a.team_id FROM agents a WHERE a.id = daily_stats.agent_id) WHERE team_id IS NULL`),
+  );
   return { result, statements };
 }

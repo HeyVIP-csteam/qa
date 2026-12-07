@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../components/Feedback';
 import { ChevronDown, Download, PencilLine, Trash2, FileSpreadsheet, FileText, Plus, Upload } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -395,7 +396,7 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
     (groups.get(k) ?? groups.set(k, []).get(k)!).push(r);
   }
   async function remove(r: Rule) {
-    if (!confirm(`Delete “${r.title}”? It stops being checked. Past QA results are kept.`)) return;
+    if (!(await confirmDialog({ title: `Delete “${r.title}”?`, message: 'It stops being checked. Past QA results are kept.', danger: true }))) return;
     setBusy(r.id);
     onError(null);
     try {

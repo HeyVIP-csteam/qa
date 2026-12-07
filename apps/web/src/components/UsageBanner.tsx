@@ -20,7 +20,7 @@ export function UsageBanner() {
   useEffect(() => {
     let alive = true;
     const load = () =>
-      api<{ alerts: UsageAlert[] }>('/usage/banner')
+      api<{ alerts: UsageAlert[] }>('/usage/banner', { quiet: true })
         .then((r) => alive && setAlerts(r.alerts))
         .catch(() => alive && setAlerts([]));
     void load();

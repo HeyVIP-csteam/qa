@@ -6,7 +6,7 @@ import { ROLE_LABELS, useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
 import { applyTheme, storedTheme, type Theme } from '../lib/theme';
 
-/** Time zones for the clock in the top bar (the reports keep counting days in UTC). */
+/** Time zones for the clock in the top bar (days in the reports are always GMT+8). */
 const ZONES = [
   { id: 'Asia/Taipei', label: 'GMT+8', name: 'Taipei' },
   { id: 'Asia/Kolkata', label: 'GMT+5:30', name: 'India' },
@@ -105,7 +105,7 @@ function AutoReading() {
     if (!allowed) return;
     let alive = true;
     const load = () =>
-      api<{ config: { enabled: boolean } }>('/icx/config').then(
+      api<{ config: { enabled: boolean } }>('/icx/config', { quiet: true }).then(
         (r) => alive && setOn(r.config.enabled),
         () => undefined,
       );

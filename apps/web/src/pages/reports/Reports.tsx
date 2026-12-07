@@ -1,3 +1,4 @@
+import { BUSINESS_UTC_OFFSET_HOURS } from '@icx/shared';
 import { FileSpreadsheet, Printer, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -47,7 +48,7 @@ const DESCRIPTIONS: Record<string, string> = {
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 function preset(p: string): { from: string; to: string } {
-  const now = new Date();
+  const now = new Date(Date.now() + BUSINESS_UTC_OFFSET_HOURS * 3_600_000); // GMT+8 calendar
   const today = iso(now);
   if (p === '7') return { from: iso(new Date(now.getTime() - 6 * 86_400_000)), to: today };
   if (p === 'month') return { from: `${today.slice(0, 7)}-01`, to: today };
@@ -121,7 +122,7 @@ export function Reports() {
     void api<{ types: { type: string; title: string }[] }>('/reports').then((r) => setTypes(r.types), (e) => setError(errorMessage(e)));
     void api<{ teams: { id: string; name: string; workspace: string | null }[] }>('/teams').then((r) => setTeams(r.teams), () => undefined);
     void api<typeof options>('/reports/options').then(setOptions, () => undefined);
-    void api<{ agents: { id: string; name: string; teamId: string | null }[] }>('/agents').then((r) => setAgents(r.agents), () => undefined);
+    void api<{ agents: { id: string; name: string; teamId: string | null }[] }>('/agents?kind=agent').then((r) => setAgents(r.agents), () => undefined);
   }, []);
 
   // Only the filters this report uses are sent (finding filters exist for finding-based reports).
@@ -310,7 +311,7 @@ export function Reports() {
             </FilterField>
           )}
         </FilterPanel>
-        <p className="-mt-2 text-xs text-slate-500">Dates are in UTC: the day starts at 08:00 Taipei time.</p>
+        <p className="-mt-2 text-xs text-slate-500">Dates are in GMT+8 (Taipei): each chat counts on the day it ended.</p>
 
         {error && <Alert>{error}</Alert>}
         {data?.note && <p className="text-sm text-slate-600">{data.note}</p>}

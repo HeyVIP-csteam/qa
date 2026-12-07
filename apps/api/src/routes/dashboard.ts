@@ -1,3 +1,4 @@
+import { businessDay } from '@icx/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
@@ -63,7 +64,7 @@ function shapeTotals(r: TotalsRow | null) {
 
 dashboardRoutes.get('/', requirePermission('dashboard.view', 'dashboard.view_summary_only'), async (c) => {
   const user = mustUser(c.get('user'));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDay();
   const q = z
     .object({
       from: ymd.default(addDays(today, -29)),
@@ -92,6 +93,8 @@ dashboardRoutes.get('/', requirePermission('dashboard.view', 'dashboard.view_sum
     extra.push(q.agentId);
     where.push(`agent_id = ?${2 + extra.length}`);
   }
+  // Agents marked as Bot are never counted.
+  where.push(`agent_id NOT IN (SELECT id FROM agents WHERE kind = 'bot')`);
   const w = where.join(' AND ');
   const prevTo = addDays(q.from, -1);
   const prevFrom = addDays(prevTo, -span);

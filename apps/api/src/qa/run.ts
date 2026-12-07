@@ -34,6 +34,8 @@ interface ChatRow {
   conversation_date: string;
   messages_json: string;
   workspace: string | null;
+  /** 'bot' agents are kept out of QA scores (daily_stats). */
+  kind?: string;
 }
 
 /** Statements that store one evaluated chat and add its contribution to daily_stats. */
@@ -72,12 +74,12 @@ function resultStatements(db: D1Database, chat: ChatRow, rs: RuleSetSnapshot, re
     db
       .prepare(
         `UPDATE chat_sessions SET qa_status = ?2, qa_score = ?3, finding_count = ?4, critical_count = ?5, rule_set_version = ?6, evaluated_at = ?7,
-           sampled_for_review = ?8 WHERE id = ?1`,
+           sampled_for_review = ?8, team_id = COALESCE(team_id, ?9) WHERE id = ?1`,
       )
-      .bind(chat.id, result.status, result.score, result.findings.length, critical, rs.version, now, sampled),
+      .bind(chat.id, result.status, result.score, result.findings.length, critical, rs.version, now, sampled, chat.team_id),
   );
-  // Bot-only chats stay out of daily_stats (they have no agent to score).
-  if (!result.botOnly) stmts.push(statsStatement(db, chat, { status: result.status, score: result.score, findings: result.findings }, +1));
+  // Bot-only chats and chats of agents marked as Bot stay out of daily_stats (no person to score).
+  if (!result.botOnly && chat.kind !== 'bot') stmts.push(statsStatement(db, chat, { status: result.status, score: result.score, findings: result.findings }, +1));
   return stmts;
 }
 
@@ -182,7 +184,7 @@ export async function runEngine(env: Env, opts: { now?: number; limit?: number }
       getQaThresholds(db),
       db
         .prepare(
-          `SELECT s.id, s.agent_id, a.team_id, s.conversation_date, s.messages_json, s.workspace
+          `SELECT s.id, s.agent_id, COALESCE(s.team_id, a.team_id) AS team_id, a.kind, s.conversation_date, s.messages_json, s.workspace
              FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
             WHERE s.qa_status = 'pending' AND s.messages_json IS NOT NULL
             ORDER BY s.conversation_date, s.ended_at LIMIT ?1`,
@@ -224,7 +226,7 @@ export async function recheckChat(env: Env, chatId: string): Promise<{ status: s
   if (!rs || rs.rules.length === 0) throw new HttpError(409, 'NO_RULES_IN_EFFECT');
   const chat = await db
     .prepare(
-      `SELECT s.id, s.agent_id, a.team_id, s.conversation_date, s.messages_json, s.workspace, s.qa_status, s.qa_score
+      `SELECT s.id, s.agent_id, COALESCE(s.team_id, a.team_id) AS team_id, a.kind, s.conversation_date, s.messages_json, s.workspace, s.qa_status, s.qa_score
          FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE s.id = ?1`,
     )
     .bind(chatId)
@@ -234,15 +236,16 @@ export async function recheckChat(env: Env, chatId: string): Promise<{ status: s
   if (reviewed) throw new HttpError(409, 'CHAT_FINDINGS_REVIEWED');
 
   const stmts: D1PreparedStatement[] = [];
-  if (chat.qa_status !== 'pending' && !isBotOnlyChat(JSON.parse(chat.messages_json) as ChatMessage[])) {
+  if (chat.qa_status !== 'pending') {
+    const countedInStats = chat.kind !== 'bot' && !isBotOnlyChat(JSON.parse(chat.messages_json) as ChatMessage[]);
     const { results: old } = await db
       .prepare(`SELECT severity, category, rule_code AS ruleCode, sop_defined FROM qa_findings WHERE session_id = ?1`)
       .bind(chatId)
       .all<{ severity: EngineFinding['severity']; category: string; ruleCode: string; sop_defined: number }>();
-    stmts.push(
-      statsStatement(db, chat, { status: chat.qa_status, score: chat.qa_score ?? 0, findings: old.map((o) => ({ ...o, sopDefined: o.sop_defined === 1 })) }, -1),
-      db.prepare(`DELETE FROM qa_findings WHERE session_id = ?1`).bind(chatId),
-    );
+    if (countedInStats) {
+      stmts.push(statsStatement(db, chat, { status: chat.qa_status, score: chat.qa_score ?? 0, findings: old.map((o) => ({ ...o, sopDefined: o.sop_defined === 1 })) }, -1));
+    }
+    stmts.push(db.prepare(`DELETE FROM qa_findings WHERE session_id = ?1`).bind(chatId));
   }
   const thresholds = await getQaThresholds(db);
   const result = evaluateChat(rs.rules, JSON.parse(chat.messages_json) as ChatMessage[], thresholds, { workspace: chat.workspace });

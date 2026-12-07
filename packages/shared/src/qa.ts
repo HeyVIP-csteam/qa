@@ -61,3 +61,21 @@ export const CATEGORY_LABELS: Record<string, string> = {
   failure_to_escalate: 'Failure to Escalate',
   other: 'Other',
 };
+
+/**
+ * Business time zone: GMT+8 (Taipei). A chat belongs to the day it ended on in GMT+8, and
+ * "today" everywhere (dashboard, reports, chat list) is the GMT+8 day.
+ */
+export const BUSINESS_UTC_OFFSET_HOURS = 8;
+export const BUSINESS_TIME_ZONE = 'Asia/Taipei';
+/** YYYY-MM-DD of a moment (ms or ISO string) in the business time zone. */
+export function businessDay(t: number | string = Date.now()): string {
+  const ms = typeof t === 'string' ? Date.parse(t) : t;
+  return new Date(ms + BUSINESS_UTC_OFFSET_HOURS * 3_600_000).toISOString().slice(0, 10);
+}
+
+/** Agent accounts that are bots (or bot reports), not people: kept out of QA scores. Can be changed by hand. */
+export function looksLikeBot(agentCode: string, name: string): boolean {
+  const n = name.toLowerCase();
+  return agentCode === 'WORKFLOW_BOT' || /\bbots?\d*\b/.test(n) || n.includes('bot ') || /bot\d*$/.test(n) || n.includes('genie report');
+}
