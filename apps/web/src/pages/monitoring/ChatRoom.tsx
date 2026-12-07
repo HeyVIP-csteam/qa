@@ -240,10 +240,7 @@ function Content({ text }: { text: string }) {
         const [, kind, url] = m as unknown as [string, string, string];
         if (kind === 'image' || (kind === 'attachment' && /\.(png|jpe?g|gif|webp|heic|bmp)(\?|$)/i.test(url)))
           return (
-            <span key={i} className="block">
-              <ImagePreview src={url} />
-              <MediaText url={url} kind={kind === 'image' ? 'image' : null} />
-            </span>
+<ImagePreview key={i} src={url} />
           );
         if (kind === 'voice')
           return (
