@@ -1,7 +1,8 @@
-import { AlertTriangle, Check, CheckCircle2, Circle, Copy, KeyRound, PlayCircle, RefreshCw, RotateCcw, Stethoscope } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Circle, Copy, KeyRound, Pencil, PlayCircle, Plus, RefreshCw, RotateCcw, Stethoscope, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import workerCode from '../../../../cron/worker.js?raw';
 import { Alert, Badge, Button, Field, Input, Modal, PageHeader, formatDateTime } from '../../components/ui';
+import { cn } from '../../lib/cn';
 import { api, errorMessage } from '../../lib/api';
 import { fmtInt } from '../../lib/charts';
 import { channelLabel } from '../monitoring/shared';
@@ -478,35 +479,7 @@ function SettingsCard({ config, onSaved }: { config: ReaderConfig; onSaved: () =
           </span>
         </label>
 
-        <div>
-          <div className="mb-1.5 text-sm font-medium">Workspaces</div>
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-slate-500">
-              <tr>
-                <th className="py-1 font-medium">Read</th>
-                <th className="py-1 font-medium">Name</th>
-                <th className="py-1 font-medium">ICX workspace ID</th>
-              </tr>
-            </thead>
-            <tbody>
-              {c.workspaces.map((w, i) => (
-                <tr key={i}>
-                  <td className="py-1 pr-3">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-brand-600"
-                      aria-label={`Read ${w.key}`}
-                      checked={w.enabled}
-                      onChange={(e) => setC({ ...c, workspaces: c.workspaces.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)) })}
-                    />
-                  </td>
-                  <td className="py-1 pr-3 font-medium">{w.key}</td>
-                  <td className="py-1 font-mono text-xs text-slate-500">{w.id}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <WorkspacesEditor workspaces={c.workspaces} onChange={(workspaces) => setC({ ...c, workspaces })} />
 
         <div className="grid gap-4 md:grid-cols-4">
           <Field label="Chat status to read" hint="ICX status value(s) of finished chats. The connection test lists the values ICX uses.">
@@ -748,5 +721,142 @@ function ProbeView({ probe, statuses, onClose }: { probe: ProbeResult; statuses:
       })}
       <p className="text-xs text-slate-500">ICX requests used by this test: {probe.icxRequests}. Nothing was stored.</p>
     </Card>
+  );
+}
+
+type Ws = { key: string; id: string; enabled: boolean };
+const WS_KEY = /^[A-Z0-9_-]{1,16}$/;
+const WS_ID = /^[0-9a-fA-F-]{8,64}$/;
+
+/**
+ * Workspaces to read: a bordered table where each row can be edited, switched on or off, or
+ * deleted, and new workspaces added. Changes are kept with "Save settings".
+ */
+function WorkspacesEditor({ workspaces, onChange }: { workspaces: Ws[]; onChange: (w: Ws[]) => void }) {
+  const [editing, setEditing] = useState<number | null>(null);
+  const [form, setForm] = useState<Ws>({ key: '', id: '', enabled: true });
+  const [err, setErr] = useState<string | null>(null);
+
+  function start(i: number) {
+    setEditing(i);
+    setForm(i < workspaces.length ? workspaces[i]! : { key: '', id: '', enabled: true });
+    setErr(null);
+  }
+  function cancel() {
+    setEditing(null);
+    setErr(null);
+  }
+  function commit() {
+    const key = form.key.trim().toUpperCase();
+    const id = form.id.trim();
+    if (!WS_KEY.test(key)) return setErr('Name: up to 16 letters, digits, - or _ (for example INR).');
+    if (!WS_ID.test(id)) return setErr('ICX workspace ID: copy it from the ICX address bar (…/workspaces/<ID>/…).');
+    if (workspaces.some((w, j) => j !== editing && w.key === key)) return setErr(`A workspace named ${key} is already in the list.`);
+    if (workspaces.some((w, j) => j !== editing && w.id.toLowerCase() === id.toLowerCase())) return setErr('This workspace ID is already in the list.');
+    const next = { key, id, enabled: form.enabled };
+    onChange(editing! < workspaces.length ? workspaces.map((w, j) => (j === editing ? next : w)) : [...workspaces, next]);
+    cancel();
+  }
+  function remove(i: number) {
+    if (workspaces.length <= 1) return setErr('Keep at least one workspace.');
+    if (!confirm(`Remove the workspace ${workspaces[i]!.key}? Chats already read stay. Press "Save settings" to keep the change.`)) return;
+    onChange(workspaces.filter((_, j) => j !== i));
+    cancel();
+  }
+
+  const rows = editing !== null && editing >= workspaces.length ? [...workspaces, form] : workspaces;
+  const cell = 'border-b border-slate-200 px-4 py-2.5 align-middle';
+  return (
+    <div>
+      <div className="mb-2 flex items-end justify-between gap-3">
+        <div>
+          <div className="text-sm font-semibold text-slate-900">Workspaces</div>
+          <div className="text-xs text-slate-500">The ICX workspaces (currencies) whose chats are read. Changes are kept when you press Save settings.</div>
+        </div>
+        <Button type="button" onClick={() => start(workspaces.length)} disabled={editing !== null || workspaces.length >= 10}>
+          <Plus className="size-4" /> Add workspace
+        </Button>
+      </div>
+      <div className="overflow-hidden rounded-xl border border-slate-200">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-left text-xs text-slate-600">
+            <tr>
+              <th className="w-24 border-b border-slate-200 px-4 py-2.5 font-semibold">Read</th>
+              <th className="w-48 border-b border-slate-200 px-4 py-2.5 font-semibold">Name</th>
+              <th className="border-b border-slate-200 px-4 py-2.5 font-semibold">ICX workspace ID</th>
+              <th className="w-32 border-b border-slate-200 px-4 py-2.5 text-right font-semibold">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((w, i) =>
+              editing === i ? (
+                <tr key={i} className="bg-brand-50/40">
+                  <td className={cell}>
+                    <Toggle checked={form.enabled} onChange={(v) => setForm({ ...form, enabled: v })} label="Read this workspace" />
+                  </td>
+                  <td className={cell}>
+                    <Input autoFocus value={form.key} placeholder="INR" onChange={(e) => setForm({ ...form, key: e.target.value.toUpperCase() })} aria-label="Workspace name" />
+                  </td>
+                  <td className={cell}>
+                    <Input className="font-mono text-xs" value={form.id} placeholder="d27fa953-9e8e-4957-a6be-930405ab80cf" onChange={(e) => setForm({ ...form, id: e.target.value })} aria-label="ICX workspace ID" />
+                  </td>
+                  <td className={cn(cell, 'text-right whitespace-nowrap')}>
+                    <button type="button" onClick={commit} className="mr-1 inline-flex size-8 items-center justify-center rounded-lg bg-brand-600 text-white hover:bg-brand-700" aria-label="Done" title="Done">
+                      <Check className="size-4" />
+                    </button>
+                    <button type="button" onClick={cancel} className="inline-flex size-8 items-center justify-center rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100" aria-label="Cancel" title="Cancel">
+                      <X className="size-4" />
+                    </button>
+                  </td>
+                </tr>
+              ) : (
+                <tr key={i} className="hover:bg-slate-50">
+                  <td className={cell}>
+                    <Toggle
+                      checked={w.enabled}
+                      onChange={(v) => onChange(workspaces.map((x, j) => (j === i ? { ...x, enabled: v } : x)))}
+                      label={`Read ${w.key}`}
+                      disabled={editing !== null}
+                    />
+                  </td>
+                  <td className={cell}>
+                    <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-sm font-semibold text-slate-800">{w.key}</span>
+                    {!w.enabled && <span className="ml-2 text-xs text-slate-400">not read</span>}
+                  </td>
+                  <td className={cn(cell, 'font-mono text-xs text-slate-600')}>{w.id}</td>
+                  <td className={cn(cell, 'text-right whitespace-nowrap')}>
+                    <button type="button" disabled={editing !== null} onClick={() => start(i)} className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40" aria-label={`Edit ${w.key}`} title="Edit">
+                      <Pencil className="size-4" />
+                    </button>
+                    <button type="button" disabled={editing !== null} onClick={() => remove(i)} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40" aria-label={`Delete ${w.key}`} title="Delete">
+                      <Trash2 className="size-4" />
+                    </button>
+                  </td>
+                </tr>
+              ),
+            )}
+          </tbody>
+        </table>
+      </div>
+      {err && <p className="mt-2 text-sm text-red-600">{err}</p>}
+    </div>
+  );
+}
+
+function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cn('relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50', checked ? 'bg-brand-600' : 'bg-slate-300')}
+    >
+      <span className={cn('inline-block size-4 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-4.5' : 'translate-x-0.5')} />
+    </button>
   );
 }
