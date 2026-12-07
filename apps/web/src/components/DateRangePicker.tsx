@@ -4,7 +4,8 @@
  * the same days the reports and the dashboard count by.
  */
 import { CalendarDays, ChevronLeft, ChevronRight, Save, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '../lib/cn';
 
 export interface DateRange {
@@ -53,14 +54,18 @@ export function rangeLabel(r: DateRange): string {
 /** The button that shows the range and opens the picker. */
 export function DateRangeButton({ value, onChange, className, allowEmpty }: { value: DateRange; onChange: (r: DateRange) => void; className?: string; allowEmpty?: boolean }) {
   const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
   const empty = !value.from || !value.to;
   return (
     <>
       <button
+        ref={btn}
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
         className={cn(
-          'inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50',
+          'inline-flex h-9 items-center gap-2 rounded-lg border bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50',
+          open ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-300',
           className,
         )}
       >
@@ -69,6 +74,7 @@ export function DateRangeButton({ value, onChange, className, allowEmpty }: { va
       </button>
       {open && (
         <DateRangePicker
+          anchor={btn}
           value={empty ? null : value}
           allowEmpty={allowEmpty}
           onClose={() => setOpen(false)}
@@ -82,12 +88,44 @@ export function DateRangeButton({ value, onChange, className, allowEmpty }: { va
   );
 }
 
+/** Where the dropdown goes: just below the button, kept inside the window. */
+function useDropdownPosition(anchor: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null>) {
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  useLayoutEffect(() => {
+    function place() {
+      const a = anchor.current?.getBoundingClientRect();
+      const p = panel.current;
+      if (!a || !p) return;
+      const w = p.offsetWidth;
+      const h = p.offsetHeight;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const left = Math.max(8, Math.min(a.left, vw - w - 8));
+      let top = a.bottom + 6;
+      // Not enough room below and more room above: open upwards.
+      if (top + h > vh - 8 && a.top - h - 6 > 8) top = a.top - h - 6;
+      setPos({ top, left });
+    }
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [anchor, panel]);
+  return pos;
+}
+
 export function DateRangePicker({
+  anchor,
   value,
   onApply,
   onClose,
   allowEmpty,
 }: {
+  /** The button the dropdown opens under. */
+  anchor: RefObject<HTMLElement | null>;
   value: DateRange | null;
   onApply: (r: DateRange | null) => void;
   onClose: () => void;
@@ -101,11 +139,24 @@ export function DateRangePicker({
   // The left month: the month of the end date, minus one, so the chosen range is in view.
   const [left, setLeft] = useState(() => addMonths(value?.from ?? todayIso(), 0));
 
+  const panel = useRef<HTMLDivElement>(null);
+  const pos = useDropdownPosition(anchor, panel);
+
+  // Esc or a click outside the dropdown (and outside its button) closes it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (panel.current?.contains(t) || anchor.current?.contains(t)) return;
+      onClose();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [onClose, anchor]);
 
   function pickPreset(id: string) {
     setPreset(id);
@@ -131,14 +182,13 @@ export function DateRangePicker({
   const end = to ?? (from && hover && hover >= from ? hover : null);
   const count = from && to ? daysBetween(from, to) : from ? 1 : 0;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-20" onMouseDown={onClose}>
+  return createPortal(
       <div
+        ref={panel}
         role="dialog"
-        aria-modal="true"
         aria-label="Select date range"
-        className="w-full max-w-[46rem] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
-        onMouseDown={(e) => e.stopPropagation()}
+        style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, visibility: pos ? 'visible' : 'hidden' }}
+        className="fixed z-50 w-[46rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
       >
         {/* Title */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
@@ -223,8 +273,8 @@ export function DateRangePicker({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </div>,
+    document.body,
   );
 }
 
