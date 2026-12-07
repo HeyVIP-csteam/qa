@@ -151,3 +151,34 @@ export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
+
+/** A filter panel: labelled fields in a grid, applied with "Search". */
+export function FilterPanel({ children, onSearch, searchLabel = 'Search' }: { children: ReactNode; onSearch?: () => void; searchLabel?: string }) {
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSearch?.();
+      }}
+      className="grid grid-cols-1 gap-x-4 gap-y-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4"
+    >
+      {children}
+      {onSearch && (
+        <div className="flex items-end">
+          <button type="submit" className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700">
+            {searchLabel}
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+export function FilterField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <div className="mb-1.5 text-sm font-semibold text-slate-800">{label}</div>
+      {children}
+    </div>
+  );
+}

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts';
 import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent';
 import { Link } from 'react-router';
-import { Alert, Input, PageHeader, Select } from '../components/ui';
+import { DateRangeButton, presetOf } from '../components/DateRangePicker';
+import { Alert, FilterField, FilterPanel, PageHeader, Select } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ACCENT, ACCENT_TRACK, CHART_SURFACE, GRID, INK_2, SEVERITY_COLORS, fmtDay, fmtInt, fmtPct, fmtScore } from '../lib/charts';
@@ -181,13 +182,13 @@ type SortKey = 'chats' | 'avgScore' | 'failRate' | 'findings' | 'critical';
 // ---------------------------------------------------------------- page
 export function Dashboard() {
   const { user, can } = useAuth();
-  const [preset, setPreset] = useState('1');
   const [range, setRange] = useState({ from: today(), to: today() });
   const [trend, setTrend] = useState<DashboardData['trend'] | null>(null);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [reload, setReload] = useState(0);
   const [teamId, setTeamId] = useState('');
   const [agentId, setAgentId] = useState('');
+  const [draft, setDraft] = useState({ from: today(), to: today(), teamId: '', agentId: '' });
   const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
   const [agentList, setAgentList] = useState<{ id: string; name: string; teamId: string | null }[]>([]);
   const [data, setData] = useState<DashboardData | null>(null);
@@ -216,13 +217,9 @@ export function Dashboard() {
     } else setTrend(null);
   }, [range, teamId, agentId, reload]);
 
-  const choosePreset = (id: string) => {
-    setPreset(id);
-    if (id === 'yesterday') setRange({ from: daysAgo(1), to: daysAgo(1) });
-    else if (id !== 'custom') setRange({ from: daysAgo(Number(id) - 1), to: today() });
-  };
   const singleDay = range.from === range.to;
-  const vs = preset === '1' ? 'yesterday' : preset === 'yesterday' ? 'the day before' : 'previous period';
+  const which = presetOf(range);
+  const vs = which === 'today' ? 'yesterday' : which === 'yesterday' ? 'the day before' : 'previous period';
   const chartTrend = (singleDay ? trend : data?.trend) ?? [];
 
   const agents = useMemo(() => {
@@ -255,53 +252,44 @@ export function Dashboard() {
         }
       />
 
-      {/* Filters: one row above the charts */}
-      <div className="flex flex-wrap items-end gap-2">
-        <Select className="w-40" value={preset} onChange={(e) => choosePreset(e.target.value)} aria-label="Date range">
-          {PRESETS.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.label}
-            </option>
-          ))}
-        </Select>
-        {preset === 'custom' && (
-          <>
-            <Input type="date" className="w-40" value={range.from} max={range.to} onChange={(e) => setRange({ ...range, from: e.target.value })} aria-label="From" />
-            <span className="pb-2 text-sm text-slate-500">to</span>
-            <Input type="date" className="w-40" value={range.to} min={range.from} onChange={(e) => setRange({ ...range, to: e.target.value })} aria-label="To" />
-          </>
-        )}
+      {/* Filters: labelled fields, applied with Search */}
+      <FilterPanel
+        onSearch={() => {
+          setRange({ from: draft.from, to: draft.to });
+          setTeamId(draft.teamId);
+          setAgentId(draft.agentId);
+        }}
+      >
+        <FilterField label="Period">
+          <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => setDraft({ ...draft, ...r })} />
+        </FilterField>
         {teams.length > 1 && (
-          <Select
-            className="w-44"
-            value={teamId}
-            onChange={(e) => {
-              setTeamId(e.target.value);
-              setAgentId('');
-            }}
-            aria-label="Team"
-          >
-            <option value="">All teams</option>
-            {teams.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </Select>
-        )}
-        {agentList.length > 0 && (
-          <Select className="w-48" value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Agent">
-            <option value="">All agents</option>
-            {agentList
-              .filter((a) => !teamId || a.teamId === teamId)
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
+          <FilterField label="Team">
+            <Select value={draft.teamId} onChange={(e) => setDraft({ ...draft, teamId: e.target.value, agentId: '' })}>
+              <option value="">All teams</option>
+              {teams.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
                 </option>
               ))}
-          </Select>
+            </Select>
+          </FilterField>
         )}
-      </div>
+        {agentList.length > 0 && (
+          <FilterField label="Agent">
+            <Select value={draft.agentId} onChange={(e) => setDraft({ ...draft, agentId: e.target.value })}>
+              <option value="">All agents</option>
+              {agentList
+                .filter((a) => !draft.teamId || a.teamId === draft.teamId)
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+            </Select>
+          </FilterField>
+        )}
+      </FilterPanel>
 
       {error && <Alert>{error}</Alert>}
       {data && t && p && t.chats === 0 && (

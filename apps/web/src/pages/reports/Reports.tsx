@@ -1,7 +1,8 @@
 import { FileSpreadsheet, Printer } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Alert, Button, Modal, PageHeader } from '../../components/ui';
+import { DateRangeButton } from '../../components/DateRangePicker';
+import { Alert, Button, FilterField, FilterPanel, Modal, PageHeader, Select } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtInt } from '../../lib/charts';
@@ -83,6 +84,9 @@ export function Reports() {
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Filters are edited here and applied with "Search".
+  const [draft, setDraft] = useState({ from, to, teamId, agentId });
+  useEffect(() => setDraft({ from, to, teamId, agentId }), [from, to, teamId, agentId]);
   const [drill, setDrill] = useState<{ title: string; filters: Record<string, string> } | null>(null);
 
   const set = (patch: Record<string, string>) => {
@@ -175,45 +179,38 @@ export function Reports() {
           }
         />
 
-        <div className="flex flex-wrap items-end gap-2">
-          <select aria-label="Period" className={selectCls} value="" onChange={(e) => e.target.value && set(preset(e.target.value))}>
-            <option value="">Quick period…</option>
-            <option value="7">Last 7 days</option>
-            <option value="30">Last 30 days</option>
-            <option value="90">Last 90 days</option>
-            <option value="month">This month</option>
-            <option value="lastmonth">Last month</option>
-          </select>
-          <label className="text-xs text-slate-500">
-            From
-            <input type="date" className={cn(selectCls, 'ml-1')} value={from} max={to} onChange={(e) => e.target.value && set({ from: e.target.value })} />
-          </label>
-          <label className="text-xs text-slate-500">
-            To
-            <input type="date" className={cn(selectCls, 'ml-1')} value={to} min={from} onChange={(e) => e.target.value && set({ to: e.target.value })} />
-          </label>
+        <FilterPanel onSearch={() => set(draft)}>
+          <FilterField label="Period">
+            <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => setDraft({ ...draft, ...r })} />
+          </FilterField>
           {teams.length > 1 && (
-            <select aria-label="Team" className={selectCls} value={teamId} onChange={(e) => set({ teamId: e.target.value, agentId: '' })}>
-              <option value="">All teams</option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            <FilterField label="Team">
+              <Select value={draft.teamId} onChange={(e) => setDraft({ ...draft, teamId: e.target.value, agentId: '' })}>
+                <option value="">All teams</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
           )}
-          {filteredAgents.length > 0 && type !== 'team' && (
-            <select aria-label="Agent" className={selectCls} value={agentId} onChange={(e) => set({ agentId: e.target.value })}>
-              <option value="">All agents</option>
-              {filteredAgents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
+          {type !== 'team' && (
+            <FilterField label="Agent">
+              <Select value={draft.agentId} onChange={(e) => setDraft({ ...draft, agentId: e.target.value })}>
+                <option value="">All agents</option>
+                {agents
+                  .filter((a) => !draft.teamId || a.teamId === draft.teamId)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+              </Select>
+            </FilterField>
           )}
-          <span className="pb-2 text-xs text-slate-500">Dates are in UTC (the day starts 08:00 Taipei).</span>
-        </div>
+        </FilterPanel>
+        <p className="-mt-2 text-xs text-slate-500">Dates are in UTC: the day starts at 08:00 Taipei time.</p>
 
         {error && <Alert>{error}</Alert>}
         {data?.note && <p className="text-sm text-slate-600">{data.note}</p>}

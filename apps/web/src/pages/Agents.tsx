@@ -1,6 +1,6 @@
 import { Pencil, Plus, Search } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Field, Input, Modal, PageHeader, Select } from '../components/ui';
+import { Alert, Badge, Button, Field, Input, Modal, PageHeader, Select, FilterField, FilterPanel } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
@@ -39,6 +39,7 @@ export function Agents() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [filters, setFilters] = useState({ q: '', teamId: '', status: '' });
+  const [draft, setDraft] = useState({ q: '', teamId: '', status: '' });
   const [error, setError] = useState<string | null>(null);
   const [editAgent, setEditAgent] = useState<Agent | 'new' | null>(null);
   const [editTeam, setEditTeam] = useState<Team | 'new' | null>(null);
@@ -106,27 +107,33 @@ export function Agents() {
       </section>
 
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" />
-            <Input placeholder="Search name or Agent ID" className="w-64 pl-8" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
-          </div>
+        <FilterPanel onSearch={() => setFilters(draft)}>
+          <FilterField label="Agent name or ID">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" />
+              <Input placeholder="Name or Agent ID" className="pl-8" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
+            </div>
+          </FilterField>
           {teams.length > 1 && (
-            <Select className="w-48" value={filters.teamId} onChange={(e) => setFilters({ ...filters, teamId: e.target.value })}>
-              <option value="">All teams</option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </Select>
+            <FilterField label="Team">
+              <Select value={draft.teamId} onChange={(e) => setDraft({ ...draft, teamId: e.target.value })}>
+                <option value="">All teams</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
           )}
-          <Select className="w-36" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-            <option value="">All statuses</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </Select>
-        </div>
+          <FilterField label="Status">
+            <Select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </Select>
+          </FilterField>
+        </FilterPanel>
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">

@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckSquare, MoreHorizontal, Search, Trash2, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
+import { DateRangeButton } from '../../components/DateRangePicker';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
 import { deleteChats, shortDate, StatusBadge, type ChatListItem } from './shared';
@@ -192,8 +193,7 @@ export function ChatList({
               </option>
             ))}
           </select>
-          <input type="date" aria-label="From date" className={selectCls} value={filters.from} onChange={set('from')} />
-          <input type="date" aria-label="To date" className={selectCls} value={filters.to} onChange={set('to')} />
+          <DateRangeButton className="col-span-2 w-full" allowEmpty value={{ from: filters.from, to: filters.to }} onChange={(r) => onFilters({ ...filters, from: r.from, to: r.to })} />
         </div>
       </div>
 
