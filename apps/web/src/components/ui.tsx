@@ -98,7 +98,7 @@ export function Modal({ title, onClose, children, wide, xwide }: { title: string
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cn('w-full rounded-xl border border-slate-200 bg-white shadow-2xl', xwide ? 'max-w-6xl' : wide ? 'max-w-2xl' : 'max-w-md')}
+        className={cn('w-full rounded-xl border border-slate-200 bg-white shadow-2xl', xwide ? 'max-w-[1440px]' : wide ? 'max-w-2xl' : 'max-w-md')}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">

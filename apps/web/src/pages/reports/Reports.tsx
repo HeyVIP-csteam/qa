@@ -319,14 +319,14 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
             {data.truncated ? ' (first 500)' : ''}. Click a chat to open it at the message.
           </p>
           <div className="max-h-[62vh] overflow-auto rounded-lg border border-slate-300">
-            <table className="sheet w-full min-w-[960px] border-collapse text-sm">
+            <table className="sheet w-full min-w-[820px] border-collapse text-sm">
               <thead className="sticky top-0 z-10">
                 <tr>
                   {['#', 'Date', 'Agent', 'Chat / message', 'Rule', 'Severity', 'Category', 'Detail', 'Human review'].map((h, i) => (
                     <th
                       key={h}
                       className={cn(
-                        'border-r border-b border-slate-300 bg-slate-100 px-3 py-2 text-left text-xs font-semibold whitespace-nowrap text-slate-700 last:border-r-0',
+                        'border-r border-b border-slate-300 bg-slate-100 px-3 py-2 text-left text-xs font-semibold text-slate-700 last:border-r-0',
                         i === 0 && 'w-10 text-center',
                       )}
                     >
@@ -356,12 +356,12 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
                           {String(r.severityLabel)}
                         </span>
                       </td>
-                      <td className={cn(cell, 'whitespace-nowrap text-slate-700')}>{String(r.categoryLabel ?? '—')}</td>
-                      <td className={cn(cell, 'min-w-[18rem] text-slate-800')}>
+                      <td className={cn(cell, 'min-w-[8rem] text-slate-700')}>{String(r.categoryLabel ?? '—')}</td>
+                      <td className={cn(cell, 'min-w-[14rem] text-slate-800')}>
                         {String(r.reason)}
                         {r.matchedText ? <div className="mt-1 text-xs text-slate-500 italic">“{String(r.matchedText)}”</div> : null}
                       </td>
-                      <td className={cn(cell, 'whitespace-nowrap')}>
+                      <td className={cn(cell, 'min-w-[6.5rem]')}>
                         {r.human === '—' ? (
                           <span className="text-slate-400">Not reviewed</span>
                         ) : (
