@@ -458,6 +458,7 @@ function SettingsCard({ config, onSaved }: { config: ReaderConfig; onSaved: () =
     try {
       const body = { ...c, statuses: statuses.split(/[,\s]+/).map((s) => s.trim().toUpperCase()).filter(Boolean) };
       await api('/icx/config', { method: 'PUT', json: body });
+      window.dispatchEvent(new Event('icx-config-changed')); // the top bar shows Auto reading on / off
       setMsg({ tone: 'success', text: 'Saved.' });
       await onSaved();
     } catch (err) {

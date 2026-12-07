@@ -1,6 +1,7 @@
 import { Activity, CalendarDays, ChevronDown, LogOut, Moon, Sun, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { api } from '../lib/api';
 import { ROLE_LABELS, useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
 import { applyTheme, storedTheme, type Theme } from '../lib/theme';
@@ -87,10 +88,53 @@ export function TopBar({ left }: { left?: React.ReactNode }) {
           </span>
         </div>
 
+        <AutoReading />
         <ThemeButton />
         <AccountMenu />
       </div>
     </header>
+  );
+}
+
+/** "Auto reading ON / OFF": whether ICX chats are read automatically. Opens ICX Connection. */
+function AutoReading() {
+  const { can } = useAuth();
+  const allowed = can('integrations.manage');
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!allowed) return;
+    let alive = true;
+    const load = () =>
+      api<{ config: { enabled: boolean } }>('/icx/config').then(
+        (r) => alive && setOn(r.config.enabled),
+        () => undefined,
+      );
+    void load();
+    const t = setInterval(load, 120_000);
+    window.addEventListener('icx-config-changed', load);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      window.removeEventListener('icx-config-changed', load);
+    };
+  }, [allowed]);
+  if (!allowed || on === null) return null;
+  return (
+    <Link
+      to="/admin/icx"
+      title={on ? 'ICX chats are read automatically. Open ICX Connection to change it.' : 'Automatic reading is off: chats are read only with Sync now. Open ICX Connection to change it.'}
+      className={cn(
+        'flex h-11 items-center gap-2 rounded-xl border px-3 text-xs font-semibold',
+        on ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50',
+      )}
+    >
+      <span className="relative flex size-2.5">
+        {on && <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-60 motion-reduce:hidden" />}
+        <span className={cn('relative inline-flex size-2.5 rounded-full', on ? 'bg-emerald-500' : 'bg-slate-400')} />
+      </span>
+      <span className="hidden sm:inline">Auto reading</span>
+      <span className={cn('rounded-md px-1.5 py-0.5 text-[11px]', on ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600')}>{on ? 'ON' : 'OFF'}</span>
+    </Link>
   );
 }
 
