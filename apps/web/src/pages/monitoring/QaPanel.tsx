@@ -27,15 +27,18 @@ export function QaPanel({
   const { ai, human, findings, can } = detail;
   const active = findings.filter(counts);
 
-  async function post(path: string, json: unknown, key: string) {
+  /** true when it worked (the button then shows "done"). */
+  async function post(path: string, json: unknown, key: string): Promise<boolean> {
     setBusy(key);
     setError(null);
     try {
       await api(`/chats/${detail.chat.id}${path}`, { method: 'POST', json });
       setAction(null);
       await onChanged();
+      return true;
     } catch (e) {
       setError(errorMessage(e));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -81,10 +84,10 @@ export function QaPanel({
         {can.recheck && (
           <div className="flex items-center gap-2">
             <Button
-              loading={busy === 'recheck'}
               disabled={detail.reviewedFindings}
+              doneLabel="Checked"
               title={detail.reviewedFindings ? 'A person already reviewed findings of this chat; the result is kept as reviewed.' : undefined}
-              onClick={() => void post('/recheck', {}, 'recheck')}
+              onClick={() => post('/recheck', {}, 'recheck')}
             >
               <RefreshCw className="size-4" /> {ai.status === 'pending' ? 'Check now' : 'Re-check with current rules'}
             </Button>

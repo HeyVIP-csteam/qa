@@ -66,7 +66,7 @@ export function Agents() {
   const shownTeams = teams.filter((t) => (!filters.workspace || t.workspace === filters.workspace) && (!filters.teamId || t.id === filters.teamId));
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function syncFromIcx() {
+  async function syncFromIcx(): Promise<boolean> {
     setSyncing(true);
     setError(null);
     setNotice(null);
@@ -78,8 +78,10 @@ export function Agents() {
           (r.agentsInSeveralTeams ? ` ${r.agentsInSeveralTeams} agent${r.agentsInSeveralTeams === 1 ? ' is' : 's are'} in several ICX teams: each went to the team with most of their chats (or the first team by name if they have no chats yet).` : ''),
       );
       await load();
+      return true;
     } catch (e) {
       setError(errorMessage(e) + (e instanceof ApiError && typeof e.detail === 'string' ? ` (${e.detail})` : ''));
+      return false;
     } finally {
       setSyncing(false);
     }
@@ -144,7 +146,7 @@ export function Agents() {
         actions={
           manage && (
             <>
-              <Button onClick={() => void syncFromIcx()} loading={syncing} title="Read the teams and their members from ICX Genie and save them">
+              <Button onClick={() => syncFromIcx()} doneLabel="Synced" title="Read the teams and their members from ICX Genie and save them">
                 <RefreshCw className="size-4" /> Sync teams from ICX
               </Button>
               <Button onClick={() => setEditTeam('new')}>

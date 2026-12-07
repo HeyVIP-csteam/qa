@@ -883,28 +883,32 @@ export function ReadMoreCard() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
-  async function pastPeriod() {
+  async function pastPeriod(): Promise<boolean> {
     setBusy('past');
     setMsg(null);
     try {
       await api('/icx/backfill', { json: { from: `${day}T${from}`, to: `${day}T${to}` } });
       setMsg({ tone: 'success', text: `Looking for chats of ${day}, ${from} – ${to} (GMT+8). They are read one batch after another.` });
       startReadingAll();
+      return true;
     } catch (e) {
       setMsg({ tone: 'error', text: errorMessage(e) });
+      return false;
     } finally {
       setBusy(null);
     }
   }
-  async function readAgain() {
+  async function readAgain(): Promise<boolean> {
     setBusy('again');
     setMsg(null);
     try {
       const r = await api<{ queued: number }>('/icx/reread', { json: { count } });
       setMsg({ tone: 'success', text: `${r.queued} chat${r.queued === 1 ? '' : 's'} will be read again. Changed chats are replaced and checked again; the same chat is never stored twice.` });
       startReadingAll();
+      return true;
     } catch (e) {
       setMsg({ tone: 'error', text: errorMessage(e) });
+      return false;
     } finally {
       setBusy(null);
     }
@@ -921,7 +925,7 @@ export function ReadMoreCard() {
             <Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
             <Input type="time" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
           </div>
-          <Button className="mt-3" onClick={() => void pastPeriod()} loading={busy === 'past'}>
+          <Button className="mt-3" onClick={() => pastPeriod()} doneLabel="Started">
             Read this period
           </Button>
         </div>
@@ -935,7 +939,7 @@ export function ReadMoreCard() {
             <Input type="number" min={1} max={500} value={count} onChange={(e) => setCount(Math.max(1, Math.min(500, Number(e.target.value) || 1)))} className="w-24" aria-label="Number of chats" />
             chats
           </div>
-          <Button className="mt-3" onClick={() => void readAgain()} loading={busy === 'again'}>
+          <Button className="mt-3" onClick={() => readAgain()} doneLabel="Started">
             Read again
           </Button>
         </div>

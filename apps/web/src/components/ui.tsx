@@ -4,30 +4,70 @@ import { cn } from '../lib/cn';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
+/**
+ * Button. While working it turns red with a spinner (`loading`, or while an onClick that returns a
+ * promise is running); when that promise finishes it turns blue with a check and `doneLabel` for
+ * 2 seconds. A promise that resolves to `false` means it did not work: no "done" then.
+ */
 export function Button({
   variant = 'secondary',
   loading,
+  doneLabel = 'Done',
   className,
   children,
+  onClick,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean }) {
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {
+  variant?: Variant;
+  loading?: boolean;
+  doneLabel?: string;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => unknown;
+}) {
+  const [phase, setPhase] = useState<'idle' | 'working' | 'done'>('idle');
+  useEffect(() => {
+    if (phase !== 'done') return;
+    const t = setTimeout(() => setPhase('idle'), 2000);
+    return () => clearTimeout(t);
+  }, [phase]);
+  const working = loading || phase === 'working';
+  const done = phase === 'done' && !working;
   return (
     <button
       // Never submit a surrounding form by accident (e.g. a Copy button inside a form); submit buttons say type="submit".
       type="button"
       {...props}
-      disabled={props.disabled || loading}
+      onClick={(e) => {
+        const r = onClick?.(e);
+        if (r && typeof (r as Promise<unknown>).then === 'function') {
+          setPhase('working');
+          (r as Promise<unknown>).then(
+            (v) => setPhase(v === false ? 'idle' : 'done'),
+            () => setPhase('idle'),
+          );
+        }
+      }}
+      disabled={props.disabled || working}
+      aria-busy={working || undefined}
       className={cn(
-        'inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        variant === 'primary' && 'bg-brand-600 text-white hover:bg-brand-700',
-        variant === 'secondary' && 'border border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50',
-        variant === 'danger' && 'border border-red-300 bg-white text-red-700 hover:bg-red-50',
-        variant === 'ghost' && 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+        'inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium transition-colors disabled:cursor-not-allowed',
+        !working && !done && 'disabled:opacity-50',
+        !working && !done && variant === 'primary' && 'bg-brand-600 text-white hover:bg-brand-700',
+        !working && !done && variant === 'secondary' && 'border border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50',
+        !working && !done && variant === 'danger' && 'border border-red-300 bg-white text-red-700 hover:bg-red-50',
+        !working && !done && variant === 'ghost' && 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+        working && 'border border-red-300 bg-red-50 text-red-700',
+        done && 'border border-brand-300 bg-brand-50 text-brand-700',
         className,
       )}
     >
-      {loading && <Loader2 className="size-4 animate-spin" />}
-      {children}
+      {working && <Loader2 className="size-4 animate-spin text-red-600 motion-reduce:animate-none" aria-hidden />}
+      {done ? (
+        <>
+          <Check className="size-4" aria-hidden /> {doneLabel}
+        </>
+      ) : (
+        children
+      )}
     </button>
   );
 }
