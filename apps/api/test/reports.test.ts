@@ -100,7 +100,7 @@ describe('QA reports', () => {
   it('respects roles: viewers see summaries only; team leaders their team', async () => {
     const viewer = await loginAs('viewer');
     const list = (await (await req(viewer.cookie, '/api/reports')).json()) as { types: { type: string }[] };
-    expect(list.types.map((t) => t.type)).toEqual(['daily', 'weekly', 'monthly', 'category', 'sop']);
+    expect(list.types.map((t) => t.type)).toEqual(['daily', 'category', 'sop']);
     expect((await req(viewer.cookie, `/api/reports/agent?${R}`)).status).toBe(403);
     expect((await req(viewer.cookie, `/api/reports/findings?${R}`)).status).toBe(403);
     const leader = await loginAs('team_leader', { teamId: 'team-rpb' });

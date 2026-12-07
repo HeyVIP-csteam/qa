@@ -34,7 +34,7 @@ export interface ReportData {
 }
 
 const DESCRIPTIONS: Record<string, string> = {
-  daily: 'Results per day',
+  daily: 'Results per day, for the dates you choose',
   weekly: 'Results per week (Monday to Sunday)',
   monthly: 'Results per month',
   agent: 'Each agent’s QA results',

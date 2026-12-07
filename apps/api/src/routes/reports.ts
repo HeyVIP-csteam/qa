@@ -112,7 +112,7 @@ const METRIC_COLUMNS: Column[] = [
 ];
 
 const TITLES: Record<ReportType, string> = {
-  daily: 'Daily QA summary',
+  daily: 'QA summary',
   weekly: 'Weekly QA summary',
   monthly: 'Monthly QA summary',
   agent: 'Agent performance',
@@ -366,5 +366,7 @@ reportRoutes.post('/exports', requirePermission('reports.export'), async (c) => 
 
 reportRoutes.get('/', async (c) => {
   const user = mustUser(c.get('user'));
-  return c.json({ types: REPORT_TYPES.filter((t) => canSee(user, t)).map((t) => ({ type: t, title: TITLES[t] })) });
+  // Weekly / monthly stay reachable by link, but are not listed: QA summary covers any dates.
+  const LISTED = REPORT_TYPES.filter((t) => t !== 'weekly' && t !== 'monthly');
+  return c.json({ types: LISTED.filter((t) => canSee(user, t)).map((t) => ({ type: t, title: TITLES[t] })) });
 });
