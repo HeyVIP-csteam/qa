@@ -1,0 +1,185 @@
+import { Activity, CalendarDays, ChevronDown, LogOut, Moon, Sun, UserRound } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { ROLE_LABELS, useAuth } from '../lib/auth';
+import { cn } from '../lib/cn';
+import { applyTheme, storedTheme, type Theme } from '../lib/theme';
+
+/** Time zones for the clock in the top bar (the reports keep counting days in UTC). */
+const ZONES = [
+  { id: 'Asia/Taipei', label: 'GMT+8', name: 'Taipei' },
+  { id: 'Asia/Kolkata', label: 'GMT+5:30', name: 'India' },
+  { id: 'Asia/Karachi', label: 'GMT+5', name: 'Pakistan' },
+  { id: 'UTC', label: 'UTC', name: 'UTC' },
+] as const;
+const ZONE_KEY = 'clock-zone';
+
+function readZone(): string {
+  try {
+    const z = localStorage.getItem(ZONE_KEY);
+    if (z && ZONES.some((x) => x.id === z)) return z;
+  } catch {
+    /* storage unavailable */
+  }
+  return 'Asia/Taipei';
+}
+
+function useNow() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+/** Top bar on every page: date, clock with time zone, light / dark switch and the account menu. */
+export function TopBar({ left }: { left?: React.ReactNode }) {
+  const now = useNow();
+  const [zone, setZone] = useState(readZone);
+  const pickZone = (z: string) => {
+    setZone(z);
+    try {
+      localStorage.setItem(ZONE_KEY, z);
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: zone }).format(now);
+  const date = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'long', year: 'numeric', timeZone: zone }).format(now);
+  const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: zone }).format(now);
+
+  return (
+    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+      <div className="flex min-w-0 items-center gap-3">{left}</div>
+      <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        {/* Date */}
+        <div className="hidden items-center gap-2.5 rounded-xl border border-slate-200 bg-white py-1.5 pr-3.5 pl-1.5 md:flex">
+          <span className="grid size-8 place-items-center rounded-lg bg-brand-50 text-brand-600">
+            <CalendarDays className="size-4" aria-hidden />
+          </span>
+          <span className="leading-tight">
+            <span className="block text-[11px] font-medium text-slate-500">{weekday}</span>
+            <span className="block text-sm font-semibold text-slate-900">{date}</span>
+          </span>
+        </div>
+
+        {/* Time zone + clock */}
+        <div className="flex items-center rounded-xl border border-slate-200 bg-white">
+          <label className="relative flex h-11 items-center border-r border-slate-200 pr-6 pl-3">
+            <span className="sr-only">Time zone of the clock</span>
+            <select
+              value={zone}
+              onChange={(e) => pickZone(e.target.value)}
+              className="cursor-pointer appearance-none bg-transparent text-xs font-semibold text-slate-600 outline-none"
+              title="Time zone of the clock"
+            >
+              {ZONES.map((z) => (
+                <option key={z.id} value={z.id}>
+                  {z.label} · {z.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-1.5 size-3.5 text-slate-400" aria-hidden />
+          </label>
+          <span className="px-3.5 font-semibold text-slate-900 tabular-nums sm:text-lg" aria-label={`Time ${time}`}>
+            {time}
+          </span>
+        </div>
+
+        <ThemeButton />
+        <AccountMenu />
+      </div>
+    </header>
+  );
+}
+
+function ThemeButton() {
+  const [theme, setTheme] = useState<Theme>(storedTheme);
+  const next: Theme = theme === 'dark' ? 'light' : 'dark';
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        applyTheme(next);
+        setTheme(next);
+      }}
+      className="grid size-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+      aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+    >
+      {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+    </button>
+  );
+}
+
+function AccountMenu() {
+  const { user, signOut } = useAuth();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    window.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  if (!user) return null;
+  const initials = (user.name || user.email)
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join('');
+
+  return (
+    <div className="relative" ref={box}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className={cn(
+          'flex h-11 items-center gap-2.5 rounded-xl border bg-white py-1 pr-2.5 pl-1.5 hover:bg-slate-50',
+          open ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200 hover:border-slate-300',
+        )}
+      >
+        <span className="grid size-8 place-items-center rounded-lg bg-brand-600 text-xs font-bold text-white">{initials}</span>
+        <span className="hidden max-w-52 text-left leading-tight lg:block">
+          <span className="block truncate text-sm font-semibold text-slate-900">{user.email}</span>
+          <span className="block text-[11px] font-medium text-brand-700">{ROLE_LABELS[user.role]}</span>
+        </span>
+        <ChevronDown className={cn('size-4 text-slate-400 transition-transform', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+          <div className="border-b border-slate-200 px-4 py-3">
+            <div className="truncate text-sm font-semibold text-slate-900">{user.name}</div>
+            <div className="truncate text-xs text-slate-500">{user.email}</div>
+            <div className="mt-1 text-xs font-medium text-brand-700">{ROLE_LABELS[user.role]}</div>
+          </div>
+          <div className="p-1.5">
+            <Link role="menuitem" to="/account" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100">
+              <UserRound className="size-4 text-slate-500" /> My account
+            </Link>
+            <Link role="menuitem" to="/system" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100">
+              <Activity className="size-4 text-slate-500" /> System status
+            </Link>
+            <button
+              role="menuitem"
+              type="button"
+              onClick={() => void signOut()}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+            >
+              <LogOut className="size-4" /> Sign out
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

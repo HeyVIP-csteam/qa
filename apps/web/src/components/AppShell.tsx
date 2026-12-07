@@ -8,7 +8,6 @@ import {
   History,
   KeyRound,
   LayoutDashboard,
-  LogOut,
   MessagesSquare,
   Settings,
   ShieldCheck,
@@ -16,10 +15,10 @@ import {
   Users,
 } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
-import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
-import { ROLE_LABELS, useAuth } from '../lib/auth';
+import { NavLink, Navigate, Outlet, useLocation } from 'react-router';
+import { useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
-import { ThemeToggle } from './ThemeToggle';
+import { TopBar } from './TopBar';
 import { UsageBanner } from './UsageBanner';
 
 interface NavItem {
@@ -74,7 +73,7 @@ function NavGroup({ items }: { items: NavItem[] }) {
 
 /** Signed-in layout. Redirects to /login when there is no session. */
 export function AppShell() {
-  const { user, loading, can, signOut } = useAuth();
+  const { user, loading, can } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [location.pathname]); // close the folded menu after choosing a page
@@ -87,7 +86,7 @@ export function AppShell() {
 
   const sidebar = (
     <>
-      <div className="flex h-14 items-center gap-2 border-b border-slate-200 px-5">
+      <div className="flex h-16 shrink-0 items-center gap-2 border-b border-slate-200 px-5">
         <div className="grid size-7 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
         <span className="text-sm font-semibold tracking-wide">ICX QA SYSTEM</span>
       </div>
@@ -100,21 +99,6 @@ export function AppShell() {
           </div>
         )}
       </nav>
-      <div className="border-t border-slate-200 p-3">
-        <Link to="/account" className="block rounded-md px-3 py-2 hover:bg-slate-100">
-          <div className="truncate text-sm font-medium">{user.name}</div>
-          <div className="truncate text-xs text-slate-500">{ROLE_LABELS[user.role]}</div>
-        </Link>
-        <ThemeToggle />
-        <div className="mt-1 flex items-center justify-between px-3">
-          <Link to="/system" className="text-xs text-slate-400 hover:text-slate-600">
-            System status
-          </Link>
-          <button onClick={() => void signOut()} className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
-            <LogOut className="size-3.5" /> Sign out
-          </button>
-        </div>
-      </div>
     </>
   );
 
@@ -135,13 +119,17 @@ export function AppShell() {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3 xl:hidden">
-          <button type="button" aria-label="Open the menu" onClick={() => setMenuOpen(true)} className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100">
-            <Menu className="size-5" />
-          </button>
-          <div className="grid size-6 place-items-center rounded-md bg-brand-600 text-[10px] font-bold text-white">QA</div>
-          <span className="text-sm font-semibold tracking-wide">ICX QA SYSTEM</span>
-        </div>
+        <TopBar
+          left={
+            <div className="flex items-center gap-2.5 xl:hidden">
+              <button type="button" aria-label="Open the menu" onClick={() => setMenuOpen(true)} className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100">
+                <Menu className="size-5" />
+              </button>
+              <div className="grid size-6 place-items-center rounded-md bg-brand-600 text-[10px] font-bold text-white">QA</div>
+              <span className="hidden text-sm font-semibold tracking-wide sm:inline">ICX QA SYSTEM</span>
+            </div>
+          }
+        />
         <UsageBanner />
         <main className="flex-1 overflow-y-auto">
           <Outlet />
