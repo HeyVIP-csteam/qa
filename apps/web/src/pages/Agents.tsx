@@ -48,6 +48,11 @@ export function Agents() {
   const [people, setPeople] = useState<Person[]>([]);
   const [filters, setFilters] = useState({ q: '', workspace: '', teamId: '', status: '' });
   const [draft, setDraft] = useState({ q: '', workspace: '', teamId: '', status: '' });
+  // Drop-downs apply at once; the name / ID box applies with Search or Enter.
+  const apply = (next: typeof draft) => {
+    setDraft(next);
+    setFilters(next);
+  };
   const [error, setError] = useState<string | null>(null);
   const [editAgent, setEditAgent] = useState<Agent | 'new' | null>(null);
   const [editTeam, setEditTeam] = useState<Team | 'new' | null>(null);
@@ -144,7 +149,7 @@ export function Agents() {
           </FilterField>
           {currencies.length > 0 && (
             <FilterField label="Currency">
-              <Select value={draft.workspace} onChange={(e) => setDraft({ ...draft, workspace: e.target.value, teamId: '' })}>
+              <Select value={draft.workspace} onChange={(e) => apply({ ...draft, workspace: e.target.value, teamId: '' })}>
                 <option value="">All currencies</option>
                 {currencies.map((w) => (
                   <option key={w} value={w}>
@@ -156,7 +161,7 @@ export function Agents() {
           )}
           {teams.length > 1 && (
             <FilterField label="Team">
-              <Select value={draft.teamId} onChange={(e) => setDraft({ ...draft, teamId: e.target.value })}>
+              <Select value={draft.teamId} onChange={(e) => apply({ ...draft, teamId: e.target.value })}>
                 <option value="">All teams</option>
                 {teams.filter((t) => !draft.workspace || t.workspace === draft.workspace).map((t) => (
                   <option key={t.id} value={t.id}>
@@ -167,7 +172,7 @@ export function Agents() {
             </FilterField>
           )}
           <FilterField label="Status">
-            <Select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+            <Select value={draft.status} onChange={(e) => apply({ ...draft, status: e.target.value })}>
               <option value="">All statuses</option>
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>

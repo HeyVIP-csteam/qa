@@ -189,6 +189,12 @@ export function Dashboard() {
   const [teamId, setTeamId] = useState('');
   const [agentId, setAgentId] = useState('');
   const [draft, setDraft] = useState({ from: today(), to: today(), teamId: '', agentId: '' });
+  const apply = (next: typeof draft) => {
+    setDraft(next);
+    setRange({ from: next.from, to: next.to });
+    setTeamId(next.teamId);
+    setAgentId(next.agentId);
+  };
   const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
   const [agentList, setAgentList] = useState<{ id: string; name: string; teamId: string | null }[]>([]);
   const [data, setData] = useState<DashboardData | null>(null);
@@ -252,20 +258,14 @@ export function Dashboard() {
         }
       />
 
-      {/* Filters: labelled fields, applied with Search */}
-      <FilterPanel
-        onSearch={() => {
-          setRange({ from: draft.from, to: draft.to });
-          setTeamId(draft.teamId);
-          setAgentId(draft.agentId);
-        }}
-      >
+      {/* Filters: labelled fields, applied as soon as one changes */}
+      <FilterPanel>
         <FilterField label="Period">
-          <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => setDraft({ ...draft, ...r })} />
+          <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => apply({ ...draft, ...r })} />
         </FilterField>
         {teams.length > 1 && (
           <FilterField label="Team">
-            <Select value={draft.teamId} onChange={(e) => setDraft({ ...draft, teamId: e.target.value, agentId: '' })}>
+            <Select value={draft.teamId} onChange={(e) => apply({ ...draft, teamId: e.target.value, agentId: '' })}>
               <option value="">All teams</option>
               {teams.map((x) => (
                 <option key={x.id} value={x.id}>
@@ -277,7 +277,7 @@ export function Dashboard() {
         )}
         {agentList.length > 0 && (
           <FilterField label="Agent">
-            <Select value={draft.agentId} onChange={(e) => setDraft({ ...draft, agentId: e.target.value })}>
+            <Select value={draft.agentId} onChange={(e) => apply({ ...draft, agentId: e.target.value })}>
               <option value="">All agents</option>
               {agentList
                 .filter((a) => !draft.teamId || a.teamId === draft.teamId)

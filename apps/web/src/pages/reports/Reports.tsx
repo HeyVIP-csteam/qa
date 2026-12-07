@@ -87,6 +87,11 @@ export function Reports() {
   // Filters are edited here and applied with "Search".
   const [draft, setDraft] = useState({ from, to, teamId, agentId });
   useEffect(() => setDraft({ from, to, teamId, agentId }), [from, to, teamId, agentId]);
+  // Filters apply as soon as one changes.
+  const apply = (next: typeof draft) => {
+    setDraft(next);
+    set(next);
+  };
   const [drill, setDrill] = useState<{ title: string; filters: Record<string, string> } | null>(null);
 
   const set = (patch: Record<string, string>) => {
@@ -179,13 +184,13 @@ export function Reports() {
           }
         />
 
-        <FilterPanel onSearch={() => set(draft)}>
+        <FilterPanel>
           <FilterField label="Period">
-            <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => setDraft({ ...draft, ...r })} />
+            <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => apply({ ...draft, ...r })} />
           </FilterField>
           {teams.length > 1 && (
             <FilterField label="Team">
-              <Select value={draft.teamId} onChange={(e) => setDraft({ ...draft, teamId: e.target.value, agentId: '' })}>
+              <Select value={draft.teamId} onChange={(e) => apply({ ...draft, teamId: e.target.value, agentId: '' })}>
                 <option value="">All teams</option>
                 {teams.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -197,7 +202,7 @@ export function Reports() {
           )}
           {type !== 'team' && (
             <FilterField label="Agent">
-              <Select value={draft.agentId} onChange={(e) => setDraft({ ...draft, agentId: e.target.value })}>
+              <Select value={draft.agentId} onChange={(e) => apply({ ...draft, agentId: e.target.value })}>
                 <option value="">All agents</option>
                 {agents
                   .filter((a) => !draft.teamId || a.teamId === draft.teamId)
