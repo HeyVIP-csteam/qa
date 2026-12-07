@@ -261,5 +261,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- \"Ask for UTR and screenshot\": not needed when the player already gave them\n-- (the deposit form, a 12-digit UTR, or a screenshot). Rule set is republished right after this update.\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json, '$.skipIfDetailsGiven', json('true')),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE rule_type = 'trigger_response' AND status != 'retired' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F1-016' OR lower(title) LIKE 'ask for utr%')",
       "-- Chats that got this finding (and nobody reviewed yet) are checked again right after this update.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes', COALESCE(group_concat(DISTINCT rule_code), 'SOP-F1-016')\n  FROM sop_rules\n WHERE rule_type = 'trigger_response' AND status != 'retired'\n   AND (rule_code = 'SOP-F1-016' OR lower(title) LIKE 'ask for utr%')"
     ]
+  },
+  {
+    "name": "0027_still_connected_any_language.sql",
+    "queries": [
+      "-- \"Are we still connected?\" asked in Roman Urdu / Hindi / Urdu / Telugu now counts:\n-- chats with that finding (not reviewed yet) are checked again. Added to any codes already waiting.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' ||\n            COALESCE((SELECT group_concat(DISTINCT rule_code) FROM sop_rules\n                       WHERE rule_type = 'required_phrase' AND status != 'retired'\n                         AND json_extract(definition_json, '$.scope') = 'if_customer_silent'), 'SOP-F1-003'), ',');"
+    ]
   }
 ];

@@ -252,7 +252,8 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
       const silent = silentAfterWelcome(messages);
       if (d.scope === 'if_customer_silent') {
         if (!silent) break; // no workflow before the agent, or the customer replied
-        if (!agent.some((m) => findAny(m.content, d.phrases))) {
+        // The rule's own wording, or the same question in Roman Urdu / Hindi / Urdu / Telugu ("Kya ap abi bi connected hen?").
+        if (!agent.some((m) => findAny(m.content, d.phrases) || findAny(m.content, NO_REPLY_HINTS))) {
           const at = agent[agent.length - 1]!;
           hits.push({
             messageSeq: at.seq,

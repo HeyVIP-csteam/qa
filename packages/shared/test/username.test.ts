@@ -60,6 +60,17 @@ describe('deposit form', () => {
   });
 });
 
+describe('still connected check', () => {
+  it('accepts the question in Roman Urdu', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-07T07:5${seq}:00Z` });
+    const rule = { id: 'r', ruleCode: 'SOP-F1-003', title: 'Ask "Are we still connected?" before closing', sopDefined: true, category: 'sop_violation', severity: 'minor', ruleType: 'required_phrase', definition: { phrases: ['are we still connected'], scope: 'if_customer_silent' }, recommendedReply: null };
+    const chat = (q: string) => [m(1, 'workflow', 'Welcome'), m(2, 'customer', 'Withdrawal Pending'), m(3, 'agent', 'Hello sir, how can I help?'), m(4, 'agent', q), m(5, 'agent', 'Closing the chat, Shukriya!')];
+    expect(evaluateChat([rule] as never, chat('Sorry sir apne koi jawab nhi dya. Kya ap abi bi connected hen?') as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
+    expect(evaluateChat([rule] as never, chat('Please wait') as never, DEFAULT_QA_THRESHOLDS).findings.length).toBeGreaterThan(0);
+  });
+});
+
 describe('spam check', () => {
   it('does not count voice messages, pictures or files as the same message', async () => {
     const { evaluateChat } = await import('../src');
