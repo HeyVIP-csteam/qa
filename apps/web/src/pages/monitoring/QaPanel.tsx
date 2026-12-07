@@ -14,11 +14,14 @@ export function QaPanel({
   detail,
   selectedSeq,
   onSelectSeq,
+  onJump,
   onChanged,
 }: {
   detail: ChatDetail;
   selectedSeq: number | null;
   onSelectSeq: (seq: number | null) => void;
+  /** Scroll the chat to a message and flash it (does not filter the findings). */
+  onJump: (seq: number) => void;
   onChanged: () => Promise<void>;
 }) {
   const [action, setAction] = useState<Action | null>(null);
@@ -45,6 +48,7 @@ export function QaPanel({
   }
 
   const shown = selectedSeq == null ? findings : findings.filter((f) => f.messageSeq === selectedSeq);
+  const [jumpedId, setJumpedId] = useState<string | null>(null);
 
   return (
     <aside className="flex w-96 shrink-0 flex-col overflow-y-auto border-l border-slate-200 bg-white" aria-label="QA detection">
@@ -152,8 +156,11 @@ export function QaPanel({
             f={f}
             canReview={can.review}
             busy={busy}
-            selected={selectedSeq === f.messageSeq}
-            onGoto={() => onSelectSeq(f.messageSeq)}
+            selected={jumpedId === f.id}
+            onGoto={() => {
+              setJumpedId(f.id);
+              onJump(f.messageSeq);
+            }}
             onConfirm={() => void post(`/findings/${f.id}/reviews`, { decision: 'confirmed' }, `confirm-${f.id}`)}
             onAction={(kind) => setAction({ kind, finding: f })}
           />
@@ -207,7 +214,19 @@ function FindingCard({
 }) {
   const rejected = f.human.decision === 'rejected';
   return (
-    <article className={cn('space-y-2 rounded-lg border p-3 text-sm', selected ? 'border-brand-400' : 'border-slate-200', rejected && 'bg-slate-50')}>
+    <article
+      // The whole card goes to the message; its own buttons (Confirm, Reject …) keep their action.
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('button, a, textarea, input, select, label')) return;
+        onGoto();
+      }}
+      title="Go to the message"
+      className={cn(
+        'cursor-pointer space-y-2 rounded-lg border p-3 text-sm transition-colors hover:border-brand-300',
+        selected ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200',
+        rejected && 'bg-slate-50',
+      )}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">

@@ -11,12 +11,15 @@ import { channelLabel, counts, deleteChats, dayLabel, duration, effectiveSeverit
 export function ChatRoom({
   detail,
   selectedSeq,
+  jump,
   onSelectSeq,
   onDeleted,
   onOpenQa,
 }: {
   detail: ChatDetail;
   selectedSeq: number | null;
+  /** From a finding: scroll to this message and flash it. */
+  jump?: { seq: number; n: number } | null;
   onSelectSeq: (seq: number | null) => void;
   onDeleted: () => void;
   /** Narrow screens: open the QA panel. */
@@ -63,11 +66,28 @@ export function ChatRoom({
   const bySeq = new Map<number, Finding[]>();
   for (const f of findings) (bySeq.get(f.messageSeq) ?? bySeq.set(f.messageSeq, []).get(f.messageSeq)!).push(f);
 
-  // Scroll the selected message into view (from a finding click or a ?seq= link).
+  // Scroll to a message (centred) and flash it like Telegram does.
+  function goTo(seq: number, flash: boolean) {
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (!flash) return;
+    el.classList.remove('flash-msg');
+    void el.offsetWidth; // restart the animation when the same message is chosen again
+    window.setTimeout(() => el.classList.add('flash-msg'), 250);
+  }
+  // A ?seq= link (e.g. from a report) or a marker click: scroll there; a link that opens a chat also flashes.
+  const shownChat = useRef<string | null>(null);
   useEffect(() => {
+    const opened = shownChat.current !== chat.id;
+    shownChat.current = chat.id;
     if (selectedSeq == null) return;
-    listRef.current?.querySelector(`[data-seq="${selectedSeq}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [selectedSeq, chat.id]);
+    goTo(selectedSeq, opened);
+  }, [selectedSeq, chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // From a finding card.
+  useEffect(() => {
+    if (jump) goTo(jump.seq, true);
+  }, [jump]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (selectedSeq == null && listRef.current) listRef.current.scrollTop = 0;
   }, [chat.id]); // eslint-disable-line react-hooks/exhaustive-deps

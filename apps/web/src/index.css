@@ -141,3 +141,14 @@
 /* Smooth switch between themes. */
 html.theme-ready body * { transition: background-color 0.15s, border-color 0.15s; }
 
+
+/* Go to a message: the row lights up twice (like Telegram). */
+@keyframes flash-msg {
+  0%, 100% { background-color: transparent; }
+  20%, 60% { background-color: rgb(30 91 216 / 0.22); }
+  40%, 80% { background-color: rgb(30 91 216 / 0.07); }
+}
+.flash-msg { animation: flash-msg 1.6s ease-in-out; border-radius: 0.75rem; }
+@media (prefers-reduced-motion: reduce) {
+  .flash-msg { animation: none; outline: 2px solid rgb(30 91 216 / 0.6); outline-offset: 2px; }
+}

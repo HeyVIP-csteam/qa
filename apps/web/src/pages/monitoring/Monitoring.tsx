@@ -43,11 +43,18 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
   const setSeq = (seq: number | null) => setParams(seq == null ? {} : { seq: String(seq) }, { replace: true });
   const [qaOpen, setQaOpen] = useState(false);
   useEffect(() => setQaOpen(false), [chatId]);
+  // "Go to message" from a finding: the chat scrolls there and the message flashes (n repeats a jump).
+  const [jump, setJump] = useState<{ seq: number; n: number } | null>(null);
+  const jumpTo = (seq: number) => {
+    setJump((j) => ({ seq, n: (j?.n ?? 0) + 1 }));
+    setQaOpen(false); // narrow screens: close the QA drawer so the chat is visible
+  };
   const panel = detail && (
     <QaPanel
       detail={detail}
       selectedSeq={selectedSeq}
       onSelectSeq={setSeq}
+      onJump={jumpTo}
       onChanged={async () => {
         await load();
         setReloadKey((k) => k + 1);
@@ -73,6 +80,7 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
           <ChatRoom
             detail={detail}
             selectedSeq={selectedSeq}
+            jump={jump}
             onSelectSeq={(seq) => {
               setSeq(seq);
               if (seq != null) setQaOpen(true); // a finding marker was clicked: show the QA panel on narrow screens
