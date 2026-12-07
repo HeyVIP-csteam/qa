@@ -73,6 +73,10 @@ export interface Finding {
   matchedText: string | null;
   reason: string;
   recommendedReply: string | null;
+  /** The rule's written exceptions (SOP Library). */
+  notMistakeWhen?: string | null;
+  /** AI second opinion; a person still decides. */
+  aiReview?: { verdict: 'mistake' | 'not_mistake'; reason: string } | null;
   evidence?: { ruleTitle?: string };
   ruleSetVersion: number;
   createdAt: string;
@@ -101,11 +105,11 @@ export interface ChatDetail {
   messages: Message[];
   /** Text read from pictures / voice messages, by link. */
   mediaTexts?: Record<string, string>;
-  ai: { status: QaStatus; score: number | null; findingCount: number; criticalCount: number; ruleSetVersion: number | null; evaluatedAt: string | null; sampled: boolean };
+  ai: { status: QaStatus; score: number | null; findingCount: number; criticalCount: number; ruleSetVersion: number | null; evaluatedAt: string | null; sampled: boolean; aiReviewedAt?: string | null };
   human: { status: Exclude<QaStatus, 'pending'> | null; reviewedAt: string | null; reviewedBy: string | null };
   findings: Finding[];
   chatReviews: ReviewEntry[];
-  can: { review: boolean; override: boolean; recheck: boolean };
+  can: { review: boolean; override: boolean; recheck: boolean; aiReview?: boolean };
   reviewedFindings: boolean;
 }
 

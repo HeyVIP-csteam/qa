@@ -277,6 +277,12 @@ export function SopDocument() {
                     <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge>
                   </div>
                   <div className="mt-0.5 font-mono text-[11px] text-slate-500">{r.ruleCode}</div>
+                  {(r.definition as { notMistakeWhen?: string } | null)?.notMistakeWhen && (
+                    <div className="mt-1.5 rounded bg-emerald-50 px-2 py-1 text-[11px] text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+                      <span className="font-semibold">Not a mistake when: </span>
+                      {(r.definition as { notMistakeWhen?: string }).notMistakeWhen}
+                    </div>
+                  )}
                   {r.needsReconfirm && <div className="mt-1 text-[11px] font-medium text-amber-800">SOP sentence changed: check and approve again</div>}
                 </button>
               </li>

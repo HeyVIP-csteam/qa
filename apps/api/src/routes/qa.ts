@@ -4,6 +4,7 @@ import type { AppEnv } from '../env';
 import { requireAuth, requirePermission } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { latestRuleSet, runEngine } from '../qa/run';
+import { autoReview } from '../qa/ai-review';
 import { verifyTriggerKey } from './icx';
 
 /** The rule-based QA engine: run by the trigger Worker every minute, or by hand. */
@@ -11,7 +12,15 @@ export const qaRoutes = new Hono<AppEnv>();
 
 qaRoutes.post('/run', async (c) => {
   await verifyTriggerKey(c);
-  return c.json(await runEngine(c.env));
+  const engine = await runEngine(c.env);
+  // Then the AI second opinion on one chat with findings (stops by itself near the daily AI limit).
+  let aiReview: unknown = null;
+  try {
+    aiReview = await autoReview(c.env);
+  } catch (e) {
+    aiReview = { status: 'error', detail: String(e).slice(0, 200) };
+  }
+  return c.json({ ...engine, aiReview });
 });
 
 qaRoutes.get('/status', requireAuth, requirePermission('chats.view', 'sop.manage_rules', 'sop.approve_rules', 'integrations.manage'), async (c) => {

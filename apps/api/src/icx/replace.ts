@@ -34,6 +34,7 @@ export async function replaceStoredChat(db: D1Database, source: string, s: Prepa
   const first = s.messages[0]!;
   const last = s.messages[s.messages.length - 1]!;
   statements.push(
+    db.prepare(`DELETE FROM ai_finding_reviews WHERE session_id = ?1`).bind(old.id),
     db.prepare(`DELETE FROM qa_findings WHERE session_id = ?1`).bind(old.id),
     db.prepare(`DELETE FROM translations WHERE session_id = ?1`).bind(old.id),
     db

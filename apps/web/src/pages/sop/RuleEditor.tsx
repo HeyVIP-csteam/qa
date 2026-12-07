@@ -244,6 +244,20 @@ export function RuleEditor({
           <Field label="Recommended reply (optional)" hint="Shown to reviewers and agents next to a finding.">
             <textarea value={reply} onChange={(e) => touch(setReply)(e.target.value)} rows={2} maxLength={2000} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none" />
           </Field>
+          {ruleType && (
+            <Field
+              label="Not a mistake when (exceptions)"
+              hint="Write clearly when this rule does NOT apply, e.g. “the player already gave the deposit form”. Shown to reviewers next to each finding and used by the AI review."
+            >
+              <textarea
+                value={(def as { notMistakeWhen?: string }).notMistakeWhen ?? ''}
+                onChange={(e) => touch(setDef)({ ...def, notMistakeWhen: e.target.value || undefined })}
+                rows={3}
+                maxLength={1500}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+              />
+            </Field>
+          )}
         </fieldset>
 
         {ruleType && parsed?.ok && (

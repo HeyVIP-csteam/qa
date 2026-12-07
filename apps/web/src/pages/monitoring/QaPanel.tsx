@@ -1,4 +1,4 @@
-import { Bot, CheckCircle2, ChevronDown, MessageSquarePlus, PencilLine, RefreshCw, ShieldAlert, User, XCircle } from 'lucide-react';
+import { Bot, CheckCircle2, Sparkles, BookOpen, ChevronDown, MessageSquarePlus, PencilLine, RefreshCw, ShieldAlert, User, XCircle } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { SEVERITY_LABELS, type Severity } from '@icx/shared';
 import { Alert, Button, Field, Modal, Select } from '../../components/ui';
@@ -54,7 +54,7 @@ export function QaPanel({
     <aside className="flex w-96 shrink-0 flex-col overflow-y-auto border-l border-slate-200 bg-white" aria-label="QA detection">
       {/* AI result */}
       <section className="space-y-3 border-b border-slate-200 p-4">
-        <SourceLabel icon={<Bot className="size-3.5" />} text="AI QA result (rule engine)" />
+        <SourceLabel icon={<Bot className="size-3.5" />} text="QA result (rule check)" />
         {detail.chat.agent.code === 'WORKFLOW_BOT' ? (
           <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-600">
             <b>Workflow / bot only.</b> This chat never reached an agent, so no agent rules are checked and it is not counted in agent reports. Read it to check the
@@ -98,6 +98,26 @@ export function QaPanel({
           </div>
         )}
       </section>
+
+      {/* AI second opinion */}
+      {findings.length > 0 && (
+        <section className="space-y-2 border-b border-slate-200 p-4">
+          <SourceLabel icon={<Sparkles className="size-3.5" />} text="AI review (second opinion)" />
+          {ai.aiReviewedAt ? (
+            <p className="text-xs text-slate-600">
+              {findings.filter((f) => f.aiReview?.verdict === 'not_mistake').length} of {findings.length} finding{findings.length > 1 ? 's' : ''} look like no mistake to the AI ·{' '}
+              {new Date(ai.aiReviewedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. You decide with Confirm / Reject.
+            </p>
+          ) : (
+            <p className="text-xs text-slate-600">Not reviewed by the AI yet. Chats with findings are reviewed automatically while the daily AI allowance lasts.</p>
+          )}
+          {can.aiReview && (
+            <Button doneLabel="Reviewed" onClick={() => post('/ai-review', {}, 'ai-review')} title="Reads the whole chat and the SOP rules. Uses the daily AI allowance (about 100–400 Neurons).">
+              <Sparkles className="size-4" /> {ai.aiReviewedAt ? 'AI review again' : 'AI review now'}
+            </Button>
+          )}
+        </section>
+      )}
 
       {/* Human verdict */}
       <section className="space-y-3 border-b border-slate-200 p-4">
@@ -260,6 +280,29 @@ function FindingCard({
         <div className="rounded-md bg-slate-50 p-2 text-xs">
           <div className="mb-0.5 font-medium text-slate-600">Recommended reply</div>
           <p className="text-slate-700">{f.recommendedReply}</p>
+        </div>
+      )}
+      {f.notMistakeWhen && (
+        <details className="rounded-md bg-slate-50 p-2 text-xs">
+          <summary className="flex cursor-pointer items-center gap-1 font-medium text-slate-600">
+            <BookOpen className="size-3.5" aria-hidden /> SOP: not a mistake when…
+          </summary>
+          <p className="mt-1 whitespace-pre-wrap text-slate-700">{f.notMistakeWhen}</p>
+        </details>
+      )}
+      {f.aiReview && (
+        <div
+          className={cn(
+            'rounded-md border p-2 text-xs',
+            f.aiReview.verdict === 'not_mistake'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100'
+              : 'border-red-200 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100',
+          )}
+        >
+          <div className="mb-0.5 flex items-center gap-1 font-semibold">
+            <Sparkles className="size-3.5" aria-hidden /> AI review: {f.aiReview.verdict === 'not_mistake' ? 'not a mistake' : 'mistake'}
+          </div>
+          <p>{f.aiReview.reason}</p>
         </div>
       )}
 

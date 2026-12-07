@@ -6,7 +6,8 @@ import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/mid
 import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
 import { DEFAULT_CHAT_LINK, ICX_WEB_ORIGIN, getReaderConfig } from '../icx/config';
-import { recheckChat, statsStatement } from '../qa/run';
+import { latestRuleSet, recheckChat, statsStatement } from '../qa/run';
+import { reviewChat } from '../qa/ai-review';
 
 /**
  * Chat Monitoring (three-panel view) and Human QA Review.
@@ -24,7 +25,7 @@ const PAGE = 50;
 
 const listQuery = z.object({
   q: z.string().trim().max(100).optional(),
-  status: z.enum(['pending', 'pass', 'fail', 'review', 'needs_review', 'reviewed', 'overridden', 'critical']).optional(),
+  status: z.enum(['pending', 'pass', 'fail', 'review', 'needs_review', 'reviewed', 'overridden', 'critical', 'ai_not_mistake', 'ai_mistake']).optional(),
   workspace: z.string().trim().max(16).optional(),
   /** Only chats with at least one finding of this severity. */
   severity: z.enum(['critical', 'major', 'minor', 'opportunity_for_improvement']).optional(),
@@ -80,6 +81,12 @@ chatRoutes.get('/', async (c) => {
       break;
     case 'critical':
       where.push(`s.critical_count > 0`);
+      break;
+    case 'ai_not_mistake':
+      where.push(`EXISTS (SELECT 1 FROM ai_finding_reviews v WHERE v.session_id = s.id AND v.verdict = 'not_mistake')`);
+      break;
+    case 'ai_mistake':
+      where.push(`EXISTS (SELECT 1 FROM ai_finding_reviews v WHERE v.session_id = s.id AND v.verdict = 'mistake')`);
       break;
   }
   if (q.cursor) {
@@ -196,6 +203,8 @@ interface FindingRow {
   recommended_reply: string | null;
   rule_set_version: number;
   created_at: string;
+  ai_verdict: 'mistake' | 'not_mistake' | null;
+  ai_reason: string | null;
 }
 interface ReviewRow {
   id: string;
@@ -225,13 +234,18 @@ chatRoutes.get('/:id', async (c) => {
   const user = mustUser(c.get('user'));
   const s = await loadSession(c.env.DB, user, c.req.param('id'));
   const [findings, reviews, media] = await c.env.DB.batch([
-    c.env.DB.prepare(`SELECT * FROM qa_findings WHERE session_id = ?1 ORDER BY message_seq, created_at`).bind(s.id),
+    c.env.DB.prepare(
+      `SELECT f.*, v.verdict AS ai_verdict, v.reason AS ai_reason FROM qa_findings f LEFT JOIN ai_finding_reviews v ON v.finding_id = f.id
+        WHERE f.session_id = ?1 ORDER BY f.message_seq, f.created_at`,
+    ).bind(s.id),
     c.env.DB.prepare(
       `SELECT r.*, u.name AS reviewer_name FROM qa_reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.session_id = ?1 ORDER BY r.created_at, r.id`,
     ).bind(s.id),
     c.env.DB.prepare(`SELECT url, text FROM media_texts WHERE session_id = ?1`).bind(s.id),
   ]);
   const allReviews = reviews!.results as unknown as ReviewRow[];
+  // The written exceptions of each rule ("Not a mistake when …"), from the rules in effect.
+  const notes = new Map(((await latestRuleSet(c.env.DB))?.rules ?? []).map((r) => [r.ruleCode, (r.definition as { notMistakeWhen?: string }).notMistakeWhen ?? null]));
   const byFinding = new Map<string, ReviewRow[]>();
   for (const r of allReviews) if (r.finding_id) (byFinding.get(r.finding_id) ?? byFinding.set(r.finding_id, []).get(r.finding_id)!).push(r);
   const view = (r: ReviewRow) => ({
@@ -281,6 +295,7 @@ chatRoutes.get('/:id', async (c) => {
       ruleSetVersion: s.rule_set_version,
       evaluatedAt: s.evaluated_at,
       sampled: s.sampled_for_review === 1,
+      aiReviewedAt: (s as unknown as { ai_reviewed_at: string | null }).ai_reviewed_at ?? null,
     },
     human: { status: s.human_status, reviewedAt: s.reviewed_at, reviewedBy: s.reviewer_name },
     findings: (findings!.results as unknown as FindingRow[]).map((f) => {
@@ -304,6 +319,8 @@ chatRoutes.get('/:id', async (c) => {
         reason: f.reason,
         evidence,
         recommendedReply: f.recommended_reply,
+        notMistakeWhen: notes.get(f.rule_code) ?? null,
+        aiReview: f.ai_verdict ? { verdict: f.ai_verdict, reason: f.ai_reason ?? '' } : null,
         ruleSetVersion: f.rule_set_version,
         createdAt: f.created_at,
         human: humanState(history),
@@ -315,9 +332,20 @@ chatRoutes.get('/:id', async (c) => {
       review: user.permissions.includes('qa.review'),
       override: user.permissions.includes('qa.override_session'),
       recheck: user.permissions.includes('qa.reevaluate'),
+      aiReview: user.permissions.includes('chats.translate'),
     },
     reviewedFindings: allReviews.some((r) => !!r.finding_id),
   });
+});
+
+/** AI second opinion on this chat's findings, now (uses the daily AI allowance). */
+chatRoutes.post('/:id/ai-review', requirePermission('chats.translate'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const s = await loadSession(c.env.DB, user, c.req.param('id'));
+  const r = await reviewChat(c.env, s.id, user.id);
+  if (r.status === 'paused') throw new HttpError(429, 'TRANSLATION_PAUSED', r.reason);
+  if (r.status === 'unavailable') throw new HttpError(503, 'AI_REVIEW_FAILED', r.detail ?? r.reason);
+  return c.json(r);
 });
 
 const findingReview = z
@@ -425,6 +453,7 @@ chatRoutes.post('/delete', requirePermission('integrations.manage'), async (c) =
       stmts.push(statsStatement(db, chat, { status: chat.qa_status, score: chat.qa_score ?? 0, findings: old.map((o) => ({ ...o, sopDefined: o.sop_defined === 1 })) }, -1));
     }
     stmts.push(
+      db.prepare(`DELETE FROM ai_finding_reviews WHERE session_id = ?1`).bind(id),
       db.prepare(`DELETE FROM qa_findings WHERE session_id = ?1`).bind(id),
       db.prepare(`DELETE FROM translations WHERE session_id = ?1`).bind(id),
       db.prepare(`DELETE FROM media_texts WHERE session_id = ?1`).bind(id),

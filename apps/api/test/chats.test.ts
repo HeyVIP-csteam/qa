@@ -78,7 +78,7 @@ describe('chat detail and human review', () => {
     expect(d.ai).toMatchObject({ status: 'review', score: 72 });
     expect(d.human.status).toBeNull();
     expect(d.findings.map((f) => [f.id, f.messageSeq])).toEqual([['f-1', 2], ['f-2', 4]]);
-    expect(d.can).toEqual({ review: true, override: false, recheck: true });
+    expect(d.can).toEqual({ review: true, override: false, recheck: true, aiReview: true });
   });
 
   it('records confirm / severity change / reject as append-only history; AI data unchanged', async () => {

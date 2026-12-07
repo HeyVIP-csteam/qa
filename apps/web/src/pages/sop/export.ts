@@ -97,7 +97,7 @@ export async function exportSop(docs: ExportDoc[], rules: Rule[]): Promise<void>
     (a, b) => Number(b.sopDefined) - Number(a.sopDefined) || (a.documentCode ?? '').localeCompare(b.documentCode ?? '') || (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.ruleCode.localeCompare(b.ruleCode),
   );
   const ruleRows: Cell[][] = [
-    head(['Rule code', 'Title', 'Status', 'Severity', 'Category', 'Check type', 'Document', 'Version', 'Page / sheet', 'Section', 'SOP sentence (source)', 'Recommended reply', 'Approved by', 'Approved at']),
+    head(['Rule code', 'Title', 'Status', 'Severity', 'Category', 'Check type', 'Document', 'Version', 'Page / sheet', 'Section', 'SOP sentence (source)', 'Recommended reply', 'Not a mistake when', 'Approved by', 'Approved at']),
     ...sorted.map((r) => [
       txt(r.ruleCode),
       txt(r.title),
@@ -111,13 +111,14 @@ export async function exportSop(docs: ExportDoc[], rules: Rule[]): Promise<void>
       txt(r.section),
       txt(r.excerpt),
       txt(r.recommendedReply),
+      txt(((r as { definition?: Record<string, unknown> | null }).definition?.notMistakeWhen as string | undefined) ?? null),
       txt(r.approvedBy),
       txt(fmt(r.approvedAt)),
     ]),
   ];
   await writeXlsxFile(
     [
-      { sheet: 'Rules', data: ruleRows, columns: [12, 34, 14, 10, 18, 18, 28, 8, 8, 20, 70, 50, 16, 18].map((width) => ({ width })) },
+      { sheet: 'Rules', data: ruleRows, columns: [12, 34, 14, 10, 18, 18, 28, 8, 8, 20, 70, 50, 50, 16, 18].map((width) => ({ width })) },
       { sheet: 'Documents', data: docRows, columns: [12, 36, 16, 10, 30, 9, 12, 12, 18].map((width) => ({ width })) },
     ] as never,
     { fontFamily: 'Calibri', fontSize: 11 } as never,

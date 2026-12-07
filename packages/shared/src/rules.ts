@@ -13,9 +13,15 @@ import type { ChatMessage, FindingType, RuleType, Severity } from './enums';
 
 const phrase = z.string().trim().min(1).max(200);
 const phrases = z.array(phrase).min(1).max(50);
+/**
+ * Written exceptions: when this is NOT a mistake (e.g. "the player already gave the deposit form").
+ * Shown in the SOP and to reviewers, and given to the AI review so it judges by the same words.
+ */
+const note = { notMistakeWhen: z.string().trim().max(1500).optional() };
 
 export const RULE_DEFINITION_SCHEMAS = {
   required_phrase: z.object({
+    ...note,
     phrases,
     /**
      * Which agent messages must contain one of the phrases. if_customer_silent: only when the customer
@@ -25,6 +31,7 @@ export const RULE_DEFINITION_SCHEMAS = {
     scope: z.enum(['any', 'first', 'last', 'if_customer_silent']).default('any'),
   }),
   forbidden_phrase: z.object({
+    ...note,
     phrases,
     /**
      * any: every agent reply. after_workflow: only the agent's first 2 replies, and only when an ICX
@@ -39,6 +46,7 @@ export const RULE_DEFINITION_SCHEMAS = {
     ignoreNegated: z.boolean().default(true),
   }),
   trigger_response: z.object({
+    ...note,
     /** Words in a customer message that start the rule. */
     triggers: phrases,
     /** One of these must appear in the agent's next replies. */
@@ -48,9 +56,11 @@ export const RULE_DEFINITION_SCHEMAS = {
     skipIfDetailsGiven: z.boolean().default(false),
   }),
   sequence: z.object({
+    ...note,
     steps: z.array(z.object({ label: z.string().trim().min(1).max(100), phrases })).min(2).max(8),
   }),
   fact_value: z.object({
+    ...note,
     /** The agent is talking about this topic … */
     topics: phrases,
     /** … then the value must be one of these … */
@@ -59,6 +69,7 @@ export const RULE_DEFINITION_SCHEMAS = {
     wrongValues: z.array(phrase).max(50).default([]),
   }),
   response_time: z.object({
+    ...note,
     /**
      * first_response: the agent's first reply, timed from the hand-over (the last workflow / bot /
      * system message before the agent joined) or from the customer's first message, whichever is later.
@@ -68,12 +79,14 @@ export const RULE_DEFINITION_SCHEMAS = {
     maxSeconds: z.number().int().min(10).max(24 * 3600),
   }),
   template_similarity: z.object({
+    ...note,
     /** Agent messages containing one of these are compared with the template. */
     triggers: phrases,
     template: z.string().trim().min(5).max(2000),
     minSimilarity: z.number().min(0.2).max(1).default(0.6),
   }),
   message_hygiene: z.object({
+    ...note,
     checks: z.array(z.enum(['all_caps', 'empty', 'duplicate', 'too_long', 'same_language'])).min(1),
     maxLength: z.number().int().min(50).max(5000).default(1000),
     /** "duplicate": the same agent message sent this many times in one chat is spam. */

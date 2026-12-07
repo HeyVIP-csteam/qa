@@ -74,7 +74,7 @@ function resultStatements(db: D1Database, chat: ChatRow, rs: RuleSetSnapshot, re
     db
       .prepare(
         `UPDATE chat_sessions SET qa_status = ?2, qa_score = ?3, finding_count = ?4, critical_count = ?5, rule_set_version = ?6, evaluated_at = ?7,
-           sampled_for_review = ?8, team_id = COALESCE(team_id, ?9) WHERE id = ?1`,
+           sampled_for_review = ?8, team_id = COALESCE(team_id, ?9), ai_reviewed_at = NULL WHERE id = ?1`,
       )
       .bind(chat.id, result.status, result.score, result.findings.length, critical, rs.version, now, sampled, chat.team_id),
   );
@@ -245,6 +245,7 @@ export async function recheckChat(env: Env, chatId: string): Promise<{ status: s
     if (countedInStats) {
       stmts.push(statsStatement(db, chat, { status: chat.qa_status, score: chat.qa_score ?? 0, findings: old.map((o) => ({ ...o, sopDefined: o.sop_defined === 1 })) }, -1));
     }
+    stmts.push(db.prepare(`DELETE FROM ai_finding_reviews WHERE session_id = ?1`).bind(chatId));
     stmts.push(db.prepare(`DELETE FROM qa_findings WHERE session_id = ?1`).bind(chatId));
   }
   const thresholds = await getQaThresholds(db);
