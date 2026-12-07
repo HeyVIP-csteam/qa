@@ -148,6 +148,7 @@ export function ChatRoom({
           <InfoItem label="Duration">{duration(chat.startedAt, chat.endedAt)}</InfoItem>
           <InfoItem label="Messages">{chat.messageCount}</InfoItem>
           <InfoItem label="Language">{chat.language ? LANGUAGE_NAMES[chat.language] ?? chat.language : '—'}</InfoItem>
+          <InfoItem label="Player username">{chat.customerUsername ?? '—'}</InfoItem>
           <InfoItem label="Customer">{chat.customerRef ? `#${chat.customerRef}` : '—'}</InfoItem>
           <InfoItem label="ICX chat ID">
             <CopyId id={chat.externalChatId} />

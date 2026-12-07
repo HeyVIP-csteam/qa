@@ -5,6 +5,7 @@
  * If an update fails, requests answer DATABASE_UPDATE_FAILED with the reason instead of failing later.
  */
 import { applyNextMigration, migrationStatus } from './migrate';
+import { backfillUsernamesIfPending } from '../icx/usernames';
 import { rebuildStatsIfPending } from '../qa/rebuild';
 import { publishRuleSet } from '../sop/publish';
 
@@ -50,6 +51,7 @@ async function update(db: D1Database) {
   }
   if (applied > 0) await publishRuleSet(db, null);
   await rebuildStatsIfPending(db);
+  await backfillUsernamesIfPending(db);
   ready = true;
 }
 

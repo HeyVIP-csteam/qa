@@ -219,5 +219,13 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- \"Read again\": queued chats that were already stored and are read again on purpose.\nALTER TABLE icx_queue ADD COLUMN reread INTEGER NOT NULL DEFAULT 0;"
     ]
+  },
+  {
+    "name": "0021_customer_username.sql",
+    "queries": [
+      "-- The player's username (from the chat / workflow form), shown as the title in Chat Monitoring.\n-- Chats stored earlier are filled in automatically right after this update.\nALTER TABLE chat_sessions ADD COLUMN customer_username TEXT",
+      "CREATE INDEX IF NOT EXISTS idx_chat_sessions_customer_username ON chat_sessions (customer_username)",
+      "INSERT OR REPLACE INTO icx_state (key, value) VALUES ('customer_username_backfill', '1')"
+    ]
   }
 ];

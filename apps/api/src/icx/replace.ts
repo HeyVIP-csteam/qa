@@ -4,7 +4,7 @@
  * The only exception: a chat whose findings a person has already reviewed keeps its original, so the
  * review stays attached to what was reviewed.
  */
-import { businessDay, type EngineFinding } from '@icx/shared';
+import { businessDay, customerUsernameFrom, type EngineFinding } from '@icx/shared';
 import type { PreparedSession } from '../ingest/core';
 import { statsStatement } from '../qa/run';
 
@@ -40,7 +40,7 @@ export async function replaceStoredChat(db: D1Database, source: string, s: Prepa
       .prepare(
         `UPDATE chat_sessions SET messages_json = ?2, archive_key = NULL, content_hash = ?3, started_at = ?4, ended_at = ?5, conversation_date = ?6,
            language = ?7, message_count = ?8, agent_message_count = ?9, icx_team_id = COALESCE(?10, icx_team_id),
-           brand = COALESCE(?11, brand), channel = COALESCE(?12, channel), content_version = content_version + 1,
+           brand = COALESCE(?11, brand), channel = COALESCE(?12, channel), customer_username = COALESCE(?13, customer_username), content_version = content_version + 1,
            qa_status = 'pending', qa_score = NULL, finding_count = 0, critical_count = 0, evaluated_at = NULL, sampled_for_review = 0
          WHERE id = ?1`,
       )
@@ -57,6 +57,7 @@ export async function replaceStoredChat(db: D1Database, source: string, s: Prepa
         s.icxTeamId ?? null,
         s.brand ?? null,
         s.channel ?? null,
+        customerUsernameFrom(s.messages),
       ),
   );
   return { outcome: 'replaced', statements };

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SENDER_TYPES, canonicalMessagesJson, detectLanguage, sha256Hex, type ChatMessage, type SenderType, businessDay, looksLikeBot } from '@icx/shared';
+import { SENDER_TYPES, canonicalMessagesJson, detectLanguage, sha256Hex, type ChatMessage, type SenderType, businessDay, customerUsernameFrom, looksLikeBot } from '@icx/shared';
 import type { UsageGuard } from '../usage/guard';
 import { trackedBatch } from '../usage/d1';
 
@@ -170,8 +170,8 @@ export async function storeSessions(
       db
         .prepare(
           `INSERT OR IGNORE INTO chat_sessions (id, source, external_chat_id, agent_id, customer_ref, conversation_date, started_at, ended_at,
-             language, message_count, agent_message_count, messages_json, content_hash, workspace, brand, channel, icx_team_id)
-           VALUES (?1, ?2, ?3, (SELECT id FROM agents WHERE agent_code = ?4), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)`,
+             language, message_count, agent_message_count, messages_json, content_hash, workspace, brand, channel, icx_team_id, customer_username)
+           VALUES (?1, ?2, ?3, (SELECT id FROM agents WHERE agent_code = ?4), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)`,
         )
         .bind(
           crypto.randomUUID(),
@@ -191,6 +191,7 @@ export async function storeSessions(
           s.brand ?? null,
           s.channel ?? null,
           s.icxTeamId ?? null,
+          customerUsernameFrom(s.messages),
         ),
     );
   }

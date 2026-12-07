@@ -56,7 +56,7 @@ chatRoutes.get('/', async (c) => {
   if (q.q) {
     const exact = arg(q.q);
     const like = arg(`%${q.q}%`);
-    where.push(`(s.external_chat_id = ${exact} OR a.agent_code = ${exact} OR a.name LIKE ${like})`);
+    where.push(`(s.external_chat_id = ${exact} OR a.agent_code = ${exact} OR a.name LIKE ${like} OR s.customer_username LIKE ${like})`);
   }
   switch (q.status) {
     case 'pending':
@@ -93,7 +93,7 @@ chatRoutes.get('/', async (c) => {
             (SELECT COUNT(*) FROM qa_findings f WHERE f.session_id = s.id AND f.severity = 'minor') AS minorCount,
             (SELECT COUNT(*) FROM qa_findings f WHERE f.session_id = s.id AND f.severity = 'opportunity_for_improvement') AS ofiCount,
             s.reviewed_at AS reviewedAt, s.sampled_for_review AS sampled,
-            a.id AS agentId, a.name AS agentName, a.agent_code AS agentCode, a.kind AS agentKind,
+            a.id AS agentId, a.name AS agentName, a.agent_code AS agentCode, a.kind AS agentKind, s.customer_username AS customerUsername,
             substr(json_extract(s.messages_json, '$[#-1].content'), 1, 100) AS preview
        FROM chat_sessions s INDEXED BY idx_chat_sessions_ended
        JOIN agents a ON a.id = s.agent_id
@@ -155,6 +155,7 @@ interface SessionRow {
   agent_id: string;
   agent_name: string;
   agent_kind: string;
+  customer_username: string | null;
   agent_code: string;
   team_id: string | null;
   team_name: string | null;
@@ -255,6 +256,7 @@ chatRoutes.get('/:id', async (c) => {
       brand: s.brand,
       channel: s.channel,
       customerRef: s.customer_ref ? s.customer_ref.slice(0, 8) : null,
+      customerUsername: s.customer_username ?? null,
       startedAt: s.started_at,
       endedAt: s.ended_at,
       language: s.language,

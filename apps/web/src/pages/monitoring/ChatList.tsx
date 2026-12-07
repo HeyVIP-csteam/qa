@@ -130,7 +130,7 @@ export function ChatList({
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Chat ID, agent name or ID"
+            placeholder="Username, chat ID or agent"
             aria-label="Search chats"
             className="h-9 w-full rounded-md border border-slate-300 pl-8 pr-2 text-sm focus:border-brand-500 focus:outline-none"
           />
@@ -286,11 +286,14 @@ export function ChatList({
               className={cn('block min-w-0 flex-1 px-3 py-2.5 text-left hover:bg-slate-50', c.id === selectedId && 'bg-brand-50 hover:bg-brand-50')}
             >
               <div className="flex items-baseline justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-sm font-medium text-slate-900">{c.agentName}</span>
-                  {c.agentKind === 'bot' && <BotTag />}
+                <span className={cn('truncate text-sm font-semibold', c.customerUsername ? 'text-slate-900' : 'text-slate-400 italic font-medium')} title="Player username">
+                  {c.customerUsername ?? 'No username'}
                 </span>
                 <span className="shrink-0 text-[11px] text-slate-500">{shortDate(c.endedAt)}</span>
+              </div>
+              <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
+                <span className="truncate">Agent: {c.agentName}</span>
+                {c.agentKind === 'bot' && <BotTag />}
               </div>
               <p className="mt-0.5 truncate text-xs text-slate-500">{c.preview || '—'}</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

@@ -77,5 +77,19 @@ export function businessDay(t: number | string = Date.now()): string {
 /** Agent accounts that are bots (or bot reports), not people: kept out of QA scores. Can be changed by hand. */
 export function looksLikeBot(agentCode: string, name: string): boolean {
   const n = name.toLowerCase();
-  return agentCode === 'WORKFLOW_BOT' || /\bbots?\d*\b/.test(n) || n.includes('bot ') || /bot\d*$/.test(n) || n.includes('genie report');
+  return agentCode === 'WORKFLOW_BOT' || /\bbots?\d*\b/.test(n) || /bots?\d*$/.test(n) || n.includes('genie report');
+}
+
+/**
+ * The player's username, from what the customer typed in the chat or a workflow form
+ * ("Please input your Betvisa Username: La4too"). null when the chat does not contain one.
+ */
+export function customerUsernameFrom(messages: { sender: string; content: string }[]): string | null {
+  const re = /user\s*-?\s*name[^:：\n]{0,60}[:：]\s*@?([A-Za-z0-9][A-Za-z0-9_.@\-]{1,59})/i;
+  for (const m of messages) {
+    if (m.sender !== 'customer') continue;
+    const hit = re.exec(m.content);
+    if (hit) return hit[1]!;
+  }
+  return null;
 }

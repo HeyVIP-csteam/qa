@@ -38,6 +38,7 @@ export interface ChatListItem {
   agentName: string;
   agentCode: string;
   agentKind?: 'agent' | 'bot';
+  customerUsername: string | null;
   preview: string | null;
 }
 
@@ -88,6 +89,7 @@ export interface ChatDetail {
     brand: string | null;
     channel: string | null;
     customerRef: string | null;
+    customerUsername: string | null;
     startedAt: string;
     endedAt: string;
     language: string | null;
