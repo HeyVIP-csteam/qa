@@ -50,12 +50,15 @@ export function Agents() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
-  const [filters, setFilters] = useState({ q: '', teamId: '', status: '' });
-  const [draft, setDraft] = useState({ q: '', teamId: '', status: '' });
+  const [filters, setFilters] = useState({ q: '', workspace: '', teamId: '', status: '' });
+  const [draft, setDraft] = useState({ q: '', workspace: '', teamId: '', status: '' });
   const [error, setError] = useState<string | null>(null);
   const [editAgent, setEditAgent] = useState<Agent | 'new' | null>(null);
   const [editTeam, setEditTeam] = useState<Team | 'new' | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const currencies = [...new Set(teams.map((t) => t.workspace).filter((w): w is string => !!w))].sort();
+  // Team cards follow the Currency and Team filters too.
+  const shownTeams = teams.filter((t) => (!filters.workspace || t.workspace === filters.workspace) && (!filters.teamId || t.id === filters.teamId));
   const [notice, setNotice] = useState<string | null>(null);
 
   async function syncFromIcx() {
@@ -136,10 +139,50 @@ export function Agents() {
       {error && <Alert>{error}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
 
+      <FilterPanel onSearch={() => setFilters(draft)}>
+          <FilterField label="Agent name or ID">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" />
+              <Input placeholder="Name or Agent ID" className="pl-8" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
+            </div>
+          </FilterField>
+          {currencies.length > 0 && (
+            <FilterField label="Currency">
+              <Select value={draft.workspace} onChange={(e) => setDraft({ ...draft, workspace: e.target.value, teamId: '' })}>
+                <option value="">All currencies</option>
+                {currencies.map((w) => (
+                  <option key={w} value={w}>
+                    {w}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+          )}
+          {teams.length > 1 && (
+            <FilterField label="Team">
+              <Select value={draft.teamId} onChange={(e) => setDraft({ ...draft, teamId: e.target.value })}>
+                <option value="">All teams</option>
+                {teams.filter((t) => !draft.workspace || t.workspace === draft.workspace).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+          )}
+          <FilterField label="Status">
+            <Select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </Select>
+          </FilterField>
+      </FilterPanel>
+
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-slate-700">Teams</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {teams.map((t) => (
+          {shownTeams.map((t) => (
             <div key={t.id} className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -173,33 +216,6 @@ export function Agents() {
       </section>
 
       <section className="space-y-3">
-        <FilterPanel onSearch={() => setFilters(draft)}>
-          <FilterField label="Agent name or ID">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400" />
-              <Input placeholder="Name or Agent ID" className="pl-8" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
-            </div>
-          </FilterField>
-          {teams.length > 1 && (
-            <FilterField label="Team">
-              <Select value={draft.teamId} onChange={(e) => setDraft({ ...draft, teamId: e.target.value })}>
-                <option value="">All teams</option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </Select>
-            </FilterField>
-          )}
-          <FilterField label="Status">
-            <Select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
-              <option value="">All statuses</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </Select>
-          </FilterField>
-        </FilterPanel>
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">

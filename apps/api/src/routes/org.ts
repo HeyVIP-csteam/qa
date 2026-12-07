@@ -125,6 +125,8 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
       q: z.string().trim().max(100).optional(),
       teamId: z.string().max(64).optional(),
       status: z.enum(['active', 'inactive']).optional(),
+      /** Currency = ICX workspace of the agent's team (INR, PKR). */
+      workspace: z.string().max(16).optional(),
     })
     .parse(c.req.query());
 
@@ -137,6 +139,7 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
   if (!scope.all) add('a.team_id = ?', scope.teamId ?? '');
   if (q.teamId) add('a.team_id = ?', q.teamId);
   if (q.status) add('a.status = ?', q.status);
+  if (q.workspace) add('t.workspace = ?', q.workspace);
   if (q.q) {
     args.push(`%${q.q}%`);
     where.push(`(a.name LIKE ?${args.length} OR a.agent_code LIKE ?${args.length})`);
