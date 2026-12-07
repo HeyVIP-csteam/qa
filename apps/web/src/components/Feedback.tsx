@@ -1,6 +1,5 @@
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { onLoadingChange } from '../lib/api';
 import { cn } from '../lib/cn';
 
 // ---------------------------------------------------------------- confirm dialog
@@ -78,40 +77,6 @@ export function ConfirmHost() {
           >
             {p.confirmLabel ?? (p.danger ? 'Delete' : 'Continue')}
           </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- loading pop-up
-
-/**
- * "Loading…" pop-up with a moving red bar, over the page (which stays visible behind it). Shown
- * only when loading takes a moment (> 350 ms), never for background refreshes.
- */
-export function LoadingPopup() {
-  const [busy, setBusy] = useState(false);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => onLoadingChange(setBusy), []);
-  useEffect(() => {
-    if (busy) {
-      const t = setTimeout(() => setVisible(true), 350);
-      return () => clearTimeout(t);
-    }
-    const t = setTimeout(() => setVisible(false), 150);
-    return () => clearTimeout(t);
-  }, [busy]);
-  if (!visible) return null;
-  return (
-    <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-white/35 dark:bg-slate-950/35" aria-live="polite">
-      <div role="status" className="w-72 rounded-xl border border-slate-200 bg-white p-4 shadow-xl">
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <Loader2 className="size-4 animate-spin text-red-600 motion-reduce:animate-none" aria-hidden /> Loading…
-        </div>
-        <div className="mt-0.5 text-xs text-slate-500">Getting the latest data</div>
-        <div className="relative mt-3 h-1.5 overflow-hidden rounded-full bg-red-100">
-          <span className="loading-bar absolute inset-y-0 w-2/5 rounded-full bg-red-600" />
         </div>
       </div>
     </div>

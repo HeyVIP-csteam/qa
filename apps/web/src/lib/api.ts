@@ -64,29 +64,9 @@ export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-// Loads in progress (GET requests that are not background refreshes), for the loading pop-up.
-let loading = 0;
-const loadingListeners = new Set<(busy: boolean) => void>();
-export function onLoadingChange(fn: (busy: boolean) => void): () => void {
-  loadingListeners.add(fn);
-  return () => loadingListeners.delete(fn);
-}
-function setLoading(delta: number) {
-  const before = loading > 0;
-  loading = Math.max(0, loading + delta);
-  if (before !== loading > 0) for (const fn of loadingListeners) fn(loading > 0);
-}
-
-/** `quiet`: a background refresh, no loading pop-up. */
-export async function api<T>(path: string, init: RequestInit & { json?: unknown; quiet?: boolean } = {}): Promise<T> {
-  const { json, quiet, ...rest } = init;
-  const counted = !quiet && json === undefined && (rest.method ?? 'GET') === 'GET';
-  if (counted) setLoading(+1);
-  try {
-    return await request<T>(path, json, rest);
-  } finally {
-    if (counted) setLoading(-1);
-  }
+export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const { json, ...rest } = init;
+  return request<T>(path, json, rest);
 }
 
 async function request<T>(path: string, json: unknown, rest: RequestInit): Promise<T> {

@@ -59,7 +59,7 @@ export function ReadingPopup() {
 
   const load = useCallback(async () => {
     try {
-      const next = await api<Progress>('/icx/progress', { quiet: true });
+      const next = await api<Progress>('/icx/progress');
       setP((prev) => {
         // Automatic reading: show while something is waiting; say "done" once the queue is empty.
         if (!manual.current && next.autoReading) {

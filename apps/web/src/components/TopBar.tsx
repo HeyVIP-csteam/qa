@@ -105,7 +105,7 @@ function AutoReading() {
     if (!allowed) return;
     let alive = true;
     const load = () =>
-      api<{ config: { enabled: boolean } }>('/icx/config', { quiet: true }).then(
+      api<{ config: { enabled: boolean } }>('/icx/config').then(
         (r) => alive && setOn(r.config.enabled),
         () => undefined,
       );

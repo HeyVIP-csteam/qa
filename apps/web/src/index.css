@@ -141,12 +141,3 @@
 /* Smooth switch between themes. */
 html.theme-ready body * { transition: background-color 0.15s, border-color 0.15s; }
 
-/* Loading pop-up: the red bar slides across. */
-@keyframes loading-slide {
-  from { left: -40%; }
-  to { left: 100%; }
-}
-.loading-bar { animation: loading-slide 1.1s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .loading-bar { animation: none; left: 0; width: 100%; }
-}

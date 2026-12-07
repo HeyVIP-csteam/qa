@@ -18,7 +18,7 @@ import { useEffect, useState, type ComponentType } from 'react';
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
-import { ConfirmHost, LoadingPopup } from './Feedback';
+import { ConfirmHost } from './Feedback';
 import { ReadingPopup } from './ReadingPopup';
 import { TopBar } from './TopBar';
 import { UsageBanner } from './UsageBanner';
@@ -137,7 +137,6 @@ export function AppShell() {
           <Outlet />
         </main>
         <ReadingPopup />
-        <LoadingPopup />
         <ConfirmHost />
       </div>
     </div>

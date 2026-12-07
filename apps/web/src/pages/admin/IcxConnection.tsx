@@ -130,9 +130,9 @@ export function IcxConnection() {
   const [triggerKey, setTriggerKey] = useState<string | null>(null);
   const [showTriggerHelp, setShowTriggerHelp] = useState(false);
 
-  const load = useCallback(async (quiet = false) => {
+  const load = useCallback(async () => {
     try {
-      const [c, s] = await Promise.all([api<ConfigResponse>('/icx/config', { quiet }), api<StatusResponse>('/icx/status', { quiet })]);
+      const [c, s] = await Promise.all([api<ConfigResponse>('/icx/config'), api<StatusResponse>('/icx/status')]);
       setCfg(c);
       setStatus(s);
       setError(null);
@@ -142,7 +142,7 @@ export function IcxConnection() {
   }, []);
   useEffect(() => {
     void load();
-    const t = setInterval(() => void load(true), 30_000);
+    const t = setInterval(() => void load(), 30_000);
     return () => clearInterval(t);
   }, [load]);
   useEffect(() => {
