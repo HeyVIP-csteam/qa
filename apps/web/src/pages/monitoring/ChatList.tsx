@@ -130,7 +130,7 @@ export function ChatList({
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Username, chat ID or agent"
+            placeholder="Username, chat ID or agent name"
             aria-label="Search chats"
             className="h-9 w-full rounded-md border border-slate-300 pl-8 pr-2 text-sm focus:border-brand-500 focus:outline-none"
           />
@@ -183,22 +183,12 @@ export function ChatList({
               ))}
             </select>
           </FilterLabel>
-          <FilterLabel label="Currency">
+          <FilterLabel label="Currency" className="col-span-2">
             <select className={cn(selectCls, 'w-full')} value={filters.workspace} onChange={set('workspace')}>
-              <option value="">All</option>
+              <option value="">All currencies</option>
               {facets?.workspaces.map((w) => (
                 <option key={w} value={w}>
                   {w}
-                </option>
-              ))}
-            </select>
-          </FilterLabel>
-          <FilterLabel label="Agent">
-            <select className={cn(selectCls, 'w-full')} value={filters.agentId} onChange={set('agentId')}>
-              <option value="">All agents</option>
-              {facets?.agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
                 </option>
               ))}
             </select>
