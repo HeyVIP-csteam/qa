@@ -44,6 +44,9 @@ describe('chat list', () => {
     expect(await get('status=critical')).toEqual(['mon-58']);
     expect(await get('workspace=PKR')).toEqual(['mon-56']);
     expect(await get('q=MON-010')).toEqual(['mon-10']);
+    expect(await get('severity=critical')).toContain('mon-58');
+    expect(await get('severity=critical')).not.toContain('mon-10');
+    expect((await req(cookie, '/api/chats?severity=bad')).status).toBe(422);
   });
 
   it('team leaders only see their own team, also by direct link', async () => {

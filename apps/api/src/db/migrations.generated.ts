@@ -267,5 +267,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- \"Are we still connected?\" asked in Roman Urdu / Hindi / Urdu / Telugu now counts:\n-- chats with that finding (not reviewed yet) are checked again. Added to any codes already waiting.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' ||\n            COALESCE((SELECT group_concat(DISTINCT rule_code) FROM sop_rules\n                       WHERE rule_type = 'required_phrase' AND status != 'retired'\n                         AND json_extract(definition_json, '$.scope') = 'if_customer_silent'), 'SOP-F1-003'), ',');"
     ]
+  },
+  {
+    "name": "0028_details_request_counts.sql",
+    "queries": [
+      "-- \"Ask for the withdrawal ID / UTR\": asking for the slip screenshot, TID, UTR or username also counts now.\n-- Chats with those findings (not reviewed yet) are checked again; added to any codes already waiting.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' ||\n            COALESCE((SELECT group_concat(DISTINCT rule_code) FROM sop_rules\n                       WHERE rule_type = 'trigger_response' AND status != 'retired'\n                         AND json_extract(definition_json, '$.skipIfDetailsGiven') = 1), 'SOP-F1-018'), ',')"
+    ]
   }
 ];

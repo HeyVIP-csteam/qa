@@ -19,7 +19,7 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   // Opens on today's chats (as the Dashboard does); pick another range to see older chats.
-  const [filters, setFilters] = useState<Filters>(() => ({ q: '', status: mode === 'review' ? 'needs_review' : '', workspace: '', agentId: '', ...DATE_PRESETS[0]!.range() }));
+  const [filters, setFilters] = useState<Filters>(() => ({ q: '', status: mode === 'review' ? 'needs_review' : '', workspace: '', severity: '', agentId: '', ...DATE_PRESETS[0]!.range() }));
   const [detail, setDetail] = useState<ChatDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);

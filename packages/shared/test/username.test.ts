@@ -71,6 +71,20 @@ describe('still connected check', () => {
   });
 });
 
+describe('asking for details', () => {
+  it('counts asking for the deposit slip / TID / username as asking for the ID', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-07T09:5${seq}:00Z` });
+    const rule = { id: 'r', ruleCode: 'SOP-F1-018', title: 'Ask for the withdrawal ID first', sopDefined: true, category: 'incorrect_process', severity: 'major', ruleType: 'trigger_response', definition: { triggers: ['withdrawal pending'], responses: ['withdrawal id'], withinAgentMessages: 3, skipIfDetailsGiven: true }, recommendedReply: null };
+    const chat = (a: string) => [m(1, 'customer', 'Withdrawal Pending'), m(2, 'customer', 'Sir abhi tak paisay nai ai'), m(3, 'agent', a), m(4, 'agent', 'Sir kya Ap Chat pr Majoood hn')];
+    expect(evaluateChat([rule] as never, chat('Sir kindly apni deposit slip ka screenshot send kijiye, jis mein date, time aur TID ho.') as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
+    expect(evaluateChat([rule] as never, chat('Please wait sir') as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(1);
+    // The player went quiet; the agent asked if they are still connected, then closed.
+    const quiet = [m(1, 'customer', 'Withdrawal Pending'), m(2, 'agent', 'Hello sir, how can I help?'), m(3, 'agent', 'Sorry sir apne koi jawab nhi dya. Kya ap abi bi connected hen?'), m(4, 'agent', 'Chat close kar rahi hoon. Shukriya!')];
+    expect(evaluateChat([rule] as never, quiet as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
+  });
+});
+
 describe('spam check', () => {
   it('does not count voice messages, pictures or files as the same message', async () => {
     const { evaluateChat } = await import('../src');

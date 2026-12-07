@@ -300,6 +300,8 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
     case 'trigger_response': {
       const d = rule.definition as RuleDefinition<'trigger_response'>;
       if (d.skipIfDetailsGiven && customerGaveDetails(messages)) break;
+      // The player stopped answering and the agent closed after asking "are you still connected?": nothing to ask for.
+      if (d.skipIfDetailsGiven && (silentAfterWelcome(messages) || closedForNoReply(messages))) break;
       let coveredUntil = -1;
       messages.forEach((m, i) => {
         if (m.sender !== 'customer' || i <= coveredUntil) return;
@@ -310,7 +312,8 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
         for (; j < messages.length && next.length < d.withinAgentMessages; j++) if (messages[j]!.sender === 'agent') next.push(messages[j]!);
         coveredUntil = j - 1;
         if (next.length === 0) return; // the agent never replied: response-time rules cover that
-        if (!next.some((a) => findAny(a.content, d.responses))) {
+        // For "ask for details" rules, asking for any of the player's details counts (username, slip screenshot, TID / UTR…).
+        if (!next.some((a) => findAny(a.content, d.responses) || (d.skipIfDetailsGiven && findAny(a.content, DETAILS_REQUEST_HINTS)))) {
           hits.push({
             messageSeq: next[next.length - 1]!.seq,
             matchedText: trig,
@@ -466,6 +469,12 @@ export function closedForNoReply(messages: readonly ChatMessage[]): boolean {
   if (at < 0) return false;
   return !messages.slice(at + 1).some((m) => m.sender === 'customer' && m.content.trim());
 }
+/** The agent asks the player for their details (any language the agents use). */
+const DETAILS_REQUEST_HINTS = [
+  'username', 'user name', 'user id', 'userid', 'player id', 'account id', 'screenshot', 'screen shot', 'deposit slip', 'receipt',
+  'tid', 'utr', 'transaction id', 'trx id', 'txn id', 'reference number', 'ref no', 'order id', 'withdrawal id', 'game id', 'id send', 'id share',
+  'यूजरनेम', 'स्क्रीनशॉट', 'یوزرنیم', 'اسکرین شاٹ', 'యూజర్‌నేమ్', 'స్క్రీన్‌షాట్',
+];
 const NO_REPLY_HINTS = [
   'still connected', 'are we connected', 'are you connected', 'are you there', 'are you still there', 'still there', 'still online', 'still with me',
   'no response', 'no reply', 'not responding', 'did not reply', "didn't reply", 'have not received', "haven't received", 'not received any',

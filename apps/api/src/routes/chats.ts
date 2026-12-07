@@ -26,6 +26,8 @@ const listQuery = z.object({
   q: z.string().trim().max(100).optional(),
   status: z.enum(['pending', 'pass', 'fail', 'review', 'needs_review', 'reviewed', 'overridden', 'critical']).optional(),
   workspace: z.string().trim().max(16).optional(),
+  /** Only chats with at least one finding of this severity. */
+  severity: z.enum(['critical', 'major', 'minor', 'opportunity_for_improvement']).optional(),
   agentId: z.string().max(64).optional(),
   teamId: z.string().max(64).optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -52,6 +54,7 @@ chatRoutes.get('/', async (c) => {
   if (q.teamId) where.push(`a.team_id = ${arg(q.teamId)}`);
   if (q.agentId) where.push(`s.agent_id = ${arg(q.agentId)}`);
   if (q.workspace) where.push(`s.workspace = ${arg(q.workspace)}`);
+  if (q.severity) where.push(`EXISTS (SELECT 1 FROM qa_findings f WHERE f.session_id = s.id AND f.severity = ${arg(q.severity)})`);
   if (q.from) where.push(`s.ended_at >= ${arg(`${q.from}T00:00:00`)}`);
   if (q.to) where.push(`s.ended_at < ${arg(nextDay(q.to))}`);
   if (q.q) {

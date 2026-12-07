@@ -11,6 +11,8 @@ export interface Filters {
   q: string;
   status: string;
   workspace: string;
+  /** Only chats with a finding of this severity. */
+  severity?: string;
   agentId: string;
   from: string;
   to: string;
@@ -183,7 +185,7 @@ export function ChatList({
               ))}
             </select>
           </FilterLabel>
-          <FilterLabel label="Currency" className="col-span-2">
+          <FilterLabel label="Currency">
             <select className={cn(selectCls, 'w-full')} value={filters.workspace} onChange={set('workspace')}>
               <option value="">All currencies</option>
               {facets?.workspaces.map((w) => (
@@ -191,6 +193,15 @@ export function ChatList({
                   {w}
                 </option>
               ))}
+            </select>
+          </FilterLabel>
+          <FilterLabel label="Severity">
+            <select className={cn(selectCls, 'w-full')} value={filters.severity ?? ''} onChange={set('severity')}>
+              <option value="">All severities</option>
+              <option value="critical">Critical</option>
+              <option value="major">Major</option>
+              <option value="minor">Minor</option>
+              <option value="opportunity_for_improvement">Opportunity</option>
             </select>
           </FilterLabel>
         </div>
