@@ -123,6 +123,7 @@ export function Users() {
           <thead className="bg-slate-50 text-left text-xs text-slate-500">
             <tr>
               <th className="px-4 py-3 font-medium">Name</th>
+              <th className="px-4 py-3 font-medium">Email</th>
               <th className="px-4 py-3 font-medium">Role</th>
               <th className="px-4 py-3 font-medium">Team</th>
               <th className="px-4 py-3 font-medium">Status</th>
@@ -135,10 +136,8 @@ export function Users() {
               const protectedRow = u.role === 'super_admin' && me?.role !== 'super_admin';
               return (
                 <tr key={u.id} className={u.status === 'disabled' ? 'text-slate-400' : ''}>
-                  <td className="px-4 py-3">
-                    <div className="font-medium">{u.name}</div>
-                    <div className="text-xs text-slate-500">{u.email}</div>
-                  </td>
+                  <td className="px-4 py-3 font-medium">{u.name}</td>
+                  <td className="px-4 py-3 text-slate-600">{u.email}</td>
                   <td className="px-4 py-3">{ROLE_LABELS[u.role]}</td>
                   <td className="px-4 py-3">{u.teamName ?? '—'}</td>
                   <td className="px-4 py-3">
