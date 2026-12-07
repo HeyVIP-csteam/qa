@@ -55,7 +55,12 @@ app.use('*', async (c, next) => {
   const m = c.req.method;
   if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') {
     const ct = c.req.header('content-type') ?? '';
-    const hasBody = (c.req.header('content-length') ?? '0') !== '0' || c.req.raw.body !== null;
+    // Requests signed with a Bearer key (the trigger Worker) carry no cookies, so CSRF does not apply.
+    if ((c.req.header('authorization') ?? '').startsWith('Bearer ')) return next();
+    // A body counts when a length above 0 is announced, or a body comes with a content type
+    // (an empty POST without a content type has a non-null but empty body stream on Workers).
+    const len = c.req.header('content-length');
+    const hasBody = (len !== undefined && len !== '0') || (c.req.raw.body !== null && ct !== '');
     // File uploads send raw bytes; the custom header cannot be set by another site without CORS approval.
     const upload = c.req.header('x-icx-upload') === '1' && ct === 'application/octet-stream';
     if (hasBody && !upload && !ct.includes('application/json')) return c.json({ error: 'JSON_REQUIRED' }, 415);
