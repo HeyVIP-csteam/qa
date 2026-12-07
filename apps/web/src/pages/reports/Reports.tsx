@@ -295,6 +295,13 @@ function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: bo
   );
 }
 
+const SEVERITY_PILL: Record<string, string> = {
+  critical: 'bg-red-50 text-red-700 ring-1 ring-red-200',
+  major: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200',
+  minor: 'bg-yellow-50 text-yellow-800 ring-1 ring-yellow-200',
+  opportunity_for_improvement: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
+};
+
 function DrillModal({ title, filters, onClose }: { title: string; filters: Record<string, string>; onClose: () => void }) {
   const [data, setData] = useState<{ columns: Column[]; rows: Row[]; truncated: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -302,34 +309,71 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
     api<{ columns: Column[]; rows: Row[]; truncated: boolean }>(`/reports/findings?${new URLSearchParams(filters).toString()}`).then(setData, (e) => setError(errorMessage(e)));
   }, [filters]);
   return (
-    <Modal title={title} onClose={onClose} wide>
+    <Modal title={title} onClose={onClose} xwide>
       {error && <Alert>{error}</Alert>}
       {!data && !error && <p className="text-sm text-slate-500">Loading…</p>}
       {data && (
-        <div className="max-h-[60vh] space-y-2 overflow-y-auto">
-          <p className="text-xs text-slate-500">
-            {data.rows.length} finding(s){data.truncated ? ' (first 500)' : ''}. Click a chat to open it at the message.
+        <div className="space-y-2">
+          <p className="text-sm text-slate-600">
+            <span className="font-semibold text-slate-900">{data.rows.length}</span> finding{data.rows.length === 1 ? '' : 's'}
+            {data.truncated ? ' (first 500)' : ''}. Click a chat to open it at the message.
           </p>
-          <ul className="divide-y divide-slate-100">
-            {data.rows.map((r) => {
-              const chat = r.chat as ChatRef;
-              return (
-                <li key={String(r.id)} className="py-2 text-sm">
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    <Link to={`/monitoring/${chat.chatId}?seq=${chat.seq}`} className="font-mono text-xs text-brand-700 hover:underline">
-                      {chat.label}
-                    </Link>
-                    <span className="text-xs text-slate-500">
-                      {String(r.date)} · {String(r.agent)} · {String(r.ruleCode)} · {String(r.severityLabel)}
-                      {r.human !== '—' ? ` · ${String(r.human)}` : ''}
-                    </span>
-                  </div>
-                  <p className="text-slate-700">{String(r.reason)}</p>
-                  {r.matchedText ? <p className="text-xs italic text-slate-500">“{String(r.matchedText)}”</p> : null}
-                </li>
-              );
-            })}
-          </ul>
+          <div className="max-h-[62vh] overflow-auto rounded-lg border border-slate-300">
+            <table className="sheet w-full min-w-[960px] border-collapse text-sm">
+              <thead className="sticky top-0 z-10">
+                <tr>
+                  {['#', 'Date', 'Agent', 'Chat / message', 'Rule', 'Severity', 'Category', 'Detail', 'Human review'].map((h, i) => (
+                    <th
+                      key={h}
+                      className={cn(
+                        'border-r border-b border-slate-300 bg-slate-100 px-3 py-2 text-left text-xs font-semibold whitespace-nowrap text-slate-700 last:border-r-0',
+                        i === 0 && 'w-10 text-center',
+                      )}
+                    >
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((r, i) => {
+                  const chat = r.chat as ChatRef;
+                  const sev = String(r.humanSeverity ?? r.severity);
+                  const cell = 'border-r border-b border-slate-200 px-3 py-2 align-top last:border-r-0';
+                  return (
+                    <tr key={String(r.id)} className="hover:bg-brand-50/50">
+                      <td className={cn(cell, 'bg-slate-50 text-center text-xs text-slate-500 tabular-nums')}>{i + 1}</td>
+                      <td className={cn(cell, 'whitespace-nowrap tabular-nums text-slate-700')}>{String(r.date)}</td>
+                      <td className={cn(cell, 'whitespace-nowrap font-medium text-slate-900')}>{String(r.agent)}</td>
+                      <td className={cn(cell, 'whitespace-nowrap')}>
+                        <Link to={`/monitoring/${chat.chatId}?seq=${chat.seq}`} className="font-mono text-xs text-brand-700 hover:underline">
+                          {chat.label}
+                        </Link>
+                      </td>
+                      <td className={cn(cell, 'whitespace-nowrap font-mono text-xs text-slate-700')}>{String(r.ruleCode)}</td>
+                      <td className={cn(cell, 'whitespace-nowrap')}>
+                        <span className={cn('inline-block rounded-full px-2 py-0.5 text-xs font-semibold', SEVERITY_PILL[sev] ?? SEVERITY_PILL.opportunity_for_improvement)}>
+                          {String(r.severityLabel)}
+                        </span>
+                      </td>
+                      <td className={cn(cell, 'whitespace-nowrap text-slate-700')}>{String(r.categoryLabel ?? '—')}</td>
+                      <td className={cn(cell, 'min-w-[18rem] text-slate-800')}>
+                        {String(r.reason)}
+                        {r.matchedText ? <div className="mt-1 text-xs text-slate-500 italic">“{String(r.matchedText)}”</div> : null}
+                      </td>
+                      <td className={cn(cell, 'whitespace-nowrap')}>
+                        {r.human === '—' ? (
+                          <span className="text-slate-400">Not reviewed</span>
+                        ) : (
+                          <span className={cn('font-medium', String(r.human).startsWith('Rejected') ? 'text-red-700' : 'text-emerald-700')}>{String(r.human)}</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
       <div className="flex justify-end">

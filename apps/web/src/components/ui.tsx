@@ -86,7 +86,7 @@ export function Badge({ tone = 'slate', children }: { tone?: 'slate' | 'green' |
   );
 }
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide, xwide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** For tables: almost the full window width. */ xwide?: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -98,7 +98,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cn('w-full rounded-xl border border-slate-200 bg-white shadow-2xl', wide ? 'max-w-2xl' : 'max-w-md')}
+        className={cn('w-full rounded-xl border border-slate-200 bg-white shadow-2xl', xwide ? 'max-w-6xl' : wide ? 'max-w-2xl' : 'max-w-md')}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
