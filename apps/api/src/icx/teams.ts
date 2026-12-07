@@ -4,7 +4,7 @@
  * Runs only when someone presses the button; nothing reads teams automatically.
  *
  * - Teams are matched by their ICX team ID; a team added by hand with the same name is linked.
- * - Only agents already in the QA system are touched (people who never had a chat are not added).
+ * - Every member of an ICX team becomes an agent (added if new), so agents appear before their first chat.
  * - An agent in several ICX teams goes to the team with most of their chats (ties: team name).
  * - Agent names are updated to the ICX names.
  */
@@ -43,6 +43,7 @@ export function parseTeam(t: unknown): IcxTeam | null {
 export interface TeamSyncResult {
   teamsCreated: number;
   teamsUpdated: number;
+  agentsAdded: number;
   agentsAssigned: number;
   agentsRenamed: number;
   agentsInSeveralTeams: number;
@@ -53,7 +54,7 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
   const db = env.DB;
   const cfg = await getReaderConfig(db);
   const client = new IcxClient(db, env.PASSWORD_PEPPER, { fetch: opts.fetch, maxRequests: 12, ignoreLoginBackoff: true });
-  const result: TeamSyncResult = { teamsCreated: 0, teamsUpdated: 0, agentsAssigned: 0, agentsRenamed: 0, agentsInSeveralTeams: 0, workspaces: [] };
+  const result: TeamSyncResult = { teamsCreated: 0, teamsUpdated: 0, agentsAdded: 0, agentsAssigned: 0, agentsRenamed: 0, agentsInSeveralTeams: 0, workspaces: [] };
 
   const read: { ws: string; team: IcxTeam }[] = [];
   for (const ws of cfg.workspaces.filter((w) => w.enabled)) {
@@ -118,7 +119,7 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
     result.teamsCreated++;
   }
 
-  // Agents already in the QA system, by their ICX ID.
+  // Agents by their ICX ID; team members who are not agents yet are added.
   const { results: agents } = await db
     .prepare(`SELECT id, agent_code AS code, name, team_id AS teamId FROM agents`)
     .all<{ id: string; code: string; name: string; teamId: string | null }>();
@@ -126,7 +127,6 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
   const teamsOfAgent = new Map<string, { icxTeamId: string; name: string }[]>();
   for (const { team } of read) {
     for (const m of team.members) {
-      if (!agentByCode.has(m.id)) continue;
       const list = teamsOfAgent.get(m.id) ?? [];
       if (!list.some((x) => x.icxTeamId === team.id)) list.push({ icxTeamId: team.id, name: m.name });
       teamsOfAgent.set(m.id, list);
@@ -134,7 +134,18 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
   }
 
   for (const [code, list] of teamsOfAgent) {
-    const agent = agentByCode.get(code)!;
+    const agent = agentByCode.get(code);
+    if (!agent) {
+      // New agent: no chats yet, so a member of several teams goes to the first team by name.
+      const pick = [...list].sort((a, b) => (teamNameOf.get(a.icxTeamId) ?? '').localeCompare(teamNameOf.get(b.icxTeamId) ?? ''))[0]!;
+      if (list.length > 1) result.agentsInSeveralTeams++;
+      const name = (pick.name || code).slice(0, 100);
+      statements.push(
+        db.prepare(`INSERT OR IGNORE INTO agents (id, agent_code, name, team_id, status) VALUES (?1, ?2, ?3, ?4, 'active')`).bind(crypto.randomUUID(), code.slice(0, 64), name, teamIdOf.get(pick.icxTeamId)!),
+      );
+      result.agentsAdded++;
+      continue;
+    }
     let pick = list[0]!;
     if (list.length > 1) {
       result.agentsInSeveralTeams++;

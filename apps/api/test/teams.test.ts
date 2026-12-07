@@ -69,7 +69,7 @@ describe('Sync teams from ICX', () => {
     const { result, statements } = await syncTeams({ ...env, PASSWORD_PEPPER: PEPPER }, { fetch: icx.fetch });
     await env.DB.batch(statements);
     expect(icx.paths.some((p) => p.startsWith('/api/v1/teams?limit=100&offset=0&workspace_id=' + INR))).toBe(true);
-    expect(result).toMatchObject({ teamsCreated: 2, teamsUpdated: 1, agentsAssigned: 3, agentsRenamed: 2, agentsInSeveralTeams: 1 });
+    expect(result).toMatchObject({ teamsCreated: 2, teamsUpdated: 1, agentsAdded: 1, agentsAssigned: 3, agentsRenamed: 2, agentsInSeveralTeams: 1 });
 
     const teams = await env.DB.prepare(`SELECT id, name, icx_team_id AS icx, brand FROM teams WHERE icx_team_id IS NOT NULL ORDER BY name`).all();
     expect(teams.results.map((t) => [t.name, t.icx, t.brand])).toEqual([
@@ -86,12 +86,12 @@ describe('Sync teams from ICX', () => {
       { code: 'ag-b', name: 'Lavanya', team: 'India' }, // most chats in India
       { code: 'ag-c', name: 'Vrithika', team: 'India' },
     ]);
-    // People not in the QA system are not added.
-    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM agents WHERE agent_code = 'not-in-qa'`).first()).toEqual({ n: 0 });
+    // Team members who had no chats yet are added as agents, in their team.
+    expect(await env.DB.prepare(`SELECT a.name, t.name AS team FROM agents a JOIN teams t ON t.id = a.team_id WHERE a.agent_code = 'not-in-qa'`).first()).toEqual({ name: 'Mon C', team: 'CX' });
 
     // A second sync changes nothing.
     const again = await syncTeams({ ...env, PASSWORD_PEPPER: PEPPER }, { fetch: fakeIcx().fetch });
-    expect(again.result).toMatchObject({ teamsCreated: 0, agentsAssigned: 0, agentsRenamed: 0 });
+    expect(again.result).toMatchObject({ teamsCreated: 0, agentsAdded: 0, agentsAssigned: 0, agentsRenamed: 0 });
   });
 
   it('deletes a team (agents keep no team) and an agent without chats only', async () => {

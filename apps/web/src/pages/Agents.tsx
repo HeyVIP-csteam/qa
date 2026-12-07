@@ -32,6 +32,7 @@ interface Team {
 interface TeamSyncResult {
   teamsCreated: number;
   teamsUpdated: number;
+  agentsAdded: number;
   agentsAssigned: number;
   agentsRenamed: number;
   agentsInSeveralTeams: number;
@@ -65,8 +66,8 @@ export function Agents() {
       const r = await api<TeamSyncResult>('/teams/sync-icx', { method: 'POST' });
       const read = r.workspaces.map((w) => (w.ok ? `${w.key}: ${w.teams} team${w.teams === 1 ? '' : 's'}` : `${w.key}: not read (${w.error ?? 'error'})`)).join(' · ');
       setNotice(
-        `Teams read from ICX (${read}). ${r.teamsCreated} new, ${r.teamsUpdated} updated; ${r.agentsAssigned} agent${r.agentsAssigned === 1 ? '' : 's'} put into a team, ${r.agentsRenamed} renamed.` +
-          (r.agentsInSeveralTeams ? ` ${r.agentsInSeveralTeams} agent${r.agentsInSeveralTeams === 1 ? ' is' : 's are'} in several ICX teams: each went to the team with most of their chats.` : ''),
+        `Teams read from ICX (${read}). ${r.teamsCreated} new, ${r.teamsUpdated} updated; ${r.agentsAdded} agent${r.agentsAdded === 1 ? '' : 's'} added, ${r.agentsAssigned} agent${r.agentsAssigned === 1 ? '' : 's'} put into a team, ${r.agentsRenamed} renamed.` +
+          (r.agentsInSeveralTeams ? ` ${r.agentsInSeveralTeams} agent${r.agentsInSeveralTeams === 1 ? ' is' : 's are'} in several ICX teams: each went to the team with most of their chats (or the first team by name if they have no chats yet).` : ''),
       );
       await load();
     } catch (e) {
