@@ -13,7 +13,7 @@ import { STATE_KEYS, getState, openJson, sealJson, setStateStmt, type GenieCrede
 
 export class IcxError extends Error {
   constructor(
-    public kind: 'login' | 'list' | 'detail' | 'history' | 'user' | 'budget' | 'config' | 'network',
+    public kind: 'login' | 'list' | 'detail' | 'history' | 'user' | 'teams' | 'budget' | 'config' | 'network',
     message: string,
     public status?: number,
   ) {
@@ -135,6 +135,12 @@ export class IcxClient {
   async historyPage(sessionId: string, customerId: string, offset: number): Promise<unknown[]> {
     const q = [`limit=${HISTORY_PAGE_SIZE}`, `offset=${offset}`, `customer_id=${encodeURIComponent(customerId)}`, `session_id=${encodeURIComponent(sessionId)}`, 'order=desc'].join('&');
     return extractArray(await this.get(`/messages/conversation/customer?${q}`, 'history'), ['data', 'messages']);
+  }
+
+  /** The active teams of a workspace, each with its members (Team settings page in ICX). */
+  async teams(workspaceId: string): Promise<unknown[]> {
+    const q = ['limit=100', 'offset=0', `workspace_id=${encodeURIComponent(workspaceId)}`, 'activate_state=active', 'sort_by=name', 'sort_order=asc'].join('&');
+    return extractArray(await this.get(`/teams?${q}`, 'teams'), ['data', 'teams']);
   }
 
   async userName(userId: string): Promise<string> {

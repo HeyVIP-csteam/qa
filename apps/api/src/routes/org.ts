@@ -4,6 +4,8 @@ import type { AppEnv } from '../env';
 import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
+import { IcxError } from '../icx/client';
+import { syncTeams } from '../icx/teams';
 
 /** Teams and agents (the customer-service staff being quality-checked). */
 export const orgRoutes = new Hono<AppEnv>();
@@ -16,6 +18,7 @@ orgRoutes.get('/teams', requirePermission(...READERS), async (c) => {
   const scope = teamScope(mustUser(c.get('user')));
   const { results } = await c.env.DB.prepare(
     `SELECT t.id, t.name, t.status, t.leader_user_id AS leaderUserId, u.name AS leaderName,
+            t.icx_team_id AS icxTeamId, t.brand, t.workspace,
             (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active') AS activeAgents
        FROM teams t LEFT JOIN users u ON u.id = t.leader_user_id
       ${scope.all ? '' : 'WHERE t.id = ?1'}
@@ -76,6 +79,39 @@ orgRoutes.patch('/teams/:id', requirePermission('agents.manage'), async (c) => {
       nowIso(),
     ),
     auditStatement(c, 'team.updated', 'team', id, { before: t, after: input }),
+  ]);
+  return c.json({ ok: true });
+});
+
+// Read the teams from ICX Genie and store them (only when this button is pressed).
+orgRoutes.post('/teams/sync-icx', requirePermission('agents.manage'), async (c) => {
+  try {
+    const { result, statements } = await syncTeams(c.env);
+    if (!result.workspaces.some((w) => w.ok)) {
+      throw new HttpError(503, 'ICX_TEAMS_UNREADABLE', result.workspaces.map((w) => `${w.key}: ${w.error ?? 'failed'}`).join('; '));
+    }
+    await c.env.DB.batch([...statements, auditStatement(c, 'team.synced_from_icx', 'team', 'icx', { ...result })]);
+    return c.json(result);
+  } catch (e) {
+    if (e instanceof IcxError) throw new HttpError(503, 'ICX_TEAMS_UNREADABLE', e.message);
+    throw e;
+  }
+});
+
+// Delete a team: its agents and users simply have no team afterwards.
+orgRoutes.delete('/teams/:id', requirePermission('agents.manage'), async (c) => {
+  const id = c.req.param('id');
+  const t = await c.env.DB.prepare(`SELECT name, icx_team_id FROM teams WHERE id = ?1`).bind(id).first<{ name: string; icx_team_id: string | null }>();
+  if (!t) throw new HttpError(404, 'TEAM_NOT_FOUND');
+  // A Team Leader must belong to a team: move or change those users first.
+  if (await c.env.DB.prepare(`SELECT 1 FROM users WHERE team_id = ?1 AND role = 'team_leader' AND status <> 'disabled'`).bind(id).first()) {
+    throw new HttpError(409, 'TEAM_HAS_TEAM_LEADERS');
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE agents SET team_id = NULL, updated_at = ?2 WHERE team_id = ?1`).bind(id, nowIso()),
+    c.env.DB.prepare(`UPDATE users SET team_id = NULL WHERE team_id = ?1`).bind(id),
+    c.env.DB.prepare(`DELETE FROM teams WHERE id = ?1`).bind(id),
+    auditStatement(c, 'team.deleted', 'team', id, t),
   ]);
   return c.json({ ok: true });
 });
@@ -179,6 +215,22 @@ orgRoutes.patch('/agents/:id', requirePermission('agents.manage'), async (c) => 
       nowIso(),
     ),
     auditStatement(c, 'agent.updated', 'agent', id, { before: a, after: input }),
+  ]);
+  return c.json({ ok: true });
+});
+
+// Delete an agent. Only an agent with no chats in the system: chats (and their QA results) need
+// their agent, so delete those chats first in Chat Monitoring, or set the agent inactive.
+orgRoutes.delete('/agents/:id', requirePermission('agents.manage'), async (c) => {
+  const id = c.req.param('id');
+  const a = await c.env.DB.prepare(`SELECT agent_code, name FROM agents WHERE id = ?1`).bind(id).first<{ agent_code: string; name: string }>();
+  if (!a) throw new HttpError(404, 'AGENT_NOT_FOUND');
+  const chats = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE agent_id = ?1`).bind(id).first<{ n: number }>();
+  if ((chats?.n ?? 0) > 0) throw new HttpError(409, 'AGENT_HAS_CHATS', `${chats!.n}`);
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM daily_stats WHERE agent_id = ?1`).bind(id),
+    c.env.DB.prepare(`DELETE FROM agents WHERE id = ?1`).bind(id),
+    auditStatement(c, 'agent.deleted', 'agent', id, a),
   ]);
   return c.json({ ok: true });
 });

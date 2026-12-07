@@ -1,7 +1,7 @@
-import { Pencil, Plus, Search } from 'lucide-react';
+import { Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Field, Input, Modal, PageHeader, Select, FilterField, FilterPanel } from '../components/ui';
-import { api, errorMessage } from '../lib/api';
+import { ApiError, api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
 interface Agent {
@@ -25,6 +25,17 @@ interface Team {
   leaderUserId: string | null;
   leaderName: string | null;
   activeAgents: number;
+  icxTeamId: string | null;
+  brand: string | null;
+  workspace: string | null;
+}
+interface TeamSyncResult {
+  teamsCreated: number;
+  teamsUpdated: number;
+  agentsAssigned: number;
+  agentsRenamed: number;
+  agentsInSeveralTeams: number;
+  workspaces: { key: string; ok: boolean; teams: number; error?: string }[];
 }
 interface Person {
   id: string;
@@ -43,6 +54,47 @@ export function Agents() {
   const [error, setError] = useState<string | null>(null);
   const [editAgent, setEditAgent] = useState<Agent | 'new' | null>(null);
   const [editTeam, setEditTeam] = useState<Team | 'new' | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function syncFromIcx() {
+    setSyncing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await api<TeamSyncResult>('/teams/sync-icx', { method: 'POST' });
+      const read = r.workspaces.map((w) => (w.ok ? `${w.key}: ${w.teams} team${w.teams === 1 ? '' : 's'}` : `${w.key}: not read (${w.error ?? 'error'})`)).join(' · ');
+      setNotice(
+        `Teams read from ICX (${read}). ${r.teamsCreated} new, ${r.teamsUpdated} updated; ${r.agentsAssigned} agent${r.agentsAssigned === 1 ? '' : 's'} put into a team, ${r.agentsRenamed} renamed.` +
+          (r.agentsInSeveralTeams ? ` ${r.agentsInSeveralTeams} agent${r.agentsInSeveralTeams === 1 ? ' is' : 's are'} in several ICX teams: each went to the team with most of their chats.` : ''),
+      );
+      await load();
+    } catch (e) {
+      setError(errorMessage(e) + (e instanceof ApiError && typeof e.detail === 'string' ? ` (${e.detail})` : ''));
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function deleteTeam(t: Team) {
+    if (!confirm(`Delete the team "${t.name}"? Its agents stay, without a team.${t.icxTeamId ? ' "Sync teams from ICX" adds it again while it exists in ICX.' : ''}`)) return;
+    try {
+      await api(`/teams/${t.id}`, { method: 'DELETE' });
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function deleteAgent(a: Agent) {
+    if (!confirm(`Delete the agent "${a.name}" (${a.agentCode})?`)) return;
+    try {
+      await api(`/agents/${a.id}`, { method: 'DELETE' });
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -67,6 +119,9 @@ export function Agents() {
         actions={
           manage && (
             <>
+              <Button onClick={() => void syncFromIcx()} loading={syncing} title="Read the teams and their members from ICX Genie and save them">
+                <RefreshCw className="size-4" /> Sync teams from ICX
+              </Button>
               <Button onClick={() => setEditTeam('new')}>
                 <Plus className="size-4" /> Add team
               </Button>
@@ -78,31 +133,41 @@ export function Agents() {
         }
       />
       {error && <Alert>{error}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
 
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-slate-700">Teams</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {teams.map((t) => (
             <div key={t.id} className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <div className="font-medium">{t.name}</div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-slate-900">{t.name}</div>
+                  <div className="mt-0.5 text-xs text-slate-500">
+                    {[t.brand && `Brand: ${t.brand}`, t.workspace].filter(Boolean).join(' · ') || 'Added by hand'}
+                  </div>
                   <div className="text-xs text-slate-500">Leader: {t.leaderName ?? '—'}</div>
                 </div>
                 {manage && (
-                  <button className="rounded p-1 text-slate-400 hover:bg-slate-100" onClick={() => setEditTeam(t)} aria-label={`Edit ${t.name}`}>
-                    <Pencil className="size-4" />
-                  </button>
+                  <div className="flex shrink-0">
+                    <button className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => setEditTeam(t)} aria-label={`Edit ${t.name}`} title="Edit">
+                      <Pencil className="size-4" />
+                    </button>
+                    <button className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => void deleteTeam(t)} aria-label={`Delete ${t.name}`} title="Delete">
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
                 )}
               </div>
               <div className="mt-3 flex items-center gap-2 text-sm">
                 <span className="text-2xl font-semibold">{t.activeAgents}</span>
                 <span className="text-slate-500">active agents</span>
+                {t.icxTeamId && <Badge tone="blue">From ICX</Badge>}
                 {t.status === 'inactive' && <Badge>inactive</Badge>}
               </div>
             </div>
           ))}
-          {teams.length === 0 && <p className="text-sm text-slate-500">No teams yet.</p>}
+          {teams.length === 0 && <p className="text-sm text-slate-500">No teams yet. {manage && 'Press "Sync teams from ICX" to read them from ICX Genie.'}</p>}
         </div>
       </section>
 
@@ -168,9 +233,14 @@ export function Agents() {
                   </td>
                   {manage && (
                     <td className="px-4 py-2.5 text-right">
-                      <Button variant="ghost" onClick={() => setEditAgent(a)} title="Edit">
-                        <Pencil className="size-4" />
-                      </Button>
+                      <div className="flex justify-end">
+                        <Button variant="ghost" onClick={() => setEditAgent(a)} title="Edit" aria-label={`Edit ${a.name}`}>
+                          <Pencil className="size-4" />
+                        </Button>
+                        <Button variant="ghost" className="hover:text-red-600" onClick={() => void deleteAgent(a)} title="Delete" aria-label={`Delete ${a.name}`}>
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
                     </td>
                   )}
                 </tr>

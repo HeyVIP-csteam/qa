@@ -1,0 +1,112 @@
+import { env } from 'cloudflare:test';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { STATE_KEYS, sealJson } from '../src/icx/secrets';
+import { parseTeam, syncTeams } from '../src/icx/teams';
+import { insertSessionStatement, sampleMessages } from './fixtures';
+import { loginAs, req } from './auth-helpers';
+
+const PEPPER = 'test-pepper-0123456789';
+const INR = 'd27fa953-9e8e-4957-a6be-930405ab80cf';
+
+const member = (id: string, name: string) => ({ id: `m-${id}`, member: { id, name, email: `${id}@x` } });
+const TEAMS = {
+  success: true,
+  total: 3,
+  data: [
+    { id: 'icx-cx', name: 'CX', brand: { id: 'b1', name: 'India' }, members: [member('ag-a', 'Darsh'), member('ag-b', 'Lavanya'), member('not-in-qa', 'Mon C')] },
+    { id: 'icx-in', name: 'India', brand: { id: 'b1', name: 'India' }, members: [member('ag-b', 'Lavanya'), member('ag-c', 'Vrithika ')] },
+    { id: 'icx-pyt', name: 'PYT', brand: null, members: [] },
+  ],
+};
+
+function fakeIcx() {
+  const paths: string[] = [];
+  const fetch = async (input: string, init?: RequestInit) => {
+    const u = new URL(input);
+    paths.push(u.pathname + u.search);
+    if (u.pathname.endsWith('/auth/sign-in')) return Response.json({ data: { accessToken: 'tok' } });
+    if (new Headers(init?.headers).get('authorization') !== 'Bearer tok') return new Response('no', { status: 401 });
+    if (u.pathname.endsWith('/teams') && u.searchParams.get('workspace_id') === INR) return Response.json(TEAMS);
+    return new Response('not found', { status: 404 });
+  };
+  return { fetch, paths };
+}
+
+beforeAll(async () => {
+  await env.DB.batch([
+    env.DB.prepare(`INSERT OR REPLACE INTO app_settings (key, value_json) VALUES ('icx_reader', ?1)`).bind(
+      JSON.stringify({ enabled: false, workspaces: [{ key: 'INR', id: INR, enabled: true }], statuses: ['CLOSED'], backfillHours: 48, overlapHours: 12, sessionsPerRun: 4 }),
+    ),
+    env.DB.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES (?1, ?2)`).bind(STATE_KEYS.credentials, await sealJson(PEPPER, { email: 'qa@example.com', password: 'secret' })),
+    env.DB.prepare(`INSERT INTO teams (id, name) VALUES ('t-hand', 'PYT')`),
+    env.DB.prepare(`INSERT INTO agents (id, agent_code, name) VALUES ('A', 'ag-a', 'Darsh old'), ('B', 'ag-b', 'Lavanya'), ('C', 'ag-c', 'Vrithika ')`),
+  ]);
+  // Lavanya (in CX and India) handled most chats in India.
+  await env.DB.batch([
+    await insertSessionStatement({ id: 'tb-1', externalId: 'TB-1', agentId: 'B', messages: sampleMessages(2) }),
+    await insertSessionStatement({ id: 'tb-2', externalId: 'TB-2', agentId: 'B', messages: sampleMessages(2) }),
+    await insertSessionStatement({ id: 'tb-3', externalId: 'TB-3', agentId: 'B', messages: sampleMessages(2) }),
+  ]);
+  await env.DB.prepare(`UPDATE chat_sessions SET icx_team_id = CASE id WHEN 'tb-1' THEN 'icx-cx' ELSE 'icx-in' END WHERE id LIKE 'tb-%'`).run();
+});
+
+describe('Sync teams from ICX', () => {
+  it('parses a team with its members', () => {
+    expect(parseTeam(TEAMS.data[0])).toEqual({
+      id: 'icx-cx',
+      name: 'CX',
+      brand: 'India',
+      members: [
+        { id: 'ag-a', name: 'Darsh' },
+        { id: 'ag-b', name: 'Lavanya' },
+        { id: 'not-in-qa', name: 'Mon C' },
+      ],
+    });
+  });
+
+  it('stores the teams and puts known agents into them, by ID', async () => {
+    const icx = fakeIcx();
+    const { result, statements } = await syncTeams({ ...env, PASSWORD_PEPPER: PEPPER }, { fetch: icx.fetch });
+    await env.DB.batch(statements);
+    expect(icx.paths.some((p) => p.startsWith('/api/v1/teams?limit=100&offset=0&workspace_id=' + INR))).toBe(true);
+    expect(result).toMatchObject({ teamsCreated: 2, teamsUpdated: 1, agentsAssigned: 3, agentsRenamed: 2, agentsInSeveralTeams: 1 });
+
+    const teams = await env.DB.prepare(`SELECT id, name, icx_team_id AS icx, brand FROM teams WHERE icx_team_id IS NOT NULL ORDER BY name`).all();
+    expect(teams.results.map((t) => [t.name, t.icx, t.brand])).toEqual([
+      ['CX', 'icx-cx', 'India'],
+      ['India', 'icx-in', 'India'],
+      ['PYT', 'icx-pyt', null],
+    ]);
+    // The team added by hand ("PYT") was linked, not duplicated.
+    expect((teams.results.find((t) => t.name === 'PYT') as { id: string }).id).toBe('t-hand');
+
+    const agents = await env.DB.prepare(`SELECT a.agent_code AS code, a.name, t.name AS team FROM agents a LEFT JOIN teams t ON t.id = a.team_id WHERE a.id IN ('A','B','C') ORDER BY a.agent_code`).all();
+    expect(agents.results).toEqual([
+      { code: 'ag-a', name: 'Darsh', team: 'CX' },
+      { code: 'ag-b', name: 'Lavanya', team: 'India' }, // most chats in India
+      { code: 'ag-c', name: 'Vrithika', team: 'India' },
+    ]);
+    // People not in the QA system are not added.
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM agents WHERE agent_code = 'not-in-qa'`).first()).toEqual({ n: 0 });
+
+    // A second sync changes nothing.
+    const again = await syncTeams({ ...env, PASSWORD_PEPPER: PEPPER }, { fetch: fakeIcx().fetch });
+    expect(again.result).toMatchObject({ teamsCreated: 0, agentsAssigned: 0, agentsRenamed: 0 });
+  });
+
+  it('deletes a team (agents keep no team) and an agent without chats only', async () => {
+    const owner = (await loginAs('super_admin')).cookie;
+    await env.DB.prepare(`INSERT INTO agents (id, agent_code, name, team_id) VALUES ('D', 'ag-d', 'Nobody', 't-hand')`).run();
+    expect((await req(owner, '/api/teams/t-hand', { method: 'DELETE' })).status).toBe(200);
+    expect(await env.DB.prepare(`SELECT team_id FROM agents WHERE id = 'D'`).first()).toEqual({ team_id: null });
+
+    const blocked = await req(owner, '/api/agents/B', { method: 'DELETE' });
+    expect(blocked.status).toBe(409);
+    expect(((await blocked.json()) as { error: string }).error).toBe('AGENT_HAS_CHATS');
+    expect((await req(owner, '/api/agents/D', { method: 'DELETE' })).status).toBe(200);
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM agents WHERE id = 'D'`).first()).toEqual({ n: 0 });
+
+    const leader = (await loginAs('qa_reviewer')).cookie;
+    expect((await req(leader, '/api/agents/C', { method: 'DELETE' })).status).toBe(403);
+  });
+});

@@ -180,5 +180,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- \"Reply in the customer's language\" is no longer part of the SOP (deleted = retired; past results are kept).\nUPDATE sop_rules SET status = 'retired', approved_by = NULL, approved_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE sop_defined = 1 AND status != 'retired'\n   AND substr(sop_excerpt, 1, 45) = 'Agents must reply in the same language as the'"
     ]
+  },
+  {
+    "name": "0017_icx_teams.sql",
+    "queries": [
+      "-- Teams read from ICX Genie (\"Sync teams from ICX\" on Agents & Teams).\n-- icx_team_id links a team to its ICX team; brand and workspace are shown next to the name.\nALTER TABLE teams ADD COLUMN icx_team_id TEXT",
+      "ALTER TABLE teams ADD COLUMN brand TEXT",
+      "ALTER TABLE teams ADD COLUMN workspace TEXT",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_icx_team_id ON teams (icx_team_id)"
+    ]
   }
 ];
