@@ -168,16 +168,9 @@ export function Users() {
                   </td>
                   <td className="px-4 py-3 text-slate-500">{formatDateTime(u.lastLoginAt)}</td>
                   <td className="px-4 py-3">
-                    {/* Three fixed places (link, active / inactive, edit), so the buttons line up on every row. */}
+                    {/* Three fixed places (active / inactive, link, edit), so the buttons line up on every row. */}
                     {!protectedRow && (
                       <div className="grid grid-cols-3 justify-items-center gap-2">
-                        {u.status !== 'disabled' ? (
-                          <button type="button" className={ACTION_BTN} onClick={() => sendLink(u)} title={u.status === 'pending' ? 'New activation link' : 'Password reset link'} aria-label="Send a link">
-                            <KeyRound className="size-4" />
-                          </button>
-                        ) : (
-                          <span className="size-8" aria-hidden />
-                        )}
                         {u.id !== me?.id && u.role !== 'super_admin' && u.status !== 'pending' ? (
                           <button
                             type="button"
@@ -206,6 +199,13 @@ export function Users() {
                             }}
                           >
                             {u.status === 'disabled' ? <UserCheck className="size-4" /> : <UserX className="size-4" />}
+                          </button>
+                        ) : (
+                          <span className="size-8" aria-hidden />
+                        )}
+                        {u.status !== 'disabled' ? (
+                          <button type="button" className={ACTION_BTN} onClick={() => sendLink(u)} title={u.status === 'pending' ? 'New activation link' : 'Password reset link'} aria-label="Send a link">
+                            <KeyRound className="size-4" />
                           </button>
                         ) : (
                           <span className="size-8" aria-hidden />
