@@ -63,6 +63,9 @@ describe('agent presence from ICX', () => {
       lastActive: '2026-12-05T03:08:57.283Z',
     });
     expect(parseMember({ member: { id: 'abc-123', is_online: false } })?.online).toBe(false);
+    // On duty decides, not "online" (bots and off-duty members are often online).
+    expect(parseMember({ id: 'abc-124', is_online: true, is_onduty: false })?.online).toBe(false);
+    expect(parseMember({ member: { id: 'abc-125', is_online: true, is_onduty: true } })?.online).toBe(true);
     expect(parseMember({ name: 'no id' })).toBeNull();
   });
 

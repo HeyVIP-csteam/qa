@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { syncPresence } from '../icx/presence';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { currencyScope, mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
@@ -107,7 +108,9 @@ orgRoutes.post('/teams/sync-icx', requirePermission('agents.manage'), async (c) 
       throw new HttpError(503, 'ICX_TEAMS_UNREADABLE', result.workspaces.map((w) => `${w.key}: ${w.error ?? 'failed'}`).join('; '));
     }
     await c.env.DB.batch([...statements, auditStatement(c, 'team.synced_from_icx', 'team', 'icx', { ...result })]);
-    return c.json(result);
+    // On duty status is refreshed at the same time (also every 15 minutes by the trigger).
+    const presence = await syncPresence(c.env).catch((e: Error) => ({ updated: 0, errors: [e.message] }));
+    return c.json({ ...result, presence });
   } catch (e) {
     if (e instanceof IcxError) throw new HttpError(503, 'ICX_TEAMS_UNREADABLE', e.message);
     throw e;

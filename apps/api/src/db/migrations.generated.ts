@@ -373,5 +373,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- The automatic AI review was the only thing using Workers AI Neurons on its own. It is turned off:\n-- AI review now runs only when someone presses \"AI review now\" in a chat.\nINSERT OR REPLACE INTO app_settings (key, value_json) VALUES ('ai_review', '{\"auto\":false,\"autoDailyNeurons\":2000}');"
     ]
+  },
+  {
+    "name": "0042_presence_reset.sql",
+    "queries": [
+      "-- \"Active now\" read the wrong field (online instead of On duty): start again with the On duty status.\nUPDATE agents SET icx_online = NULL",
+      "DELETE FROM icx_state WHERE key IN ('presence_at', 'presence_tried_at', 'presence_error')"
+    ]
   }
 ];

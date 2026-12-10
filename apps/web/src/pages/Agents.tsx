@@ -69,6 +69,7 @@ export function Agents() {
   const [editTeam, setEditTeam] = useState<Team | 'new' | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [presenceAt, setPresenceAt] = useState<string | null>(null);
+  const [presenceError, setPresenceError] = useState<string | null>(null);
   // Currency whose teams are shown in the popup (clicking a currency card).
   const [teamsOf, setTeamsOf] = useState<string | null>(null);
   const currencies = [...new Set(teams.map((t) => t.workspace).filter((w): w is string => !!w))].sort();
@@ -134,8 +135,9 @@ export function Agents() {
   const load = useCallback(async () => {
     try {
       const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
-      const [a, t] = await Promise.all([api<{ agents: Agent[] }>(`/agents?${qs}`), api<{ teams: Team[]; presenceAt?: string | null }>('/teams')]);
+      const [a, t] = await Promise.all([api<{ agents: Agent[] }>(`/agents?${qs}`), api<{ teams: Team[]; presenceAt?: string | null; presenceError?: string | null }>('/teams')]);
       setPresenceAt(t.presenceAt ?? null);
+      setPresenceError(t.presenceError ?? null);
       setAgents(a.agents);
       setTeams(t.teams);
     } catch (e) {
@@ -250,7 +252,7 @@ export function Agents() {
                     <div className="text-2xl font-semibold tabular-nums text-slate-900">{list.length}</div>
                   </div>
                   <div>
-                    <div className="text-xs text-slate-500">Active now</div>
+                    <div className="text-xs text-slate-500">On duty now</div>
                     <div className="text-2xl font-semibold tabular-nums text-emerald-600">{presenceAt ? online : '—'}</div>
                   </div>
                 </div>
@@ -260,9 +262,10 @@ export function Agents() {
           {teams.length === 0 && <p className="text-sm text-slate-500">No teams yet. {manage && 'Press "Sync teams from ICX" to read them from ICX Genie.'}</p>}
         </div>
         <p className="text-xs text-slate-500">
-          Agents: active agents, bots not counted. Active now: online in ICX Genie
-          {presenceAt ? `, as of ${formatDateTime(presenceAt)} (refreshed every 15 minutes).` : ' (read every 15 minutes once the trigger runs).'}
+          Agents: active agents, bots not counted. On duty now: "On duty" in ICX Genie
+          {presenceAt ? `, as of ${formatDateTime(presenceAt)} (refreshed every 15 minutes and with "Sync teams from ICX").` : ' (not read yet: refreshed every 15 minutes and with "Sync teams from ICX").'}
         </p>
+        {presenceError && <p className="text-xs text-amber-700">On duty status could not be read fully: {presenceError}</p>}
       </section>
 
       {teamsOf !== null && (
@@ -273,7 +276,7 @@ export function Agents() {
                 <th className="px-3 py-2 font-medium">Team</th>
                 <th className="px-3 py-2 font-medium">Brand</th>
                 <th className="px-3 py-2 text-right font-medium">Agents</th>
-                <th className="px-3 py-2 text-right font-medium">Active now</th>
+                <th className="px-3 py-2 text-right font-medium">On duty now</th>
                 <th className="px-3 py-2 font-medium">Leader</th>
                 {manage && <th className="px-3 py-2" />}
               </tr>
@@ -365,7 +368,7 @@ export function Agents() {
                   <td className="px-4 py-2.5">{a.teamName ?? '—'}</td>
                   <td className="px-4 py-2.5">{a.supervisorName ?? '—'}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap">
-                    {a.kind === 'bot' ? '—' : a.online === 1 ? <span className="font-medium text-emerald-600">● Online</span> : lastActiveText(a.lastActive)}
+                    {a.kind === 'bot' ? '—' : a.online === 1 ? <span className="font-medium text-emerald-600">● On duty</span> : lastActiveText(a.lastActive)}
                   </td>
                   <td className="px-4 py-2.5">
                     <Badge tone={a.status === 'active' ? 'green' : 'slate'}>{a.status}</Badge>
