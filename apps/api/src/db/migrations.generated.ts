@@ -483,5 +483,21 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "UPDATE sop_rules\n   SET definition_json = json_set(definition_json,\n         '$.notMistakeWhen', 'The agent sent a greeting or welcome message in any reply, in any language (English, Hindi, Urdu, Telugu, Kannada, Tamil, Bengali, Roman Hindi / Urdu …). On Telegram only: the Telegram workflow already sent the welcome message (e.g. \"Welcome to Crickex India Telegram Support!\"). On Live chat the agent must greet.'),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND rule_type = 'required_phrase' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F1-001' OR lower(title) LIKE 'send a greeting%')",
       "INSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_livechat_greeting', '2026-12-10T09:00:00.000Z')"
     ]
+  },
+  {
+    "name": "0058_closing_window.sql",
+    "queries": [
+      "-- \"Ask anything else before closing\": the last replies that say something are looked at (up to three), so a\n-- stray \".tha\" / \"ok\" after the closing does not hide it. Urdu / Hindi closing words added. Unreviewed chats re-checked.\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json, '$.phrases', json((\n         SELECT json_group_array(value) FROM (SELECT DISTINCT value FROM (\n           SELECT value FROM json_each(json_extract(sop_rules.definition_json, '$.phrases'))\n           UNION ALL SELECT value FROM json_each('[\"kuch aur madad\",\"koi aur madad\",\"aur madad\",\"koi aur masla\",\"koi aur issue\",\"any other issue\",\"any other query\",\"anything further\",\"کچھ اور\",\"مزید مدد\",\"کوئی اور\",\"और कुछ\",\"कोई और\",\"और मदद\"]')))\n       ))),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND rule_type = 'required_phrase' AND definition_json IS NOT NULL\n   AND json_extract(definition_json, '$.scope') = 'last'\n   AND (rule_code = 'SOP-F1-002' OR lower(title) LIKE 'ask \"anything else\"%' OR lower(title) LIKE 'ask anything else%')",
+      "INSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules\n WHERE status != 'retired' AND rule_type = 'required_phrase' AND json_extract(definition_json, '$.scope') = 'last'\nHAVING COUNT(*) > 0",
+      "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
+    ]
+  },
+  {
+    "name": "0059_first_warning_words.sql",
+    "queries": [
+      "-- \"Warnings in order\": the first warning is often given without the words \"first warning\" (e.g. \"please be advised\n-- that using abusive language may result in this chat being muted or closed … civil and respectful dialogue\").\n-- Such wording counts as the first warning. Unreviewed chats re-checked.\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json, '$.steps[0].phrases', json((\n         SELECT json_group_array(value) FROM (SELECT DISTINCT value FROM (\n           SELECT value FROM json_each(json_extract(sop_rules.definition_json, '$.steps[0].phrases'))\n           UNION ALL SELECT value FROM json_each('[\"first warning\",\"1st warning\",\"abusive language\",\"abusive words\",\"use of abusive\",\"bad language\",\"foul language\",\"may result in this chat\",\"muted or closed\",\"chat being automatically\",\"respectful dialogue\",\"civil and respectful\",\"respectful manner\",\"please be respectful\",\"language use\",\"gali na\",\"gaali na\",\"galat alfaz\",\"badtameezi\",\"abuse na\",\"تمیز سے بات\",\"گالی\",\"गाली\",\"अपशब्द\"]')))\n       ))),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND rule_type = 'sequence' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F2-001' OR lower(title) LIKE 'warnings in order%')",
+      "INSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules\n WHERE status != 'retired' AND rule_type = 'sequence' AND (rule_code = 'SOP-F2-001' OR lower(title) LIKE 'warnings in order%')\nHAVING COUNT(*) > 0",
+      "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
+    ]
   }
 ];

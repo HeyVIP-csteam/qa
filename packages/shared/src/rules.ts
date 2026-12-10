@@ -294,10 +294,13 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
       // The workflow / bot already sent it (e.g. "Welcome to Crickex India Telegram Support!"): the agent need not repeat it.
       // Only on Telegram: there the workflow sends the welcome; on Live chat the agent must still greet.
       if (d.autoCounts && /telegram|\btg\b/i.test(ctx.channel ?? '') && messages.some((m) => (m.sender === 'workflow' || m.sender === 'bot') && findAny(m.content, d.phrases))) break;
-      const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? agent.slice(-2) : agent;
+      // "last": the last replies that say something (a stray ".tha" / "ok" after the closing does not push it out),
+      // up to three, as the closing is often split ("Anything else?", then a thank-you message).
+      const real = agent.filter((m) => (m.content.match(/[\p{L}\p{N}]/gu) ?? []).length > 5);
+      const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? (real.length ? real : agent).slice(-3) : agent;
       if (!scope.some((m) => findAny(m.content, d.phrases))) {
         const at = scope[scope.length - 1]!;
-        const where = d.scope === 'first' ? 'the first agent reply' : d.scope === 'last' ? 'the last two agent replies' : 'any agent reply';
+        const where = d.scope === 'first' ? 'the first agent reply' : d.scope === 'last' ? 'the last agent replies' : 'any agent reply';
         hits.push({ messageSeq: at.seq, matchedText: null, reason: `Required wording not found in ${where} (expected e.g. “${d.phrases[0]}”).`, findingType: 'potential', confidence: 0.7 });
       }
       break;
@@ -353,7 +356,9 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
     }
     case 'sequence': {
       const d = rule.definition as RuleDefinition<'sequence'>;
-      const firstAt = d.steps.map((s) => agent.find((m) => findAny(m.content, s.phrases)));
+      // A message that names a later step ("this is your second warning") is that step, even if it also uses
+      // words of an earlier one ("abusive language").
+      const firstAt = d.steps.map((s, j) => agent.find((m) => findAny(m.content, s.phrases) && !d.steps.slice(j + 1).some((x) => findAny(m.content, x.phrases))));
       for (let k = 1; k < d.steps.length; k++) {
         const later = firstAt[k];
         if (!later) continue;

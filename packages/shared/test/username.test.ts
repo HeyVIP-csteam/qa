@@ -235,3 +235,31 @@ describe('withdrawal ID rule with username / ID', () => {
     expect(run([m(1, 'customer', 'withdrawal pending'), m(2, 'agent', 'Please wait sir')])).toBe(1);
   });
 });
+
+describe('closing followed by a stray short reply', () => {
+  it('still finds "anything else"', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-08T16:1${seq % 10}:00Z` });
+    const rule = { id: 'c2', ruleCode: 'SOP-F1-002', title: 'Ask "anything else" before closing', sopDefined: true, category: 'missing_closing', severity: 'minor', ruleType: 'required_phrase', definition: { phrases: ['anything else', 'kuch aur madad'], scope: 'last' }, recommendedReply: null };
+    const chat = [
+      m(1, 'customer', 'deposit issue'),
+      m(3, 'agent', 'Sir, system filhal maintenance mei hai, 1 se 2 ghante baad dobara rabta kr k'),
+      m(4, 'agent', 'Sir, kya hm aapki kuch aur Madad kar sakty hain? Koi b Issue ho ap Kindly Hm sa Contact kar sakty hain'),
+      m(5, 'agent', '.tha'),
+      m(6, 'agent', 'ہم سے رابطہ کرنے کے لئے آپ کا شکریہ سر 🎮 آپ کی درخواست کو مکمل کر دیا گیا ہے'),
+    ];
+    expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(0);
+  });
+});
+
+describe('first warning without the words "first warning"', () => {
+  it('counts the abusive-language warning as step 1', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-08T05:${10 + seq}:00Z` });
+    const steps = [{ label: 'Step 1', phrases: ['first warning', 'abusive language', 'muted or closed'] }, { label: 'Step 2', phrases: ['second warning'] }, { label: 'Step 3', phrases: ['third warning'] }];
+    const rule = { id: 'wq', ruleCode: 'SOP-F2-001', title: 'Warnings in order', sopDefined: true, category: 'incorrect_process', severity: 'major', ruleType: 'sequence', definition: { steps }, recommendedReply: null };
+    const run = (msgs: ReturnType<typeof m>[]) => evaluateChat([rule] as never, msgs as never, DEFAULT_QA_THRESHOLDS).findings.length;
+    expect(run([m(1, 'customer', 'abe'), m(2, 'agent', 'Sir, please be advised that using abusive language may result in this chat being automatically muted or closed.'), m(3, 'customer', 'abe'), m(4, 'agent', 'Sir, this is your second warning. The use of any abusive language is strictly prohibited.')])).toBe(0);
+    expect(run([m(1, 'customer', 'abe'), m(2, 'agent', 'Sir, this is your second warning. The use of any abusive language is strictly prohibited.')])).toBe(1);
+  });
+});
