@@ -6,6 +6,7 @@ import { auditStatement } from '../lib/audit';
 import { latestRuleSet, runEngine } from '../qa/run';
 import { autoReview } from '../qa/ai-review';
 import { runFollowUps } from '../db/auto-update';
+import { warmIcxCounts } from '../icx/counts';
 import { verifyTriggerKey } from './icx';
 
 /** The rule-based QA engine: run by the trigger Worker every minute, or by hand. */
@@ -16,6 +17,12 @@ qaRoutes.post('/run', async (c) => {
   // Unfinished follow-up work after an update continues here, in small batches.
   try {
     await runFollowUps(c.env.DB);
+  } catch {
+    /* tried again next minute */
+  }
+  // Keep ICX Genie's chat counts of the last 7 days ready, so Reading check never waits for ICX.
+  try {
+    await warmIcxCounts(c.env);
   } catch {
     /* tried again next minute */
   }

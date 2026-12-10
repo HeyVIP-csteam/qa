@@ -27,40 +27,81 @@ export function daysBetween(from: string, to: string): string[] {
   return out;
 }
 
-/** Cached ICX counts for the days and currencies, asking ICX for missing or stale ones. */
-export async function icxCounts(
-  env: Env,
-  days: string[],
-  workspaceKeys: string[],
-  opts: { fetch?: FetchFn } = {},
-): Promise<{ counts: IcxDayCount[]; errors: string[]; pending: number }> {
-  const db = env.DB;
-  const cfg = await getReaderConfig(db);
-  const wss = cfg.workspaces.filter((w) => workspaceKeys.includes(w.key));
-  const { results } = await db
-    .prepare(
-      `SELECT date, workspace_key AS workspace, total, agent, bot, fetched_at AS fetchedAt FROM icx_daily_counts
-        WHERE date IN (SELECT value FROM json_each(?1)) AND workspace_key IN (SELECT value FROM json_each(?2))`,
-    )
-    .bind(JSON.stringify(days), JSON.stringify(wss.map((w) => w.key)))
-    .all<IcxDayCount>();
-  const have = new Map(results.map((r) => [`${r.date}|${r.workspace}`, r]));
+/** Which (day, currency) pairs are missing from the cache or out of date. */
+function staleOf(have: Map<string, IcxDayCount>, days: string[], wss: { key: string; id: string }[]) {
   const today = businessDay();
   const now = Date.now();
   // A day is final once it was asked well after it ended (GMT+8 midnight + 2 hours).
   const isFinal = (r: IcxDayCount) => Date.parse(r.fetchedAt) > Date.parse(`${r.date}T00:00:00Z`) + (24 - 8 + 2) * 3_600_000;
-  const todo: { day: string; ws: (typeof wss)[number] }[] = [];
-  for (const day of [...days].reverse()) {
+  const todo: { day: string; ws: { key: string; id: string } }[] = [];
+  for (const day of [...days].sort().reverse()) {
     if (day > today) continue;
     for (const ws of wss) {
       const r = have.get(`${day}|${ws.key}`);
       if (!r || (!isFinal(r) && now - Date.parse(r.fetchedAt) > REFRESH_MS)) todo.push({ day, ws });
     }
   }
+  return todo;
+}
+
+async function cached(db: D1Database, days: string[], keys: string[]) {
+  const { results } = await db
+    .prepare(
+      `SELECT date, workspace_key AS workspace, total, agent, bot, fetched_at AS fetchedAt FROM icx_daily_counts
+        WHERE date IN (SELECT value FROM json_each(?1)) AND workspace_key IN (SELECT value FROM json_each(?2))`,
+    )
+    .bind(JSON.stringify(days), JSON.stringify(keys))
+    .all<IcxDayCount>();
+  return new Map(results.map((r) => [`${r.date}|${r.workspace}`, r]));
+}
+
+/**
+ * The stored ICX counts only (never waits for ICX), plus how many day/currency pairs are missing or
+ * out of date; those are fetched in the background (refreshIcxCounts) and by the trigger run.
+ */
+export async function cachedIcxCounts(db: D1Database, days: string[], workspaceKeys: string[]): Promise<{ counts: IcxDayCount[]; stale: number; error: string | null }> {
+  const cfg = await getReaderConfig(db);
+  const wss = cfg.workspaces.filter((w) => workspaceKeys.includes(w.key));
+  const [have, err] = await Promise.all([cached(db, days, wss.map((w) => w.key)), db.prepare(`SELECT value FROM icx_state WHERE key = 'icx_counts_error'`).first<{ value: string }>()]);
+  return { counts: [...have.values()], stale: staleOf(have, days, wss).length, error: err?.value ?? null };
+}
+
+/** Ask ICX for missing / out-of-date days (newest first), at most `max` requests, and store them. */
+export async function refreshIcxCounts(env: Env, days: string[], workspaceKeys: string[], opts: { fetch?: FetchFn; max?: number } = {}) {
+  return icxCounts(env, days, workspaceKeys, opts);
+}
+
+/** Trigger run: keep the last 7 days of every currency ready in the cache (a few ICX requests a run). */
+export async function warmIcxCounts(env: Env): Promise<void> {
+  const cfg = await getReaderConfig(env.DB);
+  const today = businessDay();
+  const days = daysBetween(new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10), today);
+  const keys = cfg.workspaces.filter((w) => w.enabled !== false).map((w) => w.key);
+  const have = await cached(env.DB, days, keys);
+  if (staleOf(have, days, cfg.workspaces.filter((w) => keys.includes(w.key))).length) await icxCounts(env, days, keys, { max: 4 });
+}
+
+/** Cached ICX counts for the days and currencies, asking ICX for missing or stale ones. */
+export async function icxCounts(
+  env: Env,
+  days: string[],
+  workspaceKeys: string[],
+  opts: { fetch?: FetchFn; max?: number } = {},
+): Promise<{ counts: IcxDayCount[]; errors: string[]; pending: number }> {
+  const db = env.DB;
+  const cfg = await getReaderConfig(db);
+  const wss = cfg.workspaces.filter((w) => workspaceKeys.includes(w.key));
+  const have = await cached(db, days, wss.map((w) => w.key));
+  const todo = staleOf(have, days, wss);
   const errors: string[] = [];
-  const asked = todo.slice(0, MAX_REQUESTS);
+  const max = opts.max ?? MAX_REQUESTS;
+  const asked = todo.slice(0, max);
   if (asked.length) {
-    const client = new IcxClient(db, env.PASSWORD_PEPPER, { fetch: opts.fetch, maxRequests: MAX_REQUESTS + 2 });
+    // Shared with the background refresh and the trigger: one ICX question per day/currency at a time.
+    const lock = await db.prepare(`SELECT value FROM icx_state WHERE key = 'icx_counts_lock'`).first<{ value: string }>();
+    if (lock && Date.now() - Number(lock.value) < 60_000) return { counts: [...have.values()], errors: [], pending: todo.length };
+    await db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('icx_counts_lock', ?1)`).bind(String(Date.now())).run();
+    const client = new IcxClient(db, env.PASSWORD_PEPPER, { fetch: opts.fetch, maxRequests: max + 2 });
     const stmts: D1PreparedStatement[] = [];
     const at = new Date().toISOString();
     for (const t of asked) {
@@ -78,7 +119,14 @@ export async function icxCounts(
         if (e instanceof IcxError && (e.kind === 'login' || e.kind === 'config' || e.kind === 'budget')) break;
       }
     }
-    if (stmts.length) await db.batch(stmts);
+    stmts.push(db.prepare(`DELETE FROM icx_state WHERE key = 'icx_counts_lock'`));
+    // The last problem is kept for the report ("could not be read …"); a good answer clears it.
+    stmts.push(
+      errors.length
+        ? db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('icx_counts_error', ?1)`).bind(errors[0]!)
+        : db.prepare(`DELETE FROM icx_state WHERE key = 'icx_counts_error'`),
+    );
+    await db.batch(stmts);
   }
   return { counts: [...have.values()].filter((r) => days.includes(r.date)), errors: [...new Set(errors)].slice(0, 5), pending: Math.max(0, todo.length - asked.length) };
 }

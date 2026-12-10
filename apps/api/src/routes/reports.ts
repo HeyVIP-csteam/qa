@@ -7,7 +7,7 @@ import { auditStatement } from '../lib/audit';
 import { HttpError, body } from '../lib/http';
 import { getQaThresholds } from './settings';
 import { getReaderConfig } from '../icx/config';
-import { daysBetween, icxCounts } from '../icx/counts';
+import { cachedIcxCounts, daysBetween, refreshIcxCounts } from '../icx/counts';
 
 /**
  * QA Reports. Aggregate reports read the pre-aggregated daily_stats table (filled by the rule engine),
@@ -413,7 +413,13 @@ reportRoutes.get('/:type', async (c) => {
     rows = results.map((r) => ({ ...r, team: r.team ?? '—', title: titles.get(r.ruleCode)?.title ?? '—', drill: { agentId: r.agentId, ruleCode: r.ruleCode } }));
     note = `Same agent broke the same rule at least ${threshold} times in the period (threshold in Settings > QA thresholds).`;
   } else if (type === 'reading') {
-    const r = await readingCheck(c.env, user, q);
+    const r = await readingCheck(c.env, user, q, (p) => {
+      try {
+        c.executionCtx.waitUntil(p);
+      } catch {
+        void p.catch(() => undefined);
+      }
+    });
     columns = r.columns;
     rows = r.rows;
     totals = r.totals;
@@ -468,7 +474,7 @@ reportRoutes.get('/', async (c) => {
  * purpose; Waiting / Failed come from the reading queue. ICX counts days by its own rule, so a few
  * chats around midnight can land on the next day.
  */
-async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q) {
+async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, background: (p: Promise<unknown>) => void) {
   const db = env.DB;
   const days = daysBetween(q.to < q.from ? q.to : q.from, q.to).slice(-31);
   const cfg = await getReaderConfig(db);
@@ -476,8 +482,10 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q) {
   const keys = cfg.workspaces.map((w) => w.key).filter((k) => (!cur || cur.includes(k)) && (!q.workspace || q.workspace === k));
   const from = days[0]!;
   const to = days[days.length - 1]!;
+  // Only stored ICX counts: the page never waits for ICX. Missing or out-of-date days are asked in the
+  // background (and kept ready by the trigger run), so they appear on the next refresh.
   const [icx, stored, queue] = await Promise.all([
-    icxCounts(env, days, keys),
+    cachedIcxCounts(db, days, keys),
     db
       .prepare(
         `SELECT s.conversation_date AS date, s.workspace, SUM(CASE WHEN a.kind = 'bot' THEN 0 ELSE 1 END) AS agent, SUM(CASE WHEN a.kind = 'bot' THEN 1 ELSE 0 END) AS bot
@@ -500,6 +508,7 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q) {
       .bind(Date.parse(`${from}T00:00:00Z`) - 8 * 3_600_000, Date.parse(`${to}T00:00:00Z`) + 16 * 3_600_000, JSON.stringify(keys))
       .all<{ date: string; workspace: string; skipped: number; waiting: number; failed: number }>(),
   ]);
+  if (icx.stale) background(refreshIcxCounts(env, days, keys));
   const key = (d: string, w: string) => `${d}|${w}`;
   const icxBy = new Map(icx.counts.map((r) => [key(r.date, r.workspace), r]));
   const storedBy = new Map(stored.results.map((r) => [key(r.date, r.workspace), r]));
@@ -523,7 +532,7 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q) {
       const tolerance = i ? Math.max(3, Math.round(i.total * 0.005)) : 0;
       const missing = gap != null && gap > tolerance ? gap : 0;
       const result =
-        !i ? 'ICX count not available' : d === today ? (waiting > 0 || gap! > tolerance ? 'Reading (today)' : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
+        !i ? 'Asking ICX…' : d === today ? (waiting > 0 || gap! > tolerance ? 'Reading (today)' : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
       rows.push({ date: d, currency: w, inIcx: i?.total ?? null, icxAgent: i?.agent ?? null, icxBot: i?.bot ?? null, read, readAgent, readBot, waiting, failed, missing, result });
       sum.inIcx += i?.total ?? 0;
       sum.icxAgent += i?.agent ?? 0;
@@ -557,8 +566,8 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q) {
   const parts = [
     `Reading speed: ${cfg.sessionsPerRun} chats a minute (about ${fmt(capacity)} a day, all currencies).`,
     perDay != null ? `ICX had about ${fmt(perDay)} chats a day in this period${perDay > capacity ? ': more than the reader can read, so chats are being missed' : ''}.` : '',
-    icx.errors.length ? `ICX counts could not be read: ${icx.errors.join('; ')}` : '',
-    icx.pending ? `${icx.pending} more day(s) are asked from ICX on the next refresh.` : '',
+    icx.error ? `Last problem asking ICX Genie: ${icx.error}` : '',
+    icx.stale ? `${icx.stale} day(s) are being asked from ICX Genie in the background: refresh in a minute to see them.` : '',
     'ICX counts a chat on its own day; a few chats near midnight can appear on the next day.',
   ];
   return { columns, rows, totals: { date: 'Total', currency: '', ...sum, result: sum.missing ? `${fmt(sum.missing)} missing` : '' }, note: parts.filter(Boolean).join(' ') };
