@@ -46,12 +46,12 @@ export async function guardedReview(
       out.usage?.prompt_tokens != null && out.usage?.completion_tokens != null
         ? Math.ceil((out.usage.prompt_tokens * REVIEW_IN_NEURONS_PER_TOKEN + out.usage.completion_tokens * REVIEW_OUT_NEURONS_PER_TOKEN) * 1.05 * 100) / 100
         : estimate;
-    await guard.settle(reserved.reservation, used);
+    await guard.settle(reserved.reservation, used, user ? 'ai_review' : 'ai_review_auto');
     const text = typeof out.response === 'string' ? out.response : JSON.stringify(out.response ?? '');
     return { status: 'translated', text, neurons: used };
   } catch (err) {
     if (looksLikeQuotaError(err)) {
-      await guard.settle(reserved.reservation, estimate);
+      await guard.settle(reserved.reservation, estimate, user ? 'ai_review' : 'ai_review_auto');
       await guard.pause('ai_neurons', 'provider quota error');
       return { status: 'paused', reason: 'PROVIDER_QUOTA' };
     }

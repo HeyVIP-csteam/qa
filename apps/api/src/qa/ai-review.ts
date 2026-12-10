@@ -1,8 +1,8 @@
 /**
  * AI review: a second opinion on each finding of a chat, for the human reviewer.
- *  - Automatic: every trigger run reviews the newest chat that has findings and no AI review yet
- *    (chats marked Review / Fail first), while more than AUTO_KEEP_FREE of the day's AI allowance
- *    is left, so translation and "Transcribe" keep working.
+ *  - Automatic: every trigger run reviews the newest chat marked Review / Fail that has no AI review
+ *    yet, up to the daily amount set on the Free-tier Usage page (default 2,000 Neurons), and never
+ *    when less than AUTO_KEEP_FREE of the day's AI allowance is left (translation keeps working).
  *  - On request: the "AI review" button in a chat.
  * The verdict is stored on each finding (ai_verdict, ai_reason). It never changes the QA result:
  * a person confirms or rejects.
@@ -13,6 +13,7 @@ import { HttpError } from '../lib/http';
 import { UsageGuard } from '../usage/guard';
 import { guardedReview } from '../usage/review';
 import { latestRuleSet } from './run';
+import { getAiReviewSettings } from '../routes/settings';
 
 /** Share of the daily AI allowance kept free from the automatic review. */
 export const AUTO_KEEP_FREE_SHARE = 0.4;
@@ -104,18 +105,23 @@ export async function reviewChat(env: Env, chatId: string, userId: string | null
 export async function autoReview(env: Env): Promise<ReviewResult & { chatId?: string }> {
   if (!env.AI) return { status: 'unavailable', reason: 'AI_BINDING_MISSING' };
   const db = env.DB;
+  const settings = await getAiReviewSettings(db);
+  if (!settings.auto) return { status: 'paused', reason: 'AUTO_REVIEW_OFF' };
+  const guard = new UsageGuard(db);
+  const usedAuto = (await guard.featureUsage()).find((f) => f.feature === 'ai_review_auto')?.used ?? 0;
+  if (usedAuto >= settings.autoDailyNeurons) return { status: 'paused', reason: 'AUTO_REVIEW_DAILY_AMOUNT_USED' };
   const next = await db
     .prepare(
       `SELECT s.id FROM chat_sessions s
         WHERE s.ai_reviewed_at IS NULL AND s.finding_count > 0 AND s.reviewed_at IS NULL AND s.messages_json IS NOT NULL
-          AND s.qa_status IN ('review', 'fail', 'pass')
+          AND s.qa_status IN ('review', 'fail')
           AND NOT EXISTS (SELECT 1 FROM qa_reviews r WHERE r.session_id = s.id AND r.finding_id IS NOT NULL)
-        ORDER BY CASE s.qa_status WHEN 'review' THEN 0 WHEN 'fail' THEN 1 ELSE 2 END, s.ended_at DESC
+        ORDER BY CASE s.qa_status WHEN 'review' THEN 0 ELSE 1 END, s.ended_at DESC
         LIMIT 1`,
     )
     .first<{ id: string }>();
   if (!next) return { status: 'nothing_to_review' };
-  const limits = await new UsageGuard(db).limits();
+  const limits = await guard.limits();
   const keepFree = Math.ceil((limits.ai_neurons.pause ?? 8000) * AUTO_KEEP_FREE_SHARE);
   const r = await reviewChat(env, next.id, null, keepFree);
   // A model error is not retried every minute: the chat can still be reviewed with the button.

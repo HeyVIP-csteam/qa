@@ -59,4 +59,16 @@ describe('AI review', () => {
     expect(r).toMatchObject({ status: 'reviewed' });
     expect((await autoReview(withAi as never)).status).not.toBe('reviewed'); // already reviewed
   });
+
+  it('records usage per feature and stops the automatic review at its daily amount', async () => {
+    const { cookie } = await loginAs('super_admin');
+    const st = (await (await req(cookie, '/api/usage/status')).json()) as { aiByFeature: { feature: string; used: number; calls: number }[] };
+    expect(st.aiByFeature.map((f) => f.feature)).toEqual(expect.arrayContaining(['ai_review', 'ai_review_auto']));
+    expect((await req(cookie, '/api/settings/ai-review', { method: 'PUT', json: { auto: true, autoDailyNeurons: 1 } })).status).toBe(200);
+    await env.DB.prepare(`UPDATE chat_sessions SET ai_reviewed_at = NULL WHERE id = 'air-1'`).run();
+    expect(await autoReview(withAi as never)).toMatchObject({ status: 'paused', reason: 'AUTO_REVIEW_DAILY_AMOUNT_USED' });
+    expect((await req(cookie, '/api/settings/ai-review', { method: 'PUT', json: { auto: false, autoDailyNeurons: 2000 } })).status).toBe(200);
+    expect(await autoReview(withAi as never)).toMatchObject({ status: 'paused', reason: 'AUTO_REVIEW_OFF' });
+    expect((await req(cookie, '/api/settings/ai-review', { method: 'PUT', json: { auto: true, autoDailyNeurons: 999999 } })).status).toBe(422);
+  });
 });

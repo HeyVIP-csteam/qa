@@ -20,6 +20,92 @@ interface Metric {
   resetsAt: string;
 }
 
+const FEATURE_LABEL: Record<string, string> = {
+  translation: 'Translation',
+  ai_review_auto: 'AI review (automatic)',
+  ai_review: 'AI review (button)',
+  picture: 'Read text in pictures',
+  voice: 'Transcribe voice',
+};
+
+/** What used today's Workers AI Neurons, and the automatic AI review setting. */
+function AiBreakdown({ features, limit, onSaved }: { features: { feature: string; used: number; calls: number }[]; limit: number; onSaved: () => void }) {
+  const { can } = useAuth();
+  const [s, setS] = useState<{ auto: boolean; autoDailyNeurons: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ aiReview: { auto: boolean; autoDailyNeurons: number } }>('/settings/ai-review').then((r) => setS(r.aiReview), () => undefined);
+  }, []);
+  const total = features.reduce((n, f) => n + f.used, 0);
+  const editable = can('settings.usage_limits');
+  return (
+    <div className="space-y-3 border-t border-slate-100 bg-slate-50/60 px-5 py-4 text-sm">
+      <div>
+        <div className="mb-1.5 text-xs font-medium text-slate-600">Used today by</div>
+        {features.length === 0 ? (
+          <p className="text-xs text-slate-500">Nothing recorded yet today. (Usage from before this update is counted in the bar but not split by feature.)</p>
+        ) : (
+          <table className="w-full max-w-xl text-xs">
+            <tbody>
+              {features.map((f) => (
+                <tr key={f.feature} className="border-b border-slate-200/70 last:border-0">
+                  <td className="py-1 pr-3 text-slate-700">{FEATURE_LABEL[f.feature] ?? f.feature}</td>
+                  <td className="py-1 pr-3 text-right tabular-nums text-slate-900">{fmtInt(Math.round(f.used))} Neurons</td>
+                  <td className="py-1 pr-3 text-right tabular-nums text-slate-500">{fmtInt(f.calls)} times</td>
+                  <td className="py-1 text-right tabular-nums text-slate-500">{total ? Math.round((f.used / total) * 100) : 0}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {s && (
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={s.auto} disabled={!editable} onChange={(e) => setS({ ...s, auto: e.target.checked })} className="size-4" />
+            Automatic AI review
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            at most
+            <input
+              type="number"
+              min={0}
+              max={limit}
+              step={100}
+              value={s.autoDailyNeurons}
+              disabled={!editable || !s.auto}
+              onChange={(e) => setS({ ...s, autoDailyNeurons: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
+              className="h-8 w-24 rounded-md border border-slate-300 bg-white px-2 text-sm tabular-nums"
+            />
+            Neurons a day
+          </label>
+          {editable && (
+            <Button
+              className="h-8 px-3 text-xs"
+              doneLabel="Saved"
+              onClick={async () => {
+                setError(null);
+                try {
+                  await api('/settings/ai-review', { method: 'PUT', json: s });
+                  onSaved();
+                  return true;
+                } catch (e) {
+                  setError(errorMessage(e));
+                  return false;
+                }
+              }}
+            >
+              Save
+            </Button>
+          )}
+          <span className="text-xs text-slate-500">About 100–250 Neurons per chat; only chats marked Review / Fail. The rest of the day stays for translation and the buttons.</span>
+          {error && <span className="text-xs text-red-600">{error}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const fmt = (m: Metric, v: number) => (m.unit === 'bytes' ? fmtBytes(v) : fmtInt(Math.round(v)));
 
 const STATE = {
@@ -32,10 +118,17 @@ const STATE = {
 export function Usage() {
   const { can } = useAuth();
   const [metrics, setMetrics] = useState<Metric[]>([]);
+  const [aiByFeature, setAiByFeature] = useState<{ feature: string; used: number; calls: number }[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    api<{ metrics: Metric[] }>('/usage/status').then((r) => setMetrics(r.metrics), (e) => setError(errorMessage(e)));
+    api<{ metrics: Metric[]; aiByFeature?: { feature: string; used: number; calls: number }[] }>('/usage/status').then(
+      (r) => {
+        setMetrics(r.metrics);
+        setAiByFeature(r.aiByFeature ?? []);
+      },
+      (e) => setError(errorMessage(e)),
+    );
   }, []);
   useEffect(load, [load]);
 
@@ -55,7 +148,8 @@ export function Usage() {
           const Icon = s.icon;
           const fill = m.state === 'ok' ? ACCENT : s.color;
           return (
-            <div key={m.metric} className="grid gap-3 p-5 md:grid-cols-[17rem_1fr_auto] md:items-center">
+            <div key={m.metric}>
+            <div className="grid gap-3 p-5 md:grid-cols-[17rem_1fr_auto] md:items-center">
               <div>
                 <div className="flex items-center gap-2 text-sm font-medium">
                   {m.label} {m.billedWhenExceeded && <span className="whitespace-nowrap"><Badge tone="amber">billed if exceeded</Badge></span>}
@@ -98,11 +192,13 @@ export function Usage() {
                 )}
               </div>
             </div>
+            {m.metric === 'ai_neurons' && <AiBreakdown features={aiByFeature} limit={limit} onSaved={load} />}
+            </div>
           );
         })}
       </div>
       <p className="text-xs text-slate-500">
-        Translation, R2 and import usage is counted by the system before each call. Worker requests are counted by Cloudflare; this page shows
+        Workers AI, R2 and import usage is counted by the system before each call. Worker requests are counted by Cloudflare; this page shows
         them once account analytics are connected.
       </p>
     </div>

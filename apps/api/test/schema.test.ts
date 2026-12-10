@@ -17,7 +17,7 @@ describe('migrations', () => {
         'icx_errors', 'icx_queue', 'icx_state', 'icx_sync_daily', 'icx_users', 'icx_workspace_state',
         'ai_finding_reviews', 'import_jobs', 'mapping_templates', 'media_texts', 'password_reset_requests', 'qa_findings', 'qa_reports', 'qa_reviews',
         'reset_tokens', 'role_permissions', 'rule_sets', 'sop_documents', 'sop_rules', 'sop_versions', 'teams',
-        'translations', 'usage_counters', 'usage_user_daily', 'users',
+        'translations', 'usage_counters', 'usage_feature_daily', 'usage_user_daily', 'users',
       ].sort(),
     );
   });

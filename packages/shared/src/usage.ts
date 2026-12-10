@@ -37,7 +37,7 @@ const GB = 1024 * 1024 * 1024;
 export const USAGE_DEFINITIONS: Record<UsageMetric, UsageMetricDefinition> = {
   ai_neurons: {
     key: 'ai_neurons',
-    label: 'Translation (Workers AI Neurons)',
+    label: 'Workers AI Neurons (translation, AI review, pictures, voice)',
     unit: 'neurons',
     period: 'day',
     freeAllowance: 10_000,

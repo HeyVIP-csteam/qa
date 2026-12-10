@@ -30,8 +30,10 @@ export interface RuleHint {
   severity?: string;
   category?: string;
   reply?: string;
+  /** "Not a mistake when" column: the rule's written exceptions. */
+  except?: string;
 }
-export const RULE_HINT_KEYS = ['title', 'check', 'words1', 'words2', 'setting', 'severity', 'category', 'reply'] as const;
+export const RULE_HINT_KEYS = ['title', 'check', 'words1', 'words2', 'setting', 'severity', 'category', 'reply', 'except'] as const;
 
 export interface SopClause {
   id: string;
@@ -153,7 +155,8 @@ export function ruleFromHint(h: RuleHint): RuleFromHint {
     out.definition = { phrases: w1, scope: /not reply|no reply|silent/.test(check) ? 'if_customer_silent' : /first/.test(check) ? 'first' : /last/.test(check) ? 'last' : 'any' };
   } else if (/trigger/.test(check)) {
     out.ruleType = 'trigger_response';
-    out.definition = { triggers: w1, responses: w2, withinAgentMessages: Number(h.setting) || 3 };
+    // Setting: "3" (agent replies to look at), optionally "; skip if details given".
+    out.definition = { triggers: w1, responses: w2, withinAgentMessages: Number.parseInt(h.setting ?? '', 10) || 3, skipIfDetailsGiven: /skip|details given/i.test(h.setting ?? '') };
   } else if (/response time|reply time/.test(check)) {
     out.ruleType = 'response_time';
     out.definition = { measure: /first/.test(check) ? 'first_response' : 'every_response', maxSeconds: seconds(h.setting) ?? 120 };
@@ -178,5 +181,6 @@ export function ruleFromHint(h: RuleHint): RuleFromHint {
     out.ruleType = 'message_hygiene';
     out.definition = { checks: ['all_caps', 'empty'], maxLength: 1000 };
   }
+  if (out.definition && h.except?.trim()) out.definition.notMistakeWhen = h.except.trim().slice(0, 1500);
   return out;
 }

@@ -175,7 +175,7 @@ export class UsageGuard {
   }
 
   /** Convert a reservation into actual usage. */
-  async settle(r: Reservation, actual: number): Promise<void> {
+  async settle(r: Reservation, actual: number, feature?: string): Promise<void> {
     const stmts = [
       this.db
         .prepare(
@@ -185,6 +185,16 @@ export class UsageGuard {
         )
         .bind(r.period, r.metric, r.amount, Math.max(actual, 0), now()),
     ];
+    // Which feature used it (translation, ai_review, picture, voice …), for the usage page.
+    if (feature)
+      stmts.push(
+        this.db
+          .prepare(
+            `INSERT INTO usage_feature_daily (period, feature, used, calls) VALUES (?1, ?2, ?3, 1)
+             ON CONFLICT(period, feature) DO UPDATE SET used = used + excluded.used, calls = calls + 1`,
+          )
+          .bind(r.period, feature, Math.max(actual, 0)),
+      );
     if (r.userId) {
       stmts.push(
         this.db
@@ -195,6 +205,15 @@ export class UsageGuard {
       );
     }
     await this.db.batch(stmts);
+  }
+
+  /** Neurons used today per feature. */
+  async featureUsage(): Promise<{ feature: string; used: number; calls: number }[]> {
+    const { results } = await this.db
+      .prepare(`SELECT feature, used, calls FROM usage_feature_daily WHERE period = ?1 ORDER BY used DESC`)
+      .bind(this.period('ai_neurons'))
+      .all<{ feature: string; used: number; calls: number }>();
+    return results;
   }
 
   /** Give back a reservation that was not used (e.g. the call failed before reaching Cloudflare). */

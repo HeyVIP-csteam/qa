@@ -50,12 +50,12 @@ export async function guardedTranslate(
       target_lang: p.targetLang,
     })) as { translated_text?: string };
     // Workers AI does not return token counts for this model; keep the (conservative) estimate as usage.
-    await guard.settle(reserved.reservation, estimate);
+    await guard.settle(reserved.reservation, estimate, 'translation');
     return { status: 'translated', text: out.translated_text ?? '', neurons: estimate };
   } catch (err) {
     if (looksLikeQuotaError(err)) {
       // Cloudflare says the allowance is gone: count it as used and pause for the rest of the day.
-      await guard.settle(reserved.reservation, estimate);
+      await guard.settle(reserved.reservation, estimate, 'translation');
       await guard.pause('ai_neurons', 'provider quota error');
       return { status: 'paused', reason: 'PROVIDER_QUOTA' };
     }
@@ -132,13 +132,13 @@ async function llmTranslateOnce(ai: AiBinding, guard: UsageGuard, p: Omit<Transl
     const used = out.usage?.prompt_tokens != null && out.usage?.completion_tokens != null
       ? Math.ceil((out.usage.prompt_tokens * LLM_IN_NEURONS_PER_TOKEN + out.usage.completion_tokens * LLM_OUT_NEURONS_PER_TOKEN) * TRANSLATION_ESTIMATE_SAFETY_FACTOR * 100) / 100
       : estimate;
-    await guard.settle(reserved.reservation, used);
+    await guard.settle(reserved.reservation, used, 'translation');
     const text = cleanLlmOutput(out.response ?? '');
     if (!text) return { status: 'unavailable', reason: 'PROVIDER_ERROR', detail: 'the model returned an empty answer' };
     return { status: 'translated', text, neurons: used };
   } catch (err) {
     if (looksLikeQuotaError(err)) {
-      await guard.settle(reserved.reservation, estimate);
+      await guard.settle(reserved.reservation, estimate, 'translation');
       await guard.pause('ai_neurons', 'provider quota error');
       return { status: 'paused', reason: 'PROVIDER_QUOTA' };
     }

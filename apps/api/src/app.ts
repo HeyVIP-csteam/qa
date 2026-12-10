@@ -134,7 +134,9 @@ app.get('/usage/banner', requireAuth, async (c) => {
 
 /** Full figures for the Free-tier Usage page. */
 app.get('/usage/status', requireAuth, requirePermission('usage.view'), async (c) => {
-  return c.json({ metrics: await new UsageGuard(c.env.DB).status() });
+  const guard = new UsageGuard(c.env.DB);
+  const [metrics, aiByFeature] = await Promise.all([guard.status(), guard.featureUsage()]);
+  return c.json({ metrics, aiByFeature });
 });
 
 app.notFound((c) => c.json({ error: 'NOT_FOUND' }, 404));

@@ -289,5 +289,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "UPDATE sop_rules SET definition_json = json_set(definition_json, '$.notMistakeWhen',\n  'The agent said the same thing in another language (Roman Urdu / Hindi, Urdu, Hindi, Telugu …). The situation of the rule did not really happen in this chat.')\n WHERE status != 'retired' AND definition_json IS NOT NULL AND json_extract(definition_json, '$.notMistakeWhen') IS NULL\n   AND rule_type IN ('required_phrase','trigger_response','sequence','template_similarity')",
       "UPDATE sop_rules SET definition_json = json_set(definition_json, '$.notMistakeWhen',\n  'The words appear in a negative sentence or as a quote of the player, not as the agent''s own promise or statement.')\n WHERE status != 'retired' AND definition_json IS NOT NULL AND json_extract(definition_json, '$.notMistakeWhen') IS NULL\n   AND rule_type IN ('forbidden_phrase','fact_value')"
     ]
+  },
+  {
+    "name": "0030_ai_usage_by_feature.sql",
+    "queries": [
+      "-- Workers AI Neurons per feature and day, so the usage page shows what used the allowance\n-- (translation, AI review, pictures, voice messages).\nCREATE TABLE IF NOT EXISTS usage_feature_daily (\n  period  TEXT NOT NULL,\n  feature TEXT NOT NULL,\n  used    REAL NOT NULL DEFAULT 0,\n  calls   INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY (period, feature)\n)",
+      "-- Automatic AI review: on, at most 2,000 Neurons a day (the rest stays for translation and the buttons).\nINSERT OR IGNORE INTO app_settings (key, value_json) VALUES ('ai_review', '{\"auto\":true,\"autoDailyNeurons\":2000}')"
+    ]
   }
 ];

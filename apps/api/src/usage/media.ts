@@ -37,6 +37,7 @@ async function run<T>(
   guard: UsageGuard,
   estimate: number,
   user: { userId: string; perUserDailyNeurons?: number },
+  feature: 'picture' | 'voice',
   call: (ai: AiBinding) => Promise<T>,
 ): Promise<{ ok: true; value: T; neurons: number } | Exclude<TranslateOutcome, { status: 'translated' }>> {
   if (!ai) return { status: 'unavailable', reason: 'AI_BINDING_MISSING' };
@@ -44,11 +45,11 @@ async function run<T>(
   if (!reserved.ok) return { status: 'paused', reason: reserved.code, resetsAt: reserved.resetsAt };
   try {
     const value = await call(ai);
-    await guard.settle(reserved.reservation, estimate);
+    await guard.settle(reserved.reservation, estimate, feature);
     return { ok: true, value, neurons: estimate };
   } catch (err) {
     if (looksLikeQuotaError(err)) {
-      await guard.settle(reserved.reservation, estimate);
+      await guard.settle(reserved.reservation, estimate, feature);
       await guard.pause('ai_neurons', 'provider quota error');
       return { status: 'paused', reason: 'PROVIDER_QUOTA' };
     }
@@ -64,7 +65,7 @@ export async function readPicture(
   user: { userId: string; perUserDailyNeurons?: number },
 ): Promise<TranslateOutcome> {
   const dataUrl = `data:${img.mime};base64,${toBase64(img.bytes)}`;
-  const r = await run(ai, guard, PICTURE_NEURONS, user, async (a) => {
+  const r = await run(ai, guard, PICTURE_NEURONS, user, 'picture', async (a) => {
     const out = (await a.run(PICTURE_MODEL, {
       messages: [{ role: 'user', content: [{ type: 'text', text: PICTURE_PROMPT }, { type: 'image_url', image_url: { url: dataUrl } }] }],
       max_tokens: 600,
@@ -81,7 +82,7 @@ export async function transcribeVoice(
   audio: Uint8Array,
   user: { userId: string; perUserDailyNeurons?: number },
 ): Promise<TranslateOutcome> {
-  const r = await run(ai, guard, voiceNeurons(audio.length), user, async (a) => {
+  const r = await run(ai, guard, voiceNeurons(audio.length), user, 'voice', async (a) => {
     const out = (await a.run(VOICE_MODEL, { audio: toBase64(audio) })) as { text?: string };
     return out.text ?? '';
   });

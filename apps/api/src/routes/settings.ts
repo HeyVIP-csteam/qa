@@ -52,6 +52,17 @@ export async function getTranslationSettings(db: D1Database): Promise<Translatio
   return t;
 }
 
+export interface AiReviewSettings {
+  /** Review chats with findings automatically (one a minute). */
+  auto: boolean;
+  /** At most this many Neurons a day for the automatic review. */
+  autoDailyNeurons: number;
+}
+export async function getAiReviewSettings(db: D1Database): Promise<AiReviewSettings> {
+  const s = await readSetting<AiReviewSettings>(db, 'ai_review', { auto: true, autoDailyNeurons: 2000 });
+  return { auto: s.auto !== false, autoDailyNeurons: Number.isFinite(s.autoDailyNeurons) ? Math.max(0, s.autoDailyNeurons) : 2000 };
+}
+
 function writeSetting(c: Parameters<typeof auditStatement>[0], key: string, before: unknown, after: unknown) {
   const user = c.get('user');
   return c.env.DB.batch([
@@ -129,6 +140,17 @@ settingsRoutes.put('/translation', requirePermission('settings.usage_limits'), a
   }
   await writeSetting(c, 'translation', await getTranslationSettings(c.env.DB), input);
   return c.json({ translation: input });
+});
+
+settingsRoutes.get('/ai-review', requirePermission('usage.view', 'settings.usage_limits'), async (c) => c.json({ aiReview: await getAiReviewSettings(c.env.DB) }));
+
+settingsRoutes.put('/ai-review', requirePermission('settings.usage_limits'), async (c) => {
+  const input = await body(c, z.object({ auto: z.boolean(), autoDailyNeurons: z.number().int().min(0) }));
+  const limits = await new UsageGuard(c.env.DB).limits();
+  const max = limits.ai_neurons.pause ?? USAGE_DEFINITIONS.ai_neurons.freeAllowance;
+  if (input.autoDailyNeurons > max) throw new HttpError(422, 'INVALID_AI_REVIEW_SETTINGS', [{ message: `Cannot be more than the daily limit (${max}).` }]);
+  await writeSetting(c, 'ai_review', await getAiReviewSettings(c.env.DB), input);
+  return c.json({ aiReview: input });
 });
 
 /** Lift a pause before the period resets (still bounded by the thresholds). */

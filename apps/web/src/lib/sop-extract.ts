@@ -121,6 +121,7 @@ function headerColumns(cells: string[]): Partial<Record<keyof RuleHint | 'rule' 
   cells.forEach((raw, i) => {
     const h = raw.replace(/^#\s*/, '').replace(/\(.*?\)/g, '').trim().toLowerCase();
     if (/^topic/.test(h)) map.topic = i;
+    else if (/^not a mistake|^exception/.test(h)) map.except = i;
     else if (/^rule/.test(h)) map.rule ??= i;
     else if (/^title/.test(h)) map.title = i;
     else if (/^check|how to check/.test(h)) map.check = i;

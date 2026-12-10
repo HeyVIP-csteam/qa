@@ -129,7 +129,10 @@ describe('rule settings from the Excel template', () => {
     });
     expect(ruleFromHint({ check: 'Response time (first reply)', setting: '2 min' }).definition).toEqual({ measure: 'first_response', maxSeconds: 120 });
     expect(ruleFromHint({ check: 'Response time (later replies)', setting: '3 minutes' }).definition).toEqual({ measure: 'every_response', maxSeconds: 180 });
-    expect(ruleFromHint({ check: 'Trigger → response', words1: 'a; b', words2: 'utr', setting: '2' }).definition).toEqual({ triggers: ['a', 'b'], responses: ['utr'], withinAgentMessages: 2 });
+    expect(ruleFromHint({ check: 'Trigger → response', words1: 'a; b', words2: 'utr', setting: '2' }).definition).toEqual({ triggers: ['a', 'b'], responses: ['utr'], withinAgentMessages: 2, skipIfDetailsGiven: false });
+    expect(ruleFromHint({ check: 'Trigger → response', words1: 'a', words2: 'utr', setting: '3; skip if details given', except: 'The player already gave the form.' }).definition).toEqual({
+      triggers: ['a'], responses: ['utr'], withinAgentMessages: 3, skipIfDetailsGiven: true, notMistakeWhen: 'The player already gave the form.',
+    });
     expect(ruleFromHint({ check: 'Spam', setting: '3' }).definition).toMatchObject({ checks: ['duplicate'], duplicateTimes: 3 });
     expect(ruleFromHint({ check: 'Must say (last reply)', words1: 'anything else', severity: 'Opportunity' })).toMatchObject({ ruleType: 'required_phrase', severity: 'opportunity_for_improvement', definition: { scope: 'last' } });
     expect(ruleFromHint({ check: 'something else' }).ruleType).toBeUndefined();
