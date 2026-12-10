@@ -6,6 +6,7 @@ import { parseRuleDefinition, type ExecutableRule, type RuleType, type Severity 
  * result can say exactly which rules it was checked with. Nothing is written if nothing changed.
  */
 export async function publishRuleSet(db: D1Database, userId: string | null): Promise<{ version: number; ruleCount: number; changed: boolean }> {
+  await retireOlderDuplicates(db);
   const { results } = await db
     .prepare(
       `SELECT r.id, r.rule_code, r.title, r.sop_defined, r.category, r.default_severity, r.rule_type, r.definition_json, r.recommended_reply, r.created_at
@@ -30,7 +31,7 @@ export async function publishRuleSet(db: D1Database, userId: string | null): Pro
     }>();
 
   const rules: ExecutableRule[] = [];
-  // The same rule twice (e.g. the same SOP uploaded again as a new document) is checked once: the oldest copy.
+  // The same rule twice is checked once: the oldest copy (it keeps its history, reviews and later fixes).
   const seenTitles = new Set<string>();
   for (const r of results) {
     const key = r.title.trim().toLowerCase();
@@ -70,5 +71,56 @@ export async function publishRuleSet(db: D1Database, userId: string | null): Pro
     )
     .bind(JSON.stringify(rules.map((r) => r.id)), snapshot, userId)
     .first<{ version: number }>();
+  await queueRecheckOfChangedRules(db, latest?.rules_snapshot_json ?? null, rules);
   return { version: row!.version, ruleCount: rules.length, changed: true };
+}
+
+/**
+ * When a rule is changed or removed (SOP corrected, rule edited or deleted), chats that still carry its
+ * finding and nobody has reviewed yet are checked again with the new rules in the background, so the
+ * finding disappears or follows the new wording. Reviewed chats keep their reviewed result.
+ */
+async function queueRecheckOfChangedRules(db: D1Database, before: string | null, after: ExecutableRule[]): Promise<void> {
+  if (!before) return;
+  let old: ExecutableRule[] = [];
+  try {
+    old = JSON.parse(before) as ExecutableRule[];
+  } catch {
+    return;
+  }
+  const sig = (r: ExecutableRule) => JSON.stringify([r.title, r.severity, r.category, r.ruleType, r.definition]);
+  const now = new Map(after.map((r) => [r.ruleCode, sig(r)]));
+  const changed = old.filter((r) => now.get(r.ruleCode) !== sig(r)).map((r) => r.ruleCode);
+  if (!changed.length) return;
+  const cur = await db.prepare(`SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'`).first<{ value: string }>();
+  const codes = [...new Set([...(cur?.value ?? '').split(',').map((x) => x.trim()).filter(Boolean), ...changed])];
+  await db.batch([
+    db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_rule_codes', ?1)`).bind(codes.join(',')),
+    // Start the pass again from the first chat, so chats before the old position are not skipped.
+    db.prepare(`DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'`),
+  ]);
+}
+
+/**
+ * The same SOP uploaded again as a new document gives every rule a second copy. The original rule stays
+ * (with its history, reviews and every later fix) and takes the newer SOP sentence; the newer copy is
+ * retired, so the SOP list shows each rule once. Runs every time rules are published.
+ */
+export async function retireOlderDuplicates(db: D1Database): Promise<number> {
+  const dup = `SELECT 1 FROM sop_rules o WHERE o.id <> sop_rules.id AND o.status = 'approved' AND lower(trim(o.title)) = lower(trim(sop_rules.title))
+                AND (o.created_at < sop_rules.created_at OR (o.created_at = sop_rules.created_at AND o.rule_code < sop_rules.rule_code))`;
+  const [, r] = await db.batch([
+    // The original takes the newest SOP sentence of its duplicate (what people read in the SOP list).
+    db.prepare(
+      `UPDATE sop_rules SET sop_excerpt = (SELECT n.sop_excerpt FROM sop_rules n WHERE n.id <> sop_rules.id AND n.status <> 'retired' AND n.sop_excerpt IS NOT NULL
+                                             AND lower(trim(n.title)) = lower(trim(sop_rules.title)) AND n.created_at > sop_rules.created_at
+                                           ORDER BY n.created_at DESC LIMIT 1)
+        WHERE status = 'approved' AND sop_excerpt IS NOT NULL
+          AND EXISTS (SELECT 1 FROM sop_rules n WHERE n.id <> sop_rules.id AND n.status <> 'retired' AND n.sop_excerpt IS NOT NULL
+                       AND lower(trim(n.title)) = lower(trim(sop_rules.title)) AND n.created_at > sop_rules.created_at)
+          AND NOT EXISTS (${dup})`,
+    ),
+    db.prepare(`UPDATE sop_rules SET status = 'retired', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status <> 'retired' AND EXISTS (${dup})`),
+  ]);
+  return r?.meta.changes ?? 0;
 }

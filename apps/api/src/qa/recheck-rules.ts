@@ -14,14 +14,14 @@ const BATCH = 30;
 export async function recheckRulesIfPending(db: D1Database): Promise<void> {
   const row = await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(KEY).first<{ value: string }>();
   if (!row?.value) return;
-  const codes = [...new Set(row.value.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 20);
+  const codes = [...new Set(row.value.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 60);
   const after = (await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(CURSOR).first<{ value: string }>())?.value ?? '';
   let results: { id: string }[] = [];
   if (codes.length) {
     results = (
       await db
         .prepare(
-          `SELECT DISTINCT f.session_id AS id FROM qa_findings f
+          `SELECT DISTINCT f.session_id AS id FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id AND s.reviewed_at IS NULL AND s.human_status IS NULL
             WHERE f.rule_code IN (${codes.map((_, i) => `?${i + 2}`).join(',')}) AND f.session_id > ?1
               AND NOT EXISTS (SELECT 1 FROM qa_reviews r WHERE r.session_id = f.session_id AND r.finding_id IS NOT NULL)
             ORDER BY f.session_id LIMIT ${BATCH}`,

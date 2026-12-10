@@ -415,5 +415,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- Removed with the QA lead (10 Dec 2026): asking the player to explain the problem after the workflow is\n-- fine, so \"Do not ask the problem again after the workflow\" is no longer a rule.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules\n WHERE status != 'retired' AND lower(title) LIKE 'do not ask the problem again%'\nHAVING COUNT(*) > 0",
       "UPDATE sop_rules SET status = 'retired', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND lower(title) LIKE 'do not ask the problem again%'"
     ]
+  },
+  {
+    "name": "0048_newest_rule_copy.sql",
+    "queries": [
+      "-- The same SOP was uploaded again as a new document after the first clean-up, so rules showed twice\n-- (22 instead of 16). The original rule stays (with its history and every later fix) and takes the\n-- newer SOP sentence; the newer copy is retired. From now on this happens every time rules are published.\nUPDATE sop_rules SET sop_excerpt = (SELECT n.sop_excerpt FROM sop_rules n WHERE n.id <> sop_rules.id AND n.status <> 'retired' AND n.sop_excerpt IS NOT NULL\n                                      AND lower(trim(n.title)) = lower(trim(sop_rules.title)) AND n.created_at > sop_rules.created_at\n                                    ORDER BY n.created_at DESC LIMIT 1)\n WHERE status = 'approved' AND sop_excerpt IS NOT NULL\n   AND EXISTS (SELECT 1 FROM sop_rules n WHERE n.id <> sop_rules.id AND n.status <> 'retired' AND n.sop_excerpt IS NOT NULL\n                AND lower(trim(n.title)) = lower(trim(sop_rules.title)) AND n.created_at > sop_rules.created_at)\n   AND NOT EXISTS (SELECT 1 FROM sop_rules o WHERE o.id <> sop_rules.id AND o.status = 'approved' AND lower(trim(o.title)) = lower(trim(sop_rules.title))\n                    AND (o.created_at < sop_rules.created_at OR (o.created_at = sop_rules.created_at AND o.rule_code < sop_rules.rule_code)))",
+      "UPDATE sop_rules SET status = 'retired', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status <> 'retired'\n   AND EXISTS (SELECT 1 FROM sop_rules o WHERE o.id <> sop_rules.id AND o.status = 'approved' AND lower(trim(o.title)) = lower(trim(sop_rules.title))\n                AND (o.created_at < sop_rules.created_at OR (o.created_at = sop_rules.created_at AND o.rule_code < sop_rules.rule_code)))"
+    ]
   }
 ];

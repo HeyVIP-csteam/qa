@@ -98,3 +98,19 @@ describe('duplicate rules', () => {
     expect(codes).not.toContain('GEN-902');
   });
 });
+
+describe('SOP corrected: unreviewed chats are checked again', () => {
+  it('a changed or removed rule is queued for re-check', async () => {
+    const { publishRuleSet } = await import('../src/sop/publish');
+    await env.DB.prepare(`DELETE FROM icx_state WHERE key IN ('recheck_rule_codes', 'recheck_rule_cursor')`).run();
+    await env.DB.prepare(
+      `INSERT INTO sop_rules (id, rule_code, stable_key, title, sop_defined, category, default_severity, rule_type, definition_json, status) VALUES ('chg-1', 'GEN-950', 'chg1', 'Change me', 0, 'sop_violation', 'minor', 'forbidden_phrase', ?1, 'approved')`,
+    ).bind(JSON.stringify({ phrases: ['qqold'], scope: 'any', ignoreNegated: true })).run();
+    await publishRuleSet(env.DB, null);
+    await env.DB.prepare(`DELETE FROM icx_state WHERE key = 'recheck_rule_codes'`).run();
+    await env.DB.prepare(`UPDATE sop_rules SET definition_json = ?1 WHERE id = 'chg-1'`).bind(JSON.stringify({ phrases: ['qqnew'], scope: 'any', ignoreNegated: true })).run();
+    await publishRuleSet(env.DB, null);
+    const v = await env.DB.prepare(`SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'`).first<{ value: string }>();
+    expect(v?.value.split(',')).toContain('GEN-950');
+  });
+});
