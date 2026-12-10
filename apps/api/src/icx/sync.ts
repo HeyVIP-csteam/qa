@@ -712,6 +712,33 @@ async function backfillStep(
   void now;
 }
 
+/** A chat with messages stored as system messages that hold real text (an agent ICX did not name). */
+export const UNNAMED_TEXT_SQL = `source = 'icx' AND EXISTS (SELECT 1 FROM json_each(messages_json) j
+  WHERE json_extract(j.value, '$.sender') = 'system' AND length(trim(json_extract(j.value, '$.content'))) > 15
+    AND trim(json_extract(j.value, '$.content')) NOT LIKE '[%')`;
+
+/** True when stored messages include such a system message (checked when a chat is opened). */
+export function hasUnnamedText(messages: unknown[]): boolean {
+  return messages.some((m) => {
+    const x = m as { sender?: string; content?: string };
+    const t = (x.content ?? '').trim();
+    return x.sender === 'system' && t.length > 15 && !t.startsWith('[');
+  });
+}
+
+/** Re-reads one chat from ICX first in line (the next run, within about a minute). */
+export async function rereadNow(db: D1Database, externalChatId: string, workspace: string | null): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, reread, low_priority) VALUES (?1, ?2, 0, '{}', 1, 0)
+       ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, reread = 1, low_priority = 0,
+         activity_ms = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE icx_queue.status <> 'pending' OR icx_queue.low_priority = 1`,
+    )
+    .bind(externalChatId, workspace || 'INR')
+    .run();
+}
+
 /**
  * One-time: chats where a second agent's messages were stored as "Unknown sender" (system) are read
  * again, after new chats and with spare capacity, so those messages count as the agent's.
@@ -719,7 +746,7 @@ async function backfillStep(
 export async function rereadUnknownSendersIfPending(db: D1Database): Promise<void> {
   const flag = await db.prepare(`SELECT value FROM icx_state WHERE key = 'reread_unknown_senders'`).first<{ value: string }>();
   if (flag?.value !== '1') return;
-  await queueReread(db, 500, `messages_json LIKE '%"senderName":"Unknown sender"%' AND reviewed_at IS NULL`, [], true);
+  await queueReread(db, 500, `${UNNAMED_TEXT_SQL} AND reviewed_at IS NULL`, [], true);
   await db.prepare(`DELETE FROM icx_state WHERE key = 'reread_unknown_senders'`).run();
 }
 

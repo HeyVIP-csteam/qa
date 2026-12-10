@@ -7,6 +7,7 @@ import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
 import { DEFAULT_CHAT_LINK, ICX_WEB_ORIGIN, getReaderConfig } from '../icx/config';
 import { latestRuleSet, recheckChat, statsStatement } from '../qa/run';
+import { hasUnnamedText, rereadNow } from '../icx/sync';
 import { reviewChat } from '../qa/ai-review';
 
 /**
@@ -282,6 +283,18 @@ chatRoutes.get('/:id', async (c) => {
       /* shown as it was; the background pass tries again */
     }
   }
+  // Agent messages stored as system messages (an agent ICX did not name, e.g. before a transfer): read again from ICX.
+  let rereading = false;
+  if (s.source === 'icx' && s.reviewed_at == null && s.messages_json && s.external_chat_id) {
+    try {
+      if (hasUnnamedText(JSON.parse(s.messages_json) as unknown[])) {
+        await rereadNow(c.env.DB, s.external_chat_id, (s as { workspace?: string | null }).workspace ?? null);
+        rereading = true;
+      }
+    } catch {
+      /* shown as it is */
+    }
+  }
   const [findings, reviews, media] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT f.*, v.verdict AS ai_verdict, v.reason AS ai_reason FROM qa_findings f LEFT JOIN ai_finding_reviews v ON v.finding_id = f.id
@@ -330,6 +343,7 @@ chatRoutes.get('/:id', async (c) => {
       language: s.language,
       messageCount: s.message_count,
       archived: !s.messages_json && !!s.archive_key,
+      rereading,
       agent: { id: s.agent_id, name: s.agent_name, code: s.agent_code, team: s.team_name, kind: s.agent_kind },
       icxLink: s.source === 'icx' ? await icxChatLink(c.env.DB, s.external_chat_id, s.workspace, s.agent_code, s.icx_team_id) : null,
     },

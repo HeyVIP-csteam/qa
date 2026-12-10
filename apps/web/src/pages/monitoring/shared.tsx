@@ -99,6 +99,7 @@ export interface ChatDetail {
     language: string | null;
     messageCount: number;
     archived: boolean;
+    rereading?: boolean;
     agent: { id: string; name: string; code: string; team: string | null; kind?: 'agent' | 'bot' };
     icxLink?: string | null;
   };
