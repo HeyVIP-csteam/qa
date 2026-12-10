@@ -420,10 +420,11 @@ describe('reading: GMT+8 days, newer versions, read again, past period', () => {
     const icx = fakeIcx([chat('P-in', INR, 'CLOSED', day + 3_600_000), chat('P-after', INR, 'CLOSED', day + 30 * 3_600_000), chat('P-before', INR, 'CLOSED', day - 3_600_000)]);
     await env.DB.batch([saveBackfillStatement(env.DB, { workspaces: [{ id: INR, key: 'INR', offset: 0 }], fromMs: day, toMs: day + 86_400_000 - 1, queued: 0, startedAt: '' })]);
     const r = await runSync(env, { fetch: icx.fetch, now: NOW, manual: true });
-    expect(r.queued).toBe(1);
-    expect(r.stored).toBe(1);
-    const ids = await env.DB.prepare(`SELECT external_chat_id AS id FROM chat_sessions WHERE source = 'icx'`).all();
-    expect(ids.results).toEqual([{ id: 'P-in' }]);
+    // The past period adds P-in; new-chat discovery keeps running in the same run (P-after is recent).
+    const ids = (await env.DB.prepare(`SELECT external_chat_id AS id FROM chat_sessions WHERE source = 'icx'`).all<{ id: string }>()).results.map((x) => x.id);
+    expect(ids).toContain('P-in');
+    expect(ids).not.toContain('P-before');
+    expect(r.queued).toBeGreaterThanOrEqual(1);
     expect(await env.DB.prepare(`SELECT 1 FROM icx_state WHERE key = 'backfill_job'`).first()).toBeNull();
   });
 });

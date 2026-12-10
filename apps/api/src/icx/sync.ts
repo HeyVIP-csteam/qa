@@ -23,6 +23,7 @@ import {
   LIST_PAGE_SIZE,
   MAX_ATTEMPTS,
   MAX_SCAN_PAGES,
+  BACKFILL_MAX_PAGES,
   RUN_LOCK_MS,
   getReaderConfig,
   type ReaderConfig,
@@ -149,8 +150,9 @@ export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; m
     // Discovery every run while the queue is short; when there is a backlog, read first.
     if ((pending?.n ?? 0) < config.sessionsPerRun * 10) {
       const job = await getBackfill(db);
+      // New chats keep being found while a past period is read: both run, one list page each.
       if (job) await backfillStep(db, client, config, job, now, out, finalStmts, logError);
-      else await discover(db, client, config, now, out, finalStmts, logError);
+      await discover(db, client, config, now, out, finalStmts, logError);
     }
     // Chats read before team IDs were stored get theirs, a couple per run, while the queue is short.
     if ((pending?.n ?? 0) < config.sessionsPerRun) await queueMissingTeams(db, 2);
@@ -293,9 +295,12 @@ async function readQueued(
 ) {
   const { results: rows } = await db
     .prepare(`SELECT session_id, workspace_key, meta_json, attempts, reread FROM icx_queue WHERE status = 'pending' AND next_try_ms <= ?1 ORDER BY activity_ms LIMIT ?2`)
-    .bind(now, config.sessionsPerRun)
+    // Bot-only chats that are only counted cost almost nothing, so they do not use up the run:
+    // up to three times as many rows are taken, and the run stops after sessionsPerRun real reads.
+    .bind(now, config.readBotOnly ? config.sessionsPerRun : config.sessionsPerRun * 3)
     .all<QueueRow>();
   if (rows.length === 0) return;
+  let worked = 0;
 
   const metas = rows.map((r) => JSON.parse(r.meta_json) as QueueMeta);
   const assignees = [...new Set(metas.map((m) => m.assignee).filter(Boolean))];
@@ -312,8 +317,10 @@ async function readQueued(
   const learned = new Map<string, string>();
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
+    if (worked >= config.sessionsPerRun) break;
     try {
       const built = await readOne(client, row.session_id, metas[i]!, names, learned, { skipUnassigned: !config.readBotOnly });
+      worked++;
       out.unresolvedSenders += built.unresolved;
       const p = await prepareSession(built.raw, i);
       if (!p.ok) {
@@ -334,6 +341,7 @@ async function readQueued(
         continue;
       }
       if (e instanceof IcxError && e.kind === 'budget') break; // out of requests for this run; try again next run
+      worked++;
       const kind = e instanceof IcxError ? e.kind : 'internal';
       const msg = (e as Error).message;
       const attempts = row.attempts + 1;
@@ -655,7 +663,8 @@ async function backfillStep(
     job.queued += n;
   }
   // Done with this workspace when the list is older than the period (or very deep); else next page.
-  if (older || ws.offset / LIST_PAGE_SIZE + 1 >= MAX_SCAN_PAGES) job.workspaces.shift();
+  // A past day sits behind every newer chat in the list (newest first), so this goes much deeper.
+  if (older || ws.offset / LIST_PAGE_SIZE + 1 >= BACKFILL_MAX_PAGES) job.workspaces.shift();
   else ws.offset += LIST_PAGE_SIZE;
   finalStmts.push(saveBackfillStatement(db, job.workspaces.length ? job : null));
   void now;

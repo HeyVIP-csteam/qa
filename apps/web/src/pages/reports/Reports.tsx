@@ -507,6 +507,14 @@ const SERIES = [
 
 function ReadingOverview({ data }: { data: ReportData }) {
   const [hoverDay, setHoverDay] = useState<number | null>(null);
+  const { can } = useAuth();
+  const [started, setStarted] = useState<string | null>(null);
+  // Finished days with missing chats (newest 7): "Read missing chats" lists them again in ICX and reads what was not read.
+  const missingDays = data.rows
+    .filter((r) => Number(r.missing ?? 0) > 0)
+    .map((r) => String(r.date))
+    .sort()
+    .slice(-7);
   const t = (data.totals ?? {}) as Record<string, number | null>;
   const rows = [...data.rows].reverse();
   const fullDays = rows.filter((r) => r.inIcx != null).length;
@@ -542,6 +550,32 @@ function ReadingOverview({ data }: { data: ReportData }) {
           </div>
         ))}
       </div>
+      {missingDays.length > 0 && can('integrations.manage') && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
+          <span className="flex-1">
+            {started ??
+              `Chats are missing on ${missingDays.length === 1 ? missingDays[0] : `${missingDays[0]} – ${missingDays[missingDays.length - 1]}`}. The system can go through these days in ICX again and read every chat it does not have yet.`}
+          </span>
+          {!started && (
+            <Button
+              variant="primary"
+              doneLabel="Started"
+              onClick={async () => {
+                try {
+                  await api('/icx/backfill', { json: { from: `${missingDays[0]}T00:00`, to: `${missingDays[missingDays.length - 1]}T23:59` } });
+                  setStarted('Reading the missing chats in the background (see the reading box at the bottom right). Bot-only chats are only counted. Refresh this report later to see Missing go down.');
+                  return true;
+                } catch (e) {
+                  setStarted(`Could not start: ${errorMessage(e)}`);
+                  return false;
+                }
+              }}
+            >
+              Read missing chats
+            </Button>
+          )}
+        </div>
+      )}
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="mb-2 text-sm font-semibold text-slate-800">Daily conversations</div>
         <div className="h-72">

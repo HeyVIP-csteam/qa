@@ -14,7 +14,9 @@ export const HISTORY_PAGE_SIZE = 50;
 /** 20 pages x 50 = 1,000 messages; longer chats are stored up to this point and flagged. */
 export const HISTORY_MAX_PAGES = 20;
 /** A scan never walks deeper than this many list pages; it then starts again from the newest. */
-export const MAX_SCAN_PAGES = 40;
+export const MAX_SCAN_PAGES = 100;
+/** "Read a past period": pages per currency it may list (100 chats a page, newest first). */
+export const BACKFILL_MAX_PAGES = 800;
 /** A chat that fails this many times is parked as "failed" (can be retried from the page). */
 export const MAX_ATTEMPTS = 5;
 /** Minimum gap between two runs (cron fires every minute; "Sync now" may be pressed in between). */
