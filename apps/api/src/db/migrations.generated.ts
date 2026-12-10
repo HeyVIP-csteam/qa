@@ -302,5 +302,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Which currencies (ICX workspaces: INR, PKR) an account may see. NULL = all.\n-- The owner (super_admin) always sees all. Existing accounts keep seeing all until changed in Users.\nALTER TABLE users ADD COLUMN currencies TEXT;"
     ]
+  },
+  {
+    "name": "0032_icx_daily_counts.sql",
+    "queries": [
+      "-- Chats per day and currency as ICX Genie's own Conversation Report counts them (total, agent-handled,\n-- bot-only), to check that the QA system read every chat. Past days are asked once; today is refreshed.\nCREATE TABLE IF NOT EXISTS icx_daily_counts (\n  date          TEXT NOT NULL,       -- GMT+8 day\n  workspace_key TEXT NOT NULL,       -- INR, PKR\n  total         INTEGER NOT NULL,\n  agent         INTEGER NOT NULL,\n  bot           INTEGER NOT NULL,\n  fetched_at    TEXT NOT NULL,\n  PRIMARY KEY (date, workspace_key)\n) WITHOUT ROWID"
+    ]
   }
 ];

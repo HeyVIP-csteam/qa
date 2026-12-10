@@ -44,6 +44,7 @@ const DESCRIPTIONS: Record<string, string> = {
   sop: 'Which SOP rules are broken most',
   critical: 'Every critical finding, with the message',
   repeat: 'Agents breaking the same rule again and again',
+  reading: 'Chats in ICX against chats read: is anything missing?',
 };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -219,12 +220,14 @@ export function Reports() {
         />
 
         <FilterPanel grid onSearch={() => set(draft)}>
+{type !== 'reading' && (
           <FilterField label="Agent (name, email or Agent ID)">
             <div className="relative">
               <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-slate-400" />
               <Input className="pl-8" placeholder="Name, email or Agent ID" value={draft.q} onChange={(e) => upd({ q: e.target.value })} />
             </div>
           </FilterField>
+          )}
           <FilterField label="Period">
             <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => upd(r)} />
           </FilterField>
@@ -238,6 +241,7 @@ export function Reports() {
               ))}
             </Select>
           </FilterField>
+{type !== 'reading' && (
           <FilterField label="Team">
             <Select value={draft.teamId} onChange={(e) => upd({ teamId: e.target.value, agentId: '' })}>
               <option value="">All teams</option>
@@ -248,6 +252,7 @@ export function Reports() {
               ))}
             </Select>
           </FilterField>
+          )}
           {shown('severity') && (
             <FilterField label="Severity">
               <Select value={draft.severity} onChange={(e) => upd({ severity: e.target.value })}>
@@ -353,6 +358,8 @@ function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: bo
                     <Link to={`/monitoring/${(r[c.key] as ChatRef).chatId}?seq=${(r[c.key] as ChatRef).seq}`} className="whitespace-nowrap font-mono text-xs text-brand-700 hover:underline" onClick={(e) => e.stopPropagation()}>
                       {formatCell(r[c.key], c.kind)}
                     </Link>
+                  ) : c.key === 'result' && data.type === 'reading' ? (
+                    <ResultTag text={String(r[c.key] ?? '')} />
                   ) : (
                     formatCell(r[c.key], c.kind)
                   )}
@@ -472,3 +479,16 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
     </Modal>
   );
 }
+
+/** Reading check result: green when complete, red when chats are missing, amber while reading. */
+function ResultTag({ text }: { text: string }) {
+  const tone = /missing/i.test(text)
+    ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200'
+    : /complete|up to date/i.test(text)
+      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200'
+      : /reading/i.test(text)
+        ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+        : 'bg-slate-100 text-slate-600';
+  return <span className={cn('rounded-md px-2 py-0.5 text-xs font-medium', tone)}>{text}</span>;
+}
+

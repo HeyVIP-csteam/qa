@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const ICX_API_BASE = 'https://be-cs002.icxglobal.ai/api/v1';
+/** ICX Genie's reports (Data Center → Conversation Report). */
+export const ICX_REPORT_BASE = 'https://be-cs002.icxglobal.ai/api/v3';
 export const ICX_WEB_ORIGIN = 'https://cs002.icxglobal.ai';
 /** A chat in the ICX Genie help desk (address taken from ICX Genie itself). */
 export const DEFAULT_CHAT_LINK = `${ICX_WEB_ORIGIN}/workspaces/{workspaceId}/help-desk?t=live-chat&member_id={agentId}&team_id={teamId}&session_id={chatId}`;

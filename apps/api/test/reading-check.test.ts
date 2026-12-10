@@ -1,0 +1,53 @@
+import { env } from 'cloudflare:test';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { insertSessionStatement, seedTeamAndAgent } from './fixtures';
+import { loginAs, req } from './auth-helpers';
+import { icxCounts } from '../src/icx/counts';
+
+let day = '';
+beforeAll(async () => {
+  await seedTeamAndAgent('rc');
+  await env.DB.batch([
+    await insertSessionStatement({ id: 'rc-1', externalId: 'RC-1', agentId: 'agent-rc', source: 'icx' }),
+    await insertSessionStatement({ id: 'rc-2', externalId: 'RC-2', agentId: 'agent-rc', source: 'icx' }),
+    env.DB.prepare(`UPDATE chat_sessions SET workspace = 'INR' WHERE id IN ('rc-1', 'rc-2')`),
+  ]);
+  day = (await env.DB.prepare(`SELECT conversation_date AS d FROM chat_sessions WHERE id = 'rc-1'`).first<{ d: string }>())!.d;
+  const ms = Date.parse(`${day}T04:00:00Z`);
+  await env.DB.batch([
+    // ICX counted 20 chats that day (asked after the day ended, so final); 2 read, 1 bot-only skipped, 1 waiting.
+    env.DB.prepare(`INSERT INTO icx_daily_counts (date, workspace_key, total, agent, bot, fetched_at) VALUES (?1, 'INR', 20, 12, 8, '2099-01-01T00:00:00Z')`).bind(day),
+    env.DB.prepare(`INSERT INTO icx_daily_counts (date, workspace_key, total, agent, bot, fetched_at) VALUES (?1, 'PKR', 0, 0, 0, '2099-01-01T00:00:00Z')`).bind(day),
+    env.DB.prepare(`INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, status, last_error) VALUES ('q1', 'INR', ?1, '{}', 'done', 'skipped: bot-only chat'), ('q2', 'INR', ?1, '{}', 'pending', NULL)`).bind(ms),
+  ]);
+});
+
+describe('reading check', () => {
+  it('compares ICX Genie counts with chats read and shows what is missing', async () => {
+    const { cookie } = await loginAs('super_admin');
+    const r = await req(cookie, `/api/reports/reading?from=${day}&to=${day}`);
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { rows: Record<string, unknown>[]; note: string };
+    const inr = body.rows.find((x) => x.currency === 'INR')!;
+    expect(inr).toMatchObject({ inIcx: 20, read: 3, readAgent: 2, readBot: 1, waiting: 1, missing: 16, result: '16 missing' });
+    expect(body.note).toContain('Reading speed: 4 chats a minute');
+    const list = (await (await req(cookie, '/api/reports')).json()) as { types: { type: string }[] };
+    expect(list.types.map((t) => t.type)).toContain('reading');
+  });
+
+  it('asks ICX only for days it does not have yet, and reads the Conversation Report answer', async () => {
+    const asked: string[] = [];
+    const fake = async (url: string) => {
+      asked.push(url);
+      if (url.includes('/auth/sign-in')) return new Response(JSON.stringify({ data: { access_token: 'tok' } }), { status: 200 });
+      return new Response(JSON.stringify({ statusCode: 200, data: { timezone: '+08:00', total_conversations: 2747, agent_handled_conversations: 1600, bot_only_conversations: 1147 } }), { status: 200 });
+    };
+    // Without a Genie account the error is reported, nothing breaks.
+    const none = await icxCounts(env as never, ['2026-11-01'], ['INR'], { fetch: fake as never });
+    expect(none.errors[0]).toMatch(/Genie account/);
+    expect(none.counts).toHaveLength(0);
+    const cached = await icxCounts(env as never, [day], ['INR'], { fetch: fake as never });
+    expect(cached.counts[0]).toMatchObject({ total: 20 });
+    expect(asked.filter((u) => u.includes('/reports/'))).toHaveLength(0);
+  });
+});

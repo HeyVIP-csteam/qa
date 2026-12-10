@@ -7,7 +7,7 @@
  * if there is one, otherwise sign in once more. Signing in again with the same account elsewhere
  * cancels this token, which is why the QA system needs its own Genie account.
  */
-import { HISTORY_PAGE_SIZE, ICX_API_BASE, ICX_WEB_ORIGIN, LIST_PAGE_SIZE, MAX_ICX_REQUESTS_PER_RUN } from './config';
+import { HISTORY_PAGE_SIZE, ICX_API_BASE, ICX_REPORT_BASE, ICX_WEB_ORIGIN, LIST_PAGE_SIZE, MAX_ICX_REQUESTS_PER_RUN } from './config';
 import { extractArray, parseAccessToken, userNameFromResponse } from './extract';
 import { STATE_KEYS, getState, openJson, sealJson, setStateStmt, type GenieCredentials, type GenieToken } from './secrets';
 
@@ -98,11 +98,11 @@ export class IcxClient {
   /** GET with bearer token; one recovery on 401 (newer stored token, else a fresh sign-in). */
   async get(path: string, kind: IcxError['kind']): Promise<unknown> {
     let token = await this.currentToken();
-    let res = await this.raw(`${ICX_API_BASE}${path}`, { method: 'GET', headers: this.headers({ Authorization: `Bearer ${token}` }) }, kind);
+    let res = await this.raw(path.startsWith('https://') ? path : `${ICX_API_BASE}${path}`, { method: 'GET', headers: this.headers({ Authorization: `Bearer ${token}` }) }, kind);
     if (res.status === 401) {
       const stored = await openJson<GenieToken>(this.pepper, await getState(this.db, STATE_KEYS.token));
       token = stored?.token && stored.token !== token ? (this.token = stored.token) : await this.login();
-      res = await this.raw(`${ICX_API_BASE}${path}`, { method: 'GET', headers: this.headers({ Authorization: `Bearer ${token}` }) }, kind);
+      res = await this.raw(path.startsWith('https://') ? path : `${ICX_API_BASE}${path}`, { method: 'GET', headers: this.headers({ Authorization: `Bearer ${token}` }) }, kind);
     }
     const text = await res.text();
     if (!res.ok) throw new IcxError(kind, `HTTP ${res.status}: ${text.slice(0, 200)}`, res.status);
@@ -126,6 +126,19 @@ export class IcxClient {
       'is_banned=false',
     ].join('&');
     return extractArray(await this.get(`/chat-sessions/list?${q}`, 'list'), ['data', 'sessions']);
+  }
+
+  /** ICX Genie's Conversation Report for one GMT+8 day: total, agent-handled and bot-only chats. */
+  async conversationOverview(workspaceId: string, day: string): Promise<{ total: number; agent: number; bot: number }> {
+    const q = [`local_start_at=${encodeURIComponent(`${day} 00:00:00`)}`, `local_end_at=${encodeURIComponent(`${day} 23:59:59`)}`, 'timezone=8'].join('&');
+    const out = (await this.get(`${ICX_REPORT_BASE}/reports/workspaces/${encodeURIComponent(workspaceId)}/conversations/overview?${q}`, 'list')) as {
+      data?: { total_conversations?: unknown; agent_handled_conversations?: unknown; bot_only_conversations?: unknown };
+    };
+    const d = out?.data ?? {};
+    const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : NaN);
+    const total = num(d.total_conversations);
+    if (!Number.isFinite(total)) throw new IcxError('list', 'Conversation Report answer has no total_conversations');
+    return { total, agent: num(d.agent_handled_conversations) || 0, bot: num(d.bot_only_conversations) || 0 };
   }
 
   async sessionDetail(sessionId: string): Promise<unknown> {

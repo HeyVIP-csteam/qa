@@ -1,11 +1,13 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { CATEGORY_LABELS, SEVERITIES, type Permission } from '@icx/shared';
+import { CATEGORY_LABELS, SEVERITIES, businessDay, type Permission } from '@icx/shared';
 import type { AppEnv, AuthUser } from '../env';
 import { currencyScope, mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body } from '../lib/http';
 import { getQaThresholds } from './settings';
+import { getReaderConfig } from '../icx/config';
+import { daysBetween, icxCounts } from '../icx/counts';
 
 /**
  * QA Reports. Aggregate reports read the pre-aggregated daily_stats table (filled by the rule engine),
@@ -16,7 +18,7 @@ import { getQaThresholds } from './settings';
 export const reportRoutes = new Hono<AppEnv>();
 reportRoutes.use('*', requireAuth, requirePermission('reports.view'));
 
-export const REPORT_TYPES = ['daily', 'weekly', 'monthly', 'agent', 'team', 'category', 'sop', 'critical', 'repeat'] as const;
+export const REPORT_TYPES = ['daily', 'weekly', 'monthly', 'agent', 'team', 'category', 'sop', 'critical', 'repeat', 'reading'] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
 
 /** Per-agent and message-level reports need more than the summary permission. */
@@ -25,6 +27,7 @@ const NEEDS: Partial<Record<ReportType, Permission[]>> = {
   team: ['dashboard.view', 'chats.view'],
   repeat: ['dashboard.view', 'chats.view'],
   critical: ['chats.view'],
+  reading: ['chats.view'],
 };
 export function canSee(user: AuthUser, type: ReportType): boolean {
   const need = NEEDS[type];
@@ -143,6 +146,7 @@ const TITLES: Record<ReportType, string> = {
   sop: 'SOP compliance by rule',
   critical: 'Critical findings',
   repeat: 'Repeat mistakes',
+  reading: 'Reading check',
 };
 
 async function ruleTitles(db: D1Database, codes: string[]): Promise<Map<string, { title: string; severity: string; doc: string | null }>> {
@@ -408,6 +412,12 @@ reportRoutes.get('/:type', async (c) => {
     ];
     rows = results.map((r) => ({ ...r, team: r.team ?? '—', title: titles.get(r.ruleCode)?.title ?? '—', drill: { agentId: r.agentId, ruleCode: r.ruleCode } }));
     note = `Same agent broke the same rule at least ${threshold} times in the period (threshold in Settings > QA thresholds).`;
+  } else if (type === 'reading') {
+    const r = await readingCheck(c.env, user, q);
+    columns = r.columns;
+    rows = r.rows;
+    totals = r.totals;
+    note = r.note;
   }
 
   return c.json({ type, title: TITLES[type], range: { from: q.from, to: q.to }, columns, rows, totals, note, truncated, generatedAt: new Date().toISOString() });
@@ -449,3 +459,110 @@ reportRoutes.get('/', async (c) => {
   const LISTED = REPORT_TYPES.filter((t) => t !== 'weekly' && t !== 'monthly');
   return c.json({ types: LISTED.filter((t) => canSee(user, t)).map((t) => ({ type: t, title: TITLES[t] })) });
 });
+
+// ---------------------------------------------------------------- reading check
+
+/**
+ * Chats per day and currency in ICX Genie (its Conversation Report) next to what the QA system read,
+ * so missing chats show up. Read = stored chats (agent-handled, bot-only) + bot-only chats skipped on
+ * purpose; Waiting / Failed come from the reading queue. ICX counts days by its own rule, so a few
+ * chats around midnight can land on the next day.
+ */
+async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q) {
+  const db = env.DB;
+  const days = daysBetween(q.to < q.from ? q.to : q.from, q.to).slice(-31);
+  const cfg = await getReaderConfig(db);
+  const cur = currencyScope(user);
+  const keys = cfg.workspaces.map((w) => w.key).filter((k) => (!cur || cur.includes(k)) && (!q.workspace || q.workspace === k));
+  const from = days[0]!;
+  const to = days[days.length - 1]!;
+  const [icx, stored, queue] = await Promise.all([
+    icxCounts(env, days, keys),
+    db
+      .prepare(
+        `SELECT s.conversation_date AS date, s.workspace, SUM(CASE WHEN a.kind = 'bot' THEN 0 ELSE 1 END) AS agent, SUM(CASE WHEN a.kind = 'bot' THEN 1 ELSE 0 END) AS bot
+           FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
+          WHERE s.source = 'icx' AND s.conversation_date BETWEEN ?1 AND ?2 AND s.workspace IN (SELECT value FROM json_each(?3))
+          GROUP BY 1, 2`,
+      )
+      .bind(from, to, JSON.stringify(keys))
+      .all<{ date: string; workspace: string; agent: number; bot: number }>(),
+    db
+      .prepare(
+        `SELECT date(activity_ms / 1000 + 8 * 3600, 'unixepoch') AS date, workspace_key AS workspace,
+                SUM(CASE WHEN status = 'done' AND last_error LIKE 'skipped:%' THEN 1 ELSE 0 END) AS skipped,
+                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS waiting,
+                SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+           FROM icx_queue
+          WHERE activity_ms >= ?1 AND activity_ms < ?2 AND workspace_key IN (SELECT value FROM json_each(?3))
+          GROUP BY 1, 2`,
+      )
+      .bind(Date.parse(`${from}T00:00:00Z`) - 8 * 3_600_000, Date.parse(`${to}T00:00:00Z`) + 16 * 3_600_000, JSON.stringify(keys))
+      .all<{ date: string; workspace: string; skipped: number; waiting: number; failed: number }>(),
+  ]);
+  const key = (d: string, w: string) => `${d}|${w}`;
+  const icxBy = new Map(icx.counts.map((r) => [key(r.date, r.workspace), r]));
+  const storedBy = new Map(stored.results.map((r) => [key(r.date, r.workspace), r]));
+  const queueBy = new Map(queue.results.map((r) => [key(r.date, r.workspace), r]));
+  const today = businessDay();
+  const rows: Record<string, unknown>[] = [];
+  const sum = { inIcx: 0, icxAgent: 0, icxBot: 0, readAgent: 0, readBot: 0, read: 0, waiting: 0, failed: 0, missing: 0 };
+  for (const d of [...days].reverse()) {
+    for (const w of keys) {
+      const i = icxBy.get(key(d, w));
+      const s = storedBy.get(key(d, w));
+      const qu = queueBy.get(key(d, w));
+      const readAgent = s?.agent ?? 0;
+      const readBot = (s?.bot ?? 0) + (qu?.skipped ?? 0);
+      const read = readAgent + readBot;
+      const waiting = qu?.waiting ?? 0;
+      const failed = qu?.failed ?? 0;
+      if (!i && !read && !waiting && !failed) continue;
+      const gap = i ? i.total - read - waiting - failed : null;
+      // A few chats around midnight can be counted on the next day by ICX: small gaps are not missing.
+      const tolerance = i ? Math.max(3, Math.round(i.total * 0.005)) : 0;
+      const missing = gap != null && gap > tolerance ? gap : 0;
+      const result =
+        !i ? 'ICX count not available' : d === today ? (waiting > 0 || gap! > tolerance ? 'Reading (today)' : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
+      rows.push({ date: d, currency: w, inIcx: i?.total ?? null, icxAgent: i?.agent ?? null, icxBot: i?.bot ?? null, read, readAgent, readBot, waiting, failed, missing, result });
+      sum.inIcx += i?.total ?? 0;
+      sum.icxAgent += i?.agent ?? 0;
+      sum.icxBot += i?.bot ?? 0;
+      sum.read += read;
+      sum.readAgent += readAgent;
+      sum.readBot += readBot;
+      sum.waiting += waiting;
+      sum.failed += failed;
+      sum.missing += missing;
+    }
+  }
+  const columns: Column[] = [
+    { key: 'date', label: 'Date', kind: 'date' },
+    { key: 'currency', label: 'Currency', kind: 'text' },
+    { key: 'inIcx', label: 'In ICX', kind: 'int' },
+    { key: 'icxAgent', label: 'ICX agent', kind: 'int' },
+    { key: 'icxBot', label: 'ICX bot only', kind: 'int' },
+    { key: 'read', label: 'Read', kind: 'int' },
+    { key: 'readAgent', label: 'Read agent', kind: 'int' },
+    { key: 'readBot', label: 'Read bot only', kind: 'int' },
+    { key: 'waiting', label: 'Waiting', kind: 'int' },
+    { key: 'failed', label: 'Failed', kind: 'int' },
+    { key: 'missing', label: 'Missing', kind: 'int' },
+    { key: 'result', label: 'Result', kind: 'text' },
+  ];
+  // Is the reading speed enough? Chats a day in ICX (full days only) against what the reader can read.
+  const fullDays = new Set(icx.counts.filter((r) => r.date < today).map((r) => r.date)).size;
+  const perDay = fullDays ? Math.round(icx.counts.filter((r) => r.date < today).reduce((n, r) => n + r.total, 0) / fullDays) : null;
+  const capacity = cfg.sessionsPerRun * 60 * 24;
+  const parts = [
+    `Reading speed: ${cfg.sessionsPerRun} chats a minute (about ${fmt(capacity)} a day, all currencies).`,
+    perDay != null ? `ICX had about ${fmt(perDay)} chats a day in this period${perDay > capacity ? ': more than the reader can read, so chats are being missed' : ''}.` : '',
+    icx.errors.length ? `ICX counts could not be read: ${icx.errors.join('; ')}` : '',
+    icx.pending ? `${icx.pending} more day(s) are asked from ICX on the next refresh.` : '',
+    'ICX counts a chat on its own day; a few chats near midnight can appear on the next day.',
+  ];
+  return { columns, rows, totals: { date: 'Total', currency: '', ...sum, result: sum.missing ? `${fmt(sum.missing)} missing` : '' }, note: parts.filter(Boolean).join(' ') };
+}
+
+const fmt = (n: number) => n.toLocaleString('en-US');
+

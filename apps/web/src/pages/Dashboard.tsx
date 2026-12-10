@@ -297,6 +297,8 @@ export function Dashboard() {
             <StatTile icon={UserCheck} tone="amber" label="Needs review" value={fmtInt(t.review)} sub="waiting for a reviewer" />
           </div>
 
+          {can('chats.view') && can('reports.view') && <ReadingCard workspace={workspace} />}
+
           {/* Severity row */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <StatTile icon={AlertTriangle} label="Total mistakes" value={fmtInt(t.findings)} delta={<Delta now={t.findings} before={p.findings} goodWhenUp={false} kind="count" vs={vs} />} />
@@ -388,3 +390,79 @@ export function Dashboard() {
     </div>
   );
 }
+
+type ReadingRow = { date: string; currency: string; inIcx: number | null; read: number; waiting: number; failed: number; missing: number; result: string };
+
+/**
+ * Reading check on the Dashboard: chats ICX Genie counted yesterday and today against chats the QA
+ * system read, so missing chats are seen at once. Details in QA Reports → Reading check.
+ */
+function ReadingCard({ workspace }: { workspace: string }) {
+  const [rows, setRows] = useState<ReadingRow[] | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    const today = businessDay();
+    const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const qs = new URLSearchParams({ from: yesterday, to: today, ...(workspace ? { workspace } : {}) });
+    setRows(null);
+    api<{ rows: ReadingRow[]; note: string | null }>(`/reports/reading?${qs}`).then(
+      (r) => {
+        setRows(r.rows);
+        setNote(r.note);
+      },
+      () => setRows([]),
+    );
+  }, [workspace]);
+  if (rows && rows.length === 0) return null;
+  const today = businessDay();
+  const day = (d: string) => {
+    const list = (rows ?? []).filter((r) => (d === today ? r.date === today : r.date !== today));
+    return {
+      inIcx: list.some((r) => r.inIcx != null) ? list.reduce((n, r) => n + (r.inIcx ?? 0), 0) : null,
+      read: list.reduce((n, r) => n + r.read, 0),
+      waiting: list.reduce((n, r) => n + r.waiting + r.failed, 0),
+      missing: list.reduce((n, r) => n + r.missing, 0),
+    };
+  };
+  const y = day('yesterday');
+  const t = day(today);
+  const slow = note && /more than the reader can read/.test(note);
+  const Part = ({ title, v, live }: { title: string; v: ReturnType<typeof day>; live?: boolean }) => (
+    <div className="min-w-0">
+      <div className="text-xs text-slate-500">{title}</div>
+      <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+        <span>
+          In ICX <b className="text-lg font-semibold tabular-nums text-slate-900">{v.inIcx == null ? '—' : fmtInt(v.inIcx)}</b>
+        </span>
+        <span>
+          Read <b className="text-lg font-semibold tabular-nums text-slate-900">{fmtInt(v.read)}</b>
+        </span>
+        {live ? (
+          <span className="text-slate-500">{fmtInt(v.waiting)} waiting</span>
+        ) : v.missing ? (
+          <span className="rounded-md bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">{fmtInt(v.missing)} missing</span>
+        ) : v.inIcx != null ? (
+          <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">Complete</span>
+        ) : null}
+      </div>
+    </div>
+  );
+  return (
+    <Link to="/reports?type=reading" className="block rounded-xl border border-slate-200 bg-white p-4 hover:border-brand-300">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="text-sm font-semibold text-slate-800">Reading check</span>
+        <span className="text-xs text-brand-700">Details ›</span>
+      </div>
+      {rows === null ? (
+        <p className="text-sm text-slate-500">Asking ICX Genie for its chat counts…</p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Part title="Yesterday" v={y} />
+          <Part title="Today so far" v={t} live />
+        </div>
+      )}
+      {slow && <p className="mt-2 text-xs text-red-700">ICX has more chats a day than the reader can read at its current speed.</p>}
+    </Link>
+  );
+}
+
