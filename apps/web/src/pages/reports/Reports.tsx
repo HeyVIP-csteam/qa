@@ -10,6 +10,7 @@ import { CHART_SURFACE, GRID, INK_2, fmtDay, fmtInt } from '../../lib/charts';
 import { CartesianGrid, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { cn } from '../../lib/cn';
 import { exportExcel, printReport } from './export';
+import { ChatReviewModal } from '../monitoring/ChatReview';
 
 export type Kind = 'text' | 'int' | 'pct' | 'score' | 'date' | 'chat';
 export interface Column {
@@ -309,16 +310,18 @@ export function Reports() {
         {error && <Alert>{error}</Alert>}
         {data?.type === 'reading' && data.rows.length > 0 && <ReadingOverview data={data} />}
         {data?.note && <p className="text-sm text-slate-600">{data.note}</p>}
-        {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see the findings behind it, or a Failed / Review number to see only those chats.</p>}
+        {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see its findings, or click a number (Failed, Review, Mistakes, Critical, Major, Minor) to see only those. One chat opens straight away for review.</p>}
         {data && (
           <ReportTable
             data={data}
             loading={loading}
             onDrill={
               canDrill
-                ? (row, result) => {
+                ? (row, cell) => {
                     const label = String(row.name ?? row.label ?? row.ruleCode ?? row.period ?? row.agent ?? '');
-                    setDrill({ title: `${data.title}: ${label}`, filters: { ...activeFilters, ...row.drill, ...(result ? { result } : {}) } });
+                    const extra: Record<string, string> = cell === 'fail' || cell === 'review' ? { result: cell } : cell === 'critical' || cell === 'major' || cell === 'minor' ? { severity: cell } : {};
+                    const what = cell === 'fail' ? ' · Failed' : cell === 'review' ? ' · Review' : cell && cell !== 'findings' ? ` · ${cell[0]!.toUpperCase()}${cell.slice(1)}` : '';
+                    setDrill({ title: `${data.title}: ${label}${what}`, filters: { ...activeFilters, ...row.drill, ...extra } });
                   }
                 : undefined
             }
@@ -332,6 +335,16 @@ export function Reports() {
     </div>
   );
 }
+
+/** Numbers that open only their chats / findings. */
+const CLICK_CELLS: Record<string, string> = {
+  fail: 'Show the failed chats',
+  review: 'Show the chats to review',
+  findings: 'Show every finding',
+  critical: 'Show the Critical findings',
+  major: 'Show the Major findings',
+  minor: 'Show the Minor findings',
+};
 
 function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: boolean; onDrill?: (r: Row, result?: string) => void }) {
   const numeric = (k: Kind) => k === 'int' || k === 'pct' || k === 'score';
@@ -360,10 +373,10 @@ function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: bo
                     <Link to={`/monitoring/${(r[c.key] as ChatRef).chatId}?seq=${(r[c.key] as ChatRef).seq}`} className="whitespace-nowrap font-mono text-xs text-brand-700 hover:underline" onClick={(e) => e.stopPropagation()}>
                       {formatCell(r[c.key], c.kind)}
                     </Link>
-                  ) : onDrill && r.drill && (c.key === 'fail' || c.key === 'review') && Number(r[c.key]) > 0 ? (
+                  ) : onDrill && r.drill && CLICK_CELLS[c.key] && Number(r[c.key]) > 0 ? (
                     <button
                       type="button"
-                      title={c.key === 'fail' ? 'Show the failed chats' : 'Show the chats to review'}
+                      title={CLICK_CELLS[c.key]}
                       className="font-semibold text-brand-700 underline decoration-dotted underline-offset-2 hover:text-brand-900"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -422,6 +435,24 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
   const [data, setData] = useState<{ columns: Column[]; rows: Row[]; truncated: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState(filters.result ?? '');
+  // The chat opened in the review pop-up (from a link, or by itself when the list holds one chat).
+  const [open, setOpen] = useState<{ chatId: string; seq: number } | null>(null);
+  const [autoOpened, setAutoOpened] = useState(false);
+  const chats = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const r of data?.rows ?? []) {
+      const c = r.chat as ChatRef;
+      if (!seen.has(c.chatId)) seen.set(c.chatId, c.seq);
+    }
+    return [...seen.entries()].map(([chatId, seq]) => ({ chatId, seq }));
+  }, [data]);
+  useEffect(() => {
+    if (data && !autoOpened && chats.length === 1 && (view || filters.severity)) {
+      setOpen(chats[0]!);
+      setAutoOpened(true);
+    }
+  }, [data, chats, view, filters.severity, autoOpened]);
+  const openIndex = open ? chats.findIndex((c) => c.chatId === open.chatId) : -1;
   useEffect(() => {
     let live = true;
     setData(null);
@@ -437,6 +468,19 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
       live = false;
     };
   }, [filters, view]);
+  if (open) {
+    return (
+      <ChatReviewModal
+        chatId={open.chatId}
+        seq={open.seq}
+        onClose={onClose}
+        onBack={chats.length > 1 || !autoOpened ? () => setOpen(null) : undefined}
+        position={openIndex >= 0 ? { index: openIndex, total: chats.length } : undefined}
+        onPrev={openIndex > 0 ? () => setOpen(chats[openIndex - 1]!) : undefined}
+        onNext={openIndex >= 0 && openIndex < chats.length - 1 ? () => setOpen(chats[openIndex + 1]!) : undefined}
+      />
+    );
+  }
   return (
     <Modal title={title} onClose={onClose} xwide>
       <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Show">
@@ -463,7 +507,7 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
         <div className="space-y-2">
           <p className="text-sm text-slate-600">
             <span className="font-semibold text-slate-900">{data.rows.length}</span> finding{data.rows.length === 1 ? '' : 's'}
-            {data.truncated ? ' (first 500)' : ''}. Click a chat to open it at the message.
+            {data.truncated ? ' (first 500)' : ''} in <span className="font-semibold text-slate-900">{chats.length}</span> chat{chats.length === 1 ? '' : 's'}. Click a chat to review it here.
           </p>
           <div className="max-h-[62vh] overflow-auto rounded-lg border border-slate-300">
             <table className="sheet w-full min-w-[820px] border-collapse text-sm">
@@ -493,7 +537,16 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
                       <td className={cn(cell, 'whitespace-nowrap tabular-nums text-slate-700')}>{String(r.date)}</td>
                       <td className={cn(cell, 'whitespace-nowrap font-medium text-slate-900')}>{String(r.agent)}</td>
                       <td className={cn(cell, 'whitespace-nowrap')}>
-                        <Link to={`/monitoring/${chat.chatId}?seq=${chat.seq}`} className="font-mono text-xs text-brand-700 hover:underline">
+                        <Link
+                          to={`/monitoring/${chat.chatId}?seq=${chat.seq}`}
+                          title="Open the chat here to review it"
+                          className="font-mono text-xs text-brand-700 hover:underline"
+                          onClick={(e) => {
+                            if (e.metaKey || e.ctrlKey || e.shiftKey) return; // new tab as usual
+                            e.preventDefault();
+                            setOpen({ chatId: chat.chatId, seq: chat.seq });
+                          }}
+                        >
                           {chat.label}
                         </Link>
                       </td>
