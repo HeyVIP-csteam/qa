@@ -549,13 +549,14 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
         const tolerance = Math.max(3, Math.round(i.total * 0.005));
         gapAll += gap;
         tol += tolerance;
-        if (gap > tolerance) missing += gap;
+        // Today is still being read (and ICX counts chats still open): only finished days can miss chats.
+        if (gap > tolerance && d !== today) missing += gap;
       }
     }
     const read = readAgent + readBot;
     if (inIcx == null && !read && !waiting && !failed) continue;
     const result =
-      inIcx == null ? 'Asking ICX…' : d === today ? (waiting > 0 || gapAll > tol ? 'Reading (today)' : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
+      inIcx == null ? 'Asking ICX…' : d === today ? (gapAll > tol ? `Reading (today): ${fmt(gapAll)} not read yet` : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
     rows.push({ date: d, inIcx, icxAgent: inIcx == null ? null : icxAgent, icxBot: inIcx == null ? null : icxBot, read, readAgent, readBot, waiting, failed, missing, result });
     sum.inIcx += inIcx ?? 0;
     sum.icxAgent += icxAgent;

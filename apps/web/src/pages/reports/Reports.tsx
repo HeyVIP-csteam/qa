@@ -7,7 +7,7 @@ import { Alert, Button, FilterField, FilterPanel, Input, Modal, PageHeader, Sele
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { CHART_SURFACE, GRID, INK_2, fmtDay, fmtInt } from '../../lib/charts';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { CartesianGrid, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { cn } from '../../lib/cn';
 import { exportExcel, printReport } from './export';
 
@@ -498,7 +498,15 @@ function ResultTag({ text }: { text: string }) {
  * Reading check overview, laid out like ICX Genie's Conversation Report: the totals as cards, then
  * the chats of each day (ICX agent-handled and bot-only next to what the QA system read).
  */
+const SERIES = [
+  { key: 'Agent-handled (ICX)', color: '#3fa966' },
+  { key: 'Bot-only (ICX)', color: '#f5b041' },
+  { key: 'Read by QA', color: '#2563eb' },
+  { key: 'Missing', color: '#dc3c3d' },
+];
+
 function ReadingOverview({ data }: { data: ReportData }) {
+  const [hoverDay, setHoverDay] = useState<number | null>(null);
   const t = (data.totals ?? {}) as Record<string, number | null>;
   const rows = [...data.rows].reverse();
   const fullDays = rows.filter((r) => r.inIcx != null).length;
@@ -513,7 +521,7 @@ function ReadingOverview({ data }: { data: ReportData }) {
       label: 'Missing',
       value: Number(t.missing ?? 0),
       tone: Number(t.missing ?? 0) > 0 ? 'text-red-600' : 'text-emerald-600',
-      sub: Number(t.inIcx ?? 0) ? `${((Number(t.missing ?? 0) / Number(t.inIcx)) * 100).toFixed(1)}% of ICX chats` : undefined,
+      sub: Number(t.inIcx ?? 0) ? `${((Number(t.missing ?? 0) / Number(t.inIcx)) * 100).toFixed(1)}% of ICX chats · today not counted` : 'today not counted',
     },
   ];
   const chart = rows.map((r) => ({
@@ -538,17 +546,33 @@ function ReadingOverview({ data }: { data: ReportData }) {
         <div className="mb-2 text-sm font-semibold text-slate-800">Daily conversations</div>
         <div className="h-72">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chart} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={2}>
+            <LineChart
+              data={chart}
+              margin={{ top: 20, right: 16, bottom: 0, left: 0 }}
+              onMouseMove={(st: { activeTooltipIndex?: number | string | null }) => setHoverDay(st?.activeTooltipIndex == null ? null : Number(st.activeTooltipIndex))}
+              onMouseLeave={() => setHoverDay(null)}
+            >
               <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="day" tick={{ fill: INK_2, fontSize: 11 }} tickLine={false} axisLine={false} />
+              <XAxis dataKey="day" tick={{ fill: INK_2, fontSize: 11 }} tickLine={false} axisLine={false} padding={{ left: 16, right: 16 }} />
               <YAxis tick={{ fill: INK_2, fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
-              <Tooltip cursor={{ fill: 'rgba(148,163,184,0.12)' }} contentStyle={{ background: CHART_SURFACE, borderRadius: 8, fontSize: 12 }} formatter={(v) => fmtInt(Number(v))} />
+              <Tooltip content={() => null} cursor={{ stroke: INK_2, strokeDasharray: '3 3' }} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="Bot-only (ICX)" fill="#f5b041" radius={[4, 4, 0, 0]} maxBarSize={18} />
-              <Bar dataKey="Agent-handled (ICX)" fill="#3fa966" radius={[4, 4, 0, 0]} maxBarSize={18} />
-              <Bar dataKey="Read by QA" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={18} />
-              <Bar dataKey="Missing" fill="#dc3c3d" radius={[4, 4, 0, 0]} maxBarSize={18} />
-            </BarChart>
+              {SERIES.map((sr) => (
+                <Line key={sr.key} type="monotone" dataKey={sr.key} stroke={sr.color} strokeWidth={2} dot={{ r: 3, fill: sr.color, stroke: CHART_SURFACE, strokeWidth: 1 }} activeDot={{ r: 5, stroke: CHART_SURFACE, strokeWidth: 2 }} isAnimationActive={false}>
+                  {/* The numbers of a day appear on its points while the pointer is on that day. */}
+                  <LabelList
+                    dataKey={sr.key}
+                    content={(lp: { x?: number | string; y?: number | string; value?: unknown; index?: number }) =>
+                      lp.index === hoverDay && Number(lp.value) > 0 ? (
+                        <text x={Number(lp.x)} y={Number(lp.y) - 8} textAnchor="middle" fontSize={11} fontWeight={600} fill={sr.color} stroke={CHART_SURFACE} strokeWidth={3} paintOrder="stroke">
+                          {fmtInt(Number(lp.value))}
+                        </text>
+                      ) : null
+                    }
+                  />
+                </Line>
+              ))}
+            </LineChart>
           </ResponsiveContainer>
         </div>
       </div>
