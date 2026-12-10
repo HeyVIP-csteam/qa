@@ -3,17 +3,33 @@
  * are checked again with the current rules (reviewed chats keep their reviewed result).
  */
 import type { Env } from '../env';
+import { UsageGuard } from '../usage/guard';
 import { recheckChat } from './run';
 
 const KEY = 'recheck_rule_codes';
 
 const CURSOR = 'recheck_rule_cursor';
-/** Chats re-checked per run; the rest continue on the next run (about one a minute). */
+/** Chats per batch; batches continue for up to TIME_BUDGET_MS per run (the rest on the next run, a minute later). */
 const BATCH = 60;
+const TIME_BUDGET_MS = 18_000;
+const PARALLEL = 6;
 
 export async function recheckRulesIfPending(db: D1Database): Promise<void> {
+  const started = Date.now();
+  // Keeps the free D1 write allowance for reading new chats: re-checks stop while today's writes are above 70%.
+  const guard = new UsageGuard(db);
+  const limits = await guard.limits();
+  const roomFor = Math.ceil((limits.d1_rows_written.pause ?? 90_000) * 0.3);
+  for (let round = 0; round < 20 && Date.now() - started < TIME_BUDGET_MS; round++) {
+    if (!(await guard.canUse('d1_rows_written', roomFor))) return;
+    if (!(await recheckBatch(db))) return;
+  }
+}
+
+/** One batch; false when nothing is left. */
+async function recheckBatch(db: D1Database): Promise<boolean> {
   const row = await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(KEY).first<{ value: string }>();
-  if (!row?.value) return;
+  if (!row?.value) return false;
   const codes = [...new Set(row.value.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 60);
   const after = (await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(CURSOR).first<{ value: string }>())?.value ?? '';
   let results: { id: string }[] = [];
@@ -29,17 +45,18 @@ export async function recheckRulesIfPending(db: D1Database): Promise<void> {
         .bind(after, ...codes)
         .all<{ id: string }>()
     ).results;
-    for (const r of results) {
-      try {
-        await recheckChat({ DB: db } as Env, r.id);
-      } catch {
-        /* a chat that cannot be checked again keeps its result */
-      }
+    for (let i = 0; i < results.length; i += PARALLEL) {
+      await Promise.all(
+        results.slice(i, i + PARALLEL).map((r) =>
+          recheckChat({ DB: db } as Env, r.id).catch(() => undefined /* a chat that cannot be checked again keeps its result */),
+        ),
+      );
     }
   }
   if (results.length === BATCH) {
     await db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES (?1, ?2)`).bind(CURSOR, results[results.length - 1]!.id).run();
-    return;
+    return true;
   }
   await db.batch([db.prepare(`DELETE FROM icx_state WHERE key = ?1`).bind(KEY), db.prepare(`DELETE FROM icx_state WHERE key = ?1`).bind(CURSOR)]);
+  return false;
 }
