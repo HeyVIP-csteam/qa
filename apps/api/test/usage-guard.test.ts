@@ -43,7 +43,7 @@ describe('UsageGuard', () => {
     await setLimits({ ai_neurons: { warn: 100, pause: 50_000 } });
     const g = new UsageGuard(env.DB, fixedClock);
     const limits = await g.limits();
-    expect(limits.ai_neurons.pause).toBe(8_000);
+    expect(limits.ai_neurons.pause).toBe(9_000);
   });
 
   it('settles actual usage and releases unused reservations', async () => {

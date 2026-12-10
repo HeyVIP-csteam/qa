@@ -41,8 +41,8 @@ export const USAGE_DEFINITIONS: Record<UsageMetric, UsageMetricDefinition> = {
     unit: 'neurons',
     period: 'day',
     freeAllowance: 10_000,
-    defaultWarn: 5_600,
-    defaultPause: 8_000,
+    defaultWarn: 7_000,
+    defaultPause: 9_000,
     billedWhenExceeded: false,
   },
   d1_rows_written: {
@@ -51,8 +51,8 @@ export const USAGE_DEFINITIONS: Record<UsageMetric, UsageMetricDefinition> = {
     unit: 'rows',
     period: 'day',
     freeAllowance: 100_000,
-    defaultWarn: 60_000,
-    defaultPause: 80_000,
+    defaultWarn: 70_000,
+    defaultPause: 90_000,
     billedWhenExceeded: false,
   },
   d1_rows_read: {
@@ -82,7 +82,7 @@ export const USAGE_DEFINITIONS: Record<UsageMetric, UsageMetricDefinition> = {
     period: 'month',
     freeAllowance: 10 * GB,
     defaultWarn: 7 * GB,
-    defaultPause: 8 * GB,
+    defaultPause: 9 * GB,
     billedWhenExceeded: true,
   },
   r2_class_a_ops: {
@@ -91,8 +91,8 @@ export const USAGE_DEFINITIONS: Record<UsageMetric, UsageMetricDefinition> = {
     unit: 'operations',
     period: 'month',
     freeAllowance: 1_000_000,
-    defaultWarn: 600_000,
-    defaultPause: 800_000,
+    defaultWarn: 700_000,
+    defaultPause: 900_000,
     billedWhenExceeded: true,
   },
 };

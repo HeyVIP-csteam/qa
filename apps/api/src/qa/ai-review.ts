@@ -122,7 +122,7 @@ export async function autoReview(env: Env): Promise<ReviewResult & { chatId?: st
     .first<{ id: string }>();
   if (!next) return { status: 'nothing_to_review' };
   const limits = await guard.limits();
-  const keepFree = Math.ceil((limits.ai_neurons.pause ?? 8000) * AUTO_KEEP_FREE_SHARE);
+  const keepFree = Math.ceil((limits.ai_neurons.pause ?? 9000) * AUTO_KEEP_FREE_SHARE);
   const r = await reviewChat(env, next.id, null, keepFree);
   // A model error is not retried every minute: the chat can still be reviewed with the button.
   if (r.status === 'unavailable') await db.prepare(`UPDATE chat_sessions SET ai_reviewed_at = ?2 WHERE id = ?1`).bind(next.id, new Date().toISOString()).run();
