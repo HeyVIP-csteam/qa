@@ -280,6 +280,12 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
       }
       // The closing wording is not expected when the customer went silent after the welcome ("Are we still connected?" ends the chat).
       if (d.scope === 'last' && (silent || closedForNoReply(messages))) break;
+      // A sender ICX did not name (often a second agent who took over) wrote after the agent's last reply:
+      // the real closing may be there, so the closing is not judged on incomplete data.
+      if (d.scope === 'last') {
+        const lastAgentSeq = agent[agent.length - 1]!.seq;
+        if (messages.some((m) => m.seq > lastAgentSeq && m.sender === 'system' && m.senderName === 'Unknown sender' && m.content.trim().length > 15)) break;
+      }
       // "last": the closing is often split over the last two replies ("Anything else?" then a thank-you message).
       const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? agent.slice(-2) : agent;
       if (!scope.some((m) => findAny(m.content, d.phrases))) {

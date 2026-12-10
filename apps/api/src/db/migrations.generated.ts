@@ -434,5 +434,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Chats handed to a second agent: that agent's messages were stored as \"Unknown sender\" (system), so\n-- closing / sir / wait checks missed them. They are read again (after new chats, with spare capacity).\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_unknown_senders', '1');"
     ]
+  },
+  {
+    "name": "0051_closing_second_agent.sql",
+    "queries": [
+      "-- The closing check (\"anything else\") is not judged when an unnamed sender (a second agent) wrote after the\n-- agent's last reply. Unreviewed chats are checked again.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules\n WHERE status != 'retired' AND rule_type = 'required_phrase' AND json_extract(definition_json, '$.scope') = 'last'\nHAVING COUNT(*) > 0",
+      "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
+    ]
   }
 ];

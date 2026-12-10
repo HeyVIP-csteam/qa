@@ -200,3 +200,14 @@ describe('sir in any language', () => {
     expect(run('Ok')).toBe(1);
   });
 });
+
+describe('closing with an unnamed second agent', () => {
+  it('is not judged on the welcome', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string, senderName = sender) => ({ seq, sender, senderName, content, sentAt: `2026-12-10T05:2${seq % 10}:00Z` });
+    const rule = { id: 'c', ruleCode: 'SOP-F1-002', title: 'Ask "anything else" before closing', sopDefined: true, category: 'missing_closing', severity: 'minor', ruleType: 'required_phrase', definition: { phrases: ['anything else'], scope: 'last' }, recommendedReply: null };
+    const chat = [m(1, 'customer', 'Bonus'), m(2, 'agent', 'Hello sir, welcome to live chat'), m(3, 'customer', 'Cancel my bonus'), m(4, 'system', 'Sir, kya hm aapki kuch aur madad kar sakty hain?', 'Unknown sender')];
+    expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(0);
+    expect(evaluateChat([rule] as never, chat.slice(0, 3) as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(1);
+  });
+});
