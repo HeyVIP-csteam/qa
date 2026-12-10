@@ -336,5 +336,19 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Pictures are only shown, never read: text read from pictures earlier is removed.\nDELETE FROM media_texts WHERE kind = 'image';"
     ]
+  },
+  {
+    "name": "0037_wait_phrases.sql",
+    "queries": [
+      "-- \"Tell the customer to wait while checking\": asking for a moment in other words counts too\n-- (\"please give us a moment\", \"let me check\", \"thoda wait kijiye\" …).\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json,\n         '$.steps[0].phrases', json('[\"please wait\",\"kindly wait\",\"wait a moment\",\"one moment\",\"give me a moment\",\"allow me a moment\",\"checking\",\"give us a moment\",\"allow us a moment\",\"a moment please\",\"moment please\",\"just a moment\",\"a few moments\",\"few minutes\",\"a minute\",\"a second\",\"give me a minute\",\"give us a minute\",\"hold on\",\"please hold\",\"bear with\",\"let me check\",\"let us check\",\"i will check\",\"i''ll check\",\"we will check\",\"we''ll check\",\"i am checking\",\"we are checking\",\"checking this\",\"check this for you\",\"check it for you\",\"checking for you\",\"please stay connected\",\"thoda wait\",\"wait kijiye\",\"wait karein\",\"wait kare\",\"wait kariye\",\"ek minute\",\"ek second\",\"thoda time\",\"kuch der\",\"intezar\",\"intezaar\",\"ruko\",\"check kar raha\",\"check kar rahi\",\"check karta\",\"check karti\",\"check karke\",\"konchem wait\",\"wait cheyandi\",\"check chestha\",\"check chesta\"]'),\n         '$.notMistakeWhen', 'The agent asked the player to wait in any words or language (e.g. \"please give us a moment\", \"let me check\", \"thoda wait kijiye\"). \"Thank you for your patience\" said only as a polite closing, without the agent going away to check.'),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE rule_type = 'sequence' AND status != 'retired' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F1-009' OR lower(title) LIKE 'tell the customer to wait%')",
+      "INSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' ||\n            COALESCE((SELECT group_concat(DISTINCT rule_code) FROM sop_rules WHERE rule_type = 'sequence' AND status != 'retired'\n                       AND (rule_code = 'SOP-F1-009' OR lower(title) LIKE 'tell the customer to wait%')), 'SOP-F1-009'), ',')"
+    ]
+  },
+  {
+    "name": "0038_no_immediately.sql",
+    "queries": [
+      "-- \"Do not promise withdrawal time\": the single word \"immediately\" is too common (\"credited immediately\n-- once received\" is not a promise of time), so it is no longer a forbidden word.\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json, '$.phrases',\n         (SELECT json_group_array(value) FROM json_each(sop_rules.definition_json, '$.phrases') WHERE lower(trim(value)) <> 'immediately')),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE rule_type = 'forbidden_phrase' AND status != 'retired' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F1-019' OR lower(title) LIKE 'do not promise withdrawal time%')\n   AND EXISTS (SELECT 1 FROM json_each(sop_rules.definition_json, '$.phrases') WHERE lower(trim(value)) = 'immediately')\n   AND (SELECT COUNT(*) FROM json_each(sop_rules.definition_json, '$.phrases') WHERE lower(trim(value)) <> 'immediately') > 0",
+      "INSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' ||\n            COALESCE((SELECT group_concat(DISTINCT rule_code) FROM sop_rules WHERE rule_type = 'forbidden_phrase' AND status != 'retired'\n                       AND (rule_code = 'SOP-F1-019' OR lower(title) LIKE 'do not promise withdrawal time%')), 'SOP-F1-019'), ',')"
+    ]
   }
 ];

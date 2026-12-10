@@ -114,3 +114,17 @@ describe('closing after no reply', () => {
     expect(evaluateChat([close] as never, answered as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(1);
   });
 });
+
+describe('wait while checking', () => {
+  it('counts "please give us a moment" as asking to wait', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-10T04:4${seq % 10}:00Z` });
+    const steps = [
+      { label: 'Ask the customer to wait', phrases: ['please wait', 'give us a moment', 'let me check'] },
+      { label: 'Come back after checking', phrases: ['thank you for your patience'] },
+    ];
+    const rule = { id: 'r', ruleCode: 'SOP-F1-009', title: 'Tell the customer to wait while checking', sopDefined: true, category: 'poor_customer_handling', severity: 'minor', ruleType: 'sequence', definition: { steps }, recommendedReply: null };
+    const chat = [m(1, 'customer', 'paisa nahi aaya'), m(2, 'agent', 'Sir, please give us a moment. I’ll check this for you.'), m(3, 'agent', 'We thank you for your patience and understanding!')];
+    expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
+  });
+});
