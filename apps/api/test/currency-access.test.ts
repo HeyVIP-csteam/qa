@@ -39,6 +39,18 @@ describe('currency access', () => {
     expect(agents.agents.map((a) => a.id)).toEqual(['agent-cinr']);
   });
 
+  it('the dashboard filters by currency', async () => {
+    const sa = await loginAs('super_admin');
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR REPLACE INTO daily_stats (date, team_id, agent_id, chats, pass) VALUES ('2026-12-01', 'team-cinr', 'agent-cinr', 5, 5)`),
+      env.DB.prepare(`INSERT OR REPLACE INTO daily_stats (date, team_id, agent_id, chats, pass) VALUES ('2026-12-01', 'team-cpkr', 'agent-cpkr', 7, 7)`),
+    ]);
+    const get = async (qs: string) => ((await (await req(sa.cookie, `/api/dashboard?from=2026-12-01&to=2026-12-01${qs}`)).json()) as { totals: { chats: number } }).totals.chats;
+    const all = await get('');
+    expect(await get('&workspace=INR')).toBe(all - 7);
+    expect(await get('&workspace=PKR')).toBe(all - 5);
+  });
+
   it('the owner and accounts given both currencies see everything', async () => {
     for (const cookie of [(await loginAs('super_admin')).cookie, (await loginWith('qa_manager', ['INR', 'PKR'])).cookie, (await loginWith('qa_manager', null)).cookie]) {
       const list = (await (await req(cookie, '/api/chats?q=Agent%20c')).json()) as { chats: { id: string }[] };

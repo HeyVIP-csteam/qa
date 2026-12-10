@@ -70,6 +70,8 @@ dashboardRoutes.get('/', requirePermission('dashboard.view', 'dashboard.view_sum
       from: ymd.default(addDays(today, -29)),
       to: ymd.default(today),
       teamId: z.string().max(64).optional(),
+      /** Currency = ICX workspace of the agent's team (INR, PKR). */
+      workspace: z.string().max(16).optional(),
       agentId: z.string().max(64).optional(),
     })
     .parse(c.req.query());
@@ -88,6 +90,10 @@ dashboardRoutes.get('/', requirePermission('dashboard.view', 'dashboard.view_sum
   if (q.teamId) {
     extra.push(q.teamId);
     where.push(`team_id = ?${2 + extra.length}`);
+  }
+  if (q.workspace) {
+    extra.push(q.workspace);
+    where.push(`team_id IN (SELECT id FROM teams WHERE workspace = ?${2 + extra.length})`);
   }
   const allowed = currencyScope(user);
   if (allowed) {

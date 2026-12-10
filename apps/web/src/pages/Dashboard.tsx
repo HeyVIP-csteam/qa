@@ -184,28 +184,30 @@ export function Dashboard() {
   const { user, can } = useAuth();
   const [range, setRange] = useState({ from: today(), to: today() });
   const [trend, setTrend] = useState<DashboardData['trend'] | null>(null);
-  const [teamId, setTeamId] = useState('');
+  const [workspace, setWorkspace] = useState('');
   const [agentId, setAgentId] = useState('');
-  const [draft, setDraft] = useState({ from: today(), to: today(), teamId: '', agentId: '' });
+  const [draft, setDraft] = useState({ from: today(), to: today(), workspace: '', agentId: '' });
   const apply = (next: typeof draft) => {
     setDraft(next);
     setRange({ from: next.from, to: next.to });
-    setTeamId(next.teamId);
+    setWorkspace(next.workspace);
     setAgentId(next.agentId);
   };
-  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
+  const [teams, setTeams] = useState<{ id: string; name: string; workspace: string | null }[]>([]);
+  // Currencies = the ICX workspaces of the teams this account can see (INR, PKR).
+  const currencies = useMemo(() => [...new Set(teams.map((t) => t.workspace).filter((w): w is string => !!w))].sort(), [teams]);
   const [agentList, setAgentList] = useState<{ id: string; name: string; teamId: string | null }[]>([]);
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'chats', asc: false });
 
   useEffect(() => {
-    api<{ teams: { id: string; name: string }[] }>('/teams').then((r) => setTeams(r.teams), () => undefined);
+    api<{ teams: { id: string; name: string; workspace: string | null }[] }>('/teams').then((r) => setTeams(r.teams), () => undefined);
     if (can('dashboard.view')) api<{ agents: { id: string; name: string; teamId: string | null }[] }>('/agents?kind=agent').then((r) => setAgentList(r.agents), () => undefined);
   }, [can]);
 
   useEffect(() => {
-    const qs = new URLSearchParams({ from: range.from, to: range.to, ...(teamId ? { teamId } : {}), ...(agentId ? { agentId } : {}) });
+    const qs = new URLSearchParams({ from: range.from, to: range.to, ...(workspace ? { workspace } : {}), ...(agentId ? { agentId } : {}) });
     setError(null);
     api<DashboardData>(`/dashboard?${qs}`).then(
       (d) => {
@@ -215,10 +217,10 @@ export function Dashboard() {
     );
     // A single day has no trend of its own: the charts show the 7 days up to it.
     if (range.from === range.to) {
-      const t = new URLSearchParams({ from: shiftDay(range.to, -6), to: range.to, ...(teamId ? { teamId } : {}), ...(agentId ? { agentId } : {}) });
+      const t = new URLSearchParams({ from: shiftDay(range.to, -6), to: range.to, ...(workspace ? { workspace } : {}), ...(agentId ? { agentId } : {}) });
       api<DashboardData>(`/dashboard?${t}`).then((d) => setTrend(d.trend), () => setTrend(null));
     } else setTrend(null);
-  }, [range, teamId, agentId]);
+  }, [range, workspace, agentId]);
 
   const singleDay = range.from === range.to;
   const which = presetOf(range);
@@ -240,7 +242,7 @@ export function Dashboard() {
     <div className="space-y-6 p-8">
       <PageHeader
         title="Dashboard"
-        description={`${singleDay ? longDay(range.from) : `${longDay(range.from)} – ${longDay(range.to)}`} · ${user?.role === 'team_leader' ? 'your team only' : 'all teams'} · dates in GMT+8`}
+        description={`${singleDay ? longDay(range.from) : `${longDay(range.from)} – ${longDay(range.to)}`} · ${user?.role === 'team_leader' ? 'your team only' : workspace || (currencies.length === 1 ? currencies[0] : 'all currencies')} · dates in GMT+8`}
       />
 
       {/* Filters: labelled fields, applied as soon as one changes */}
@@ -248,13 +250,13 @@ export function Dashboard() {
         <FilterField label="Period">
           <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => apply({ ...draft, ...r })} />
         </FilterField>
-        {teams.length > 1 && (
-          <FilterField label="Team">
-            <Select value={draft.teamId} onChange={(e) => apply({ ...draft, teamId: e.target.value, agentId: '' })}>
-              <option value="">All teams</option>
-              {teams.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
+        {currencies.length > 1 && (
+          <FilterField label="Currency">
+            <Select value={draft.workspace} onChange={(e) => apply({ ...draft, workspace: e.target.value, agentId: '' })}>
+              <option value="">All currencies</option>
+              {currencies.map((w) => (
+                <option key={w} value={w}>
+                  {w}
                 </option>
               ))}
             </Select>
@@ -265,7 +267,7 @@ export function Dashboard() {
             <Select value={draft.agentId} onChange={(e) => apply({ ...draft, agentId: e.target.value })}>
               <option value="">All agents</option>
               {agentList
-                .filter((a) => !draft.teamId || a.teamId === draft.teamId)
+                .filter((a) => !draft.workspace || teams.some((t) => t.id === a.teamId && t.workspace === draft.workspace))
                 .map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
