@@ -442,6 +442,9 @@ export const WORKFLOW_BOT_NAME = 'Workflow bot (no agent)';
 export class SkipChat extends Error {}
 
 /** Read one chat's history and turn it into the stored shape. */
+/** Unresolved senders that may be the customer or a bot, so they are never taken as an agent. */
+const HELD_BACK = new Set(['unresolved:customer-metadata-unresolved', 'unresolved:bot-id-with-human-metadata', 'unresolved:not-an-object']);
+
 export async function readOne(
   client: IcxClient,
   sessionId: string,
@@ -505,7 +508,14 @@ export async function readOne(
     .map((m) => ({ m, t: extractTime(m) }))
     .filter((x): x is { m: unknown; t: number } => x.t != null)
     .sort((a, b) => a.t - b.t)
-    .map(({ m, t }) => ({ m, t, ...senderTypeFor(session, m, agentIds) }));
+    .map(({ m, t }) => ({ m, t, ...senderTypeFor(session, m, agentIds) }))
+    // A human sender with an ID that is not the customer's and not a bot, writing real text, is an agent
+    // (typically the agent who had the chat before a transfer, or the one who took it over).
+    .map((x) =>
+      x.unresolved && !HELD_BACK.has(x.rule) && plainText(extractText(x.m)).trim()
+        ? { ...x, sender: 'agent' as const, unresolved: false, rule: 'other-agent-id' }
+        : x,
+    );
   let agentId = meta.assignee;
   if (!agentId) {
     const counts = new Map<string, number>();
@@ -527,6 +537,20 @@ export async function readOne(
   }
   if (agentId && agentName && agentName !== names.get(agentId)) learned.set(agentId, agentName);
   if (!agentName) agentName = `Agent ${agentId.slice(0, 8)}`;
+  // Names of other agents in the chat that we do not know yet (at most 2 lookups per chat).
+  let lookups = 0;
+  for (const x of typed) {
+    if (x.sender !== 'agent' || senderName(x.m)) continue;
+    const id = actorIds(x.m)[0] ?? '';
+    if (!id || id === agentId || names.has(id) || learned.has(id) || lookups >= 2) continue;
+    lookups++;
+    try {
+      const n = await client.userName(id);
+      if (n) learned.set(id, n);
+    } catch (e) {
+      if (e instanceof IcxError && e.kind === 'budget') throw e;
+    }
+  }
 
   let unresolved = 0;
   const messages = typed.map((x) => {
@@ -540,7 +564,7 @@ export async function readOne(
     const body = textPart && !textPart.includes(media?.url ?? '\u0000') ? (mediaPart ? `${textPart}\n${mediaPart}` : textPart) : mediaPart || textPart || attachmentLabel(x.m);
     const text = form ? `📋 Form submitted\n${form}` : x.sender === 'customer' && isMenuChoice(x.m) && body ? `🔘 ${body}` : body;
     const name =
-      x.sender === 'agent' ? senderName(x.m) || names.get(actorIds(x.m)[0] ?? '') || agentName
+      x.sender === 'agent' ? senderName(x.m) || names.get(actorIds(x.m)[0] ?? '') || learned.get(actorIds(x.m)[0] ?? '') || agentName
       : x.sender === 'bot' ? meta.bot || 'Bot'
       : x.sender === 'workflow' ? 'Workflow'
       : x.sender === 'customer' ? 'Customer'
