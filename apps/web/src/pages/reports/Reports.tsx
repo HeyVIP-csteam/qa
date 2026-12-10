@@ -181,6 +181,12 @@ export function Reports() {
   const canDrill = can('chats.view');
   const draftTeams = teams.filter((t) => !draft.workspace || t.workspace === draft.workspace);
   const upd = (patch: Partial<Filters>) => setDraft({ ...draft, ...patch });
+  // A list or the period applies at once (the report is worked out again); typed search waits for "Search" / Enter.
+  const pick = (patch: Partial<Filters>) => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    set(next as unknown as Record<string, string>);
+  };
   const selectCls = 'h-9 rounded-md border border-slate-300 bg-white px-2 text-sm';
 
   return (
@@ -231,10 +237,10 @@ export function Reports() {
           </FilterField>
           )}
           <FilterField label="Period">
-            <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => upd(r)} />
+            <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => pick(r)} />
           </FilterField>
           <FilterField label="Currency">
-            <Select value={draft.workspace} onChange={(e) => upd({ workspace: e.target.value, teamId: '', agentId: '' })}>
+            <Select value={draft.workspace} onChange={(e) => pick({ workspace: e.target.value, teamId: '', agentId: '' })}>
               <option value="">All currencies</option>
               {options.currencies.map((w) => (
                 <option key={w} value={w}>
@@ -245,7 +251,7 @@ export function Reports() {
           </FilterField>
 {type !== 'reading' && (
           <FilterField label="Team">
-            <Select value={draft.teamId} onChange={(e) => upd({ teamId: e.target.value, agentId: '' })}>
+            <Select value={draft.teamId} onChange={(e) => pick({ teamId: e.target.value, agentId: '' })}>
               <option value="">All teams</option>
               {draftTeams.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -257,7 +263,7 @@ export function Reports() {
           )}
           {shown('severity') && (
             <FilterField label="Severity">
-              <Select value={draft.severity} onChange={(e) => upd({ severity: e.target.value })}>
+              <Select value={draft.severity} onChange={(e) => pick({ severity: e.target.value })}>
                 <option value="">All severities</option>
                 {Object.entries(SEVERITY_TEXT).map(([v, l]) => (
                   <option key={v} value={v}>
@@ -269,7 +275,7 @@ export function Reports() {
           )}
           {shown('category') && (
             <FilterField label="Mistake category">
-              <Select value={draft.category} onChange={(e) => upd({ category: e.target.value })}>
+              <Select value={draft.category} onChange={(e) => pick({ category: e.target.value })}>
                 <option value="">All categories</option>
                 {options.categories.map((x) => (
                   <option key={x.id} value={x.id}>
@@ -281,7 +287,7 @@ export function Reports() {
           )}
           {shown('review') && (
             <FilterField label="Human review">
-              <Select value={draft.review} onChange={(e) => upd({ review: e.target.value })}>
+              <Select value={draft.review} onChange={(e) => pick({ review: e.target.value })}>
                 <option value="">All</option>
                 {Object.entries(REVIEW_TEXT).map(([v, l]) => (
                   <option key={v} value={v}>
@@ -293,7 +299,7 @@ export function Reports() {
           )}
           {shown('ruleCode') && (
             <FilterField label="SOP rule">
-              <Select value={draft.ruleCode} onChange={(e) => upd({ ruleCode: e.target.value })}>
+              <Select value={draft.ruleCode} onChange={(e) => pick({ ruleCode: e.target.value })}>
                 <option value="">All rules</option>
                 {options.rules.map((r) => (
                   <option key={r.code} value={r.code}>
