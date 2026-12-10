@@ -9,7 +9,7 @@ const KEY = 'recheck_rule_codes';
 
 const CURSOR = 'recheck_rule_cursor';
 /** Chats re-checked per run; the rest continue on the next run (about one a minute). */
-const BATCH = 30;
+const BATCH = 60;
 
 export async function recheckRulesIfPending(db: D1Database): Promise<void> {
   const row = await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(KEY).first<{ value: string }>();

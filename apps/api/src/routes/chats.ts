@@ -258,9 +258,30 @@ export function humanState(reviews: ReviewRow[]): { decision: 'confirmed' | 'rej
 
 chatRoutes.get('/:id', async (c) => {
   const user = mustUser(c.get('user'));
-  const s = await loadSession(c.env.DB, user, c.req.param('id'));
+  let s = await loadSession(c.env.DB, user, c.req.param('id'));
   // All reads of the page at once (one round trip for the chat's rows, the rules in parallel).
-  const rulesP = latestRuleSet(c.env.DB);
+  let rulesP = latestRuleSet(c.env.DB);
+  // Checked with older rules and nobody has reviewed it yet: checked again with the current SOP now,
+  // so an opened chat always shows the current result (no "Re-check" click needed).
+  const current = await rulesP;
+  if (
+    current &&
+    current.rules.length > 0 &&
+    s.qa_status !== 'pending' &&
+    s.rule_set_version != null &&
+    s.rule_set_version !== current.version &&
+    s.reviewed_at == null &&
+    s.human_status == null &&
+    !(await c.env.DB.prepare(`SELECT 1 FROM qa_reviews WHERE session_id = ?1 AND finding_id IS NOT NULL LIMIT 1`).bind(s.id).first())
+  ) {
+    try {
+      await recheckChat(c.env, s.id);
+      s = await loadSession(c.env.DB, user, s.id);
+      rulesP = Promise.resolve(current);
+    } catch {
+      /* shown as it was; the background pass tries again */
+    }
+  }
   const [findings, reviews, media] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT f.*, v.verdict AS ai_verdict, v.reason AS ai_reason FROM qa_findings f LEFT JOIN ai_finding_reviews v ON v.finding_id = f.id

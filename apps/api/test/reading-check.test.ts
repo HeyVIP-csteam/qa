@@ -114,3 +114,20 @@ describe('SOP corrected: unreviewed chats are checked again', () => {
     expect(v?.value.split(',')).toContain('GEN-950');
   });
 });
+
+describe('opening a chat checked with older rules', () => {
+  it('is checked again with the current SOP when nobody reviewed it', async () => {
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE chat_sessions SET qa_status = 'review', rule_set_version = 1, finding_count = 1, reviewed_at = NULL, human_status = NULL WHERE id = 'rc-2'`),
+      env.DB.prepare(
+        `INSERT INTO qa_findings (id, session_id, message_seq, rule_code, category, severity, finding_type, confidence, reason, rule_set_version)
+         VALUES ('rc-old-f', 'rc-2', 1, 'SOP-GONE-001', 'sop_violation', 'major', 'potential', 0.7, 'old rule', 1)`,
+      ),
+    ]);
+    const { cookie } = await loginAs('super_admin');
+    const d = (await (await req(cookie, '/api/chats/rc-2')).json()) as { ai: { ruleSetVersion: number }; findings: { ruleCode: string }[] };
+    const latest = await env.DB.prepare(`SELECT MAX(version) AS v FROM rule_sets`).first<{ v: number }>();
+    expect(d.ai.ruleSetVersion).toBe(latest!.v);
+    expect(d.findings.map((f) => f.ruleCode)).not.toContain('SOP-GONE-001');
+  });
+});
