@@ -309,16 +309,16 @@ export function Reports() {
         {error && <Alert>{error}</Alert>}
         {data?.type === 'reading' && data.rows.length > 0 && <ReadingOverview data={data} />}
         {data?.note && <p className="text-sm text-slate-600">{data.note}</p>}
-        {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see the findings behind it and open each chat at the message.</p>}
+        {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see the findings behind it, or a Failed / Review number to see only those chats.</p>}
         {data && (
           <ReportTable
             data={data}
             loading={loading}
             onDrill={
               canDrill
-                ? (row) => {
+                ? (row, result) => {
                     const label = String(row.name ?? row.label ?? row.ruleCode ?? row.period ?? row.agent ?? '');
-                    setDrill({ title: `${data.title}: ${label}`, filters: { ...activeFilters, ...row.drill } });
+                    setDrill({ title: `${data.title}: ${label}`, filters: { ...activeFilters, ...row.drill, ...(result ? { result } : {}) } });
                   }
                 : undefined
             }
@@ -333,7 +333,7 @@ export function Reports() {
   );
 }
 
-function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: boolean; onDrill?: (r: Row) => void }) {
+function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: boolean; onDrill?: (r: Row, result?: string) => void }) {
   const numeric = (k: Kind) => k === 'int' || k === 'pct' || k === 'score';
   return (
     <div className={cn('overflow-x-auto rounded-xl border border-slate-200 bg-white', loading && 'opacity-60')}>
@@ -360,6 +360,18 @@ function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: bo
                     <Link to={`/monitoring/${(r[c.key] as ChatRef).chatId}?seq=${(r[c.key] as ChatRef).seq}`} className="whitespace-nowrap font-mono text-xs text-brand-700 hover:underline" onClick={(e) => e.stopPropagation()}>
                       {formatCell(r[c.key], c.kind)}
                     </Link>
+                  ) : onDrill && r.drill && (c.key === 'fail' || c.key === 'review') && Number(r[c.key]) > 0 ? (
+                    <button
+                      type="button"
+                      title={c.key === 'fail' ? 'Show the failed chats' : 'Show the chats to review'}
+                      className="font-semibold text-brand-700 underline decoration-dotted underline-offset-2 hover:text-brand-900"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDrill(r, c.key);
+                      }}
+                    >
+                      {formatCell(r[c.key], c.kind)}
+                    </button>
                   ) : c.key === 'result' && data.type === 'reading' ? (
                     <ResultTag text={String(r[c.key] ?? '')} />
                   ) : (
@@ -399,14 +411,52 @@ const SEVERITY_PILL: Record<string, string> = {
   opportunity_for_improvement: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
 };
 
+/** Views of a drill-down: every finding, or only the findings of chats with a given result. */
+const DRILL_VIEWS: { key: string; label: string; help: string }[] = [
+  { key: '', label: 'All findings', help: 'Every finding, Minor included' },
+  { key: 'fail', label: 'Failed chats', help: 'Chats that failed: a confirmed Critical or 2+ confirmed Major findings' },
+  { key: 'review', label: 'Review chats', help: 'Chats a person should look at' },
+];
+
 function DrillModal({ title, filters, onClose }: { title: string; filters: Record<string, string>; onClose: () => void }) {
   const [data, setData] = useState<{ columns: Column[]; rows: Row[]; truncated: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState(filters.result ?? '');
   useEffect(() => {
-    api<{ columns: Column[]; rows: Row[]; truncated: boolean }>(`/reports/findings?${new URLSearchParams(filters).toString()}`).then(setData, (e) => setError(errorMessage(e)));
-  }, [filters]);
+    let live = true;
+    setData(null);
+    setError(null);
+    const f: Record<string, string> = { ...filters };
+    delete f.result;
+    if (view) f.result = view;
+    api<{ columns: Column[]; rows: Row[]; truncated: boolean }>(`/reports/findings?${new URLSearchParams(f).toString()}`).then(
+      (d) => live && setData(d),
+      (e) => live && setError(errorMessage(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [filters, view]);
   return (
     <Modal title={title} onClose={onClose} xwide>
+      <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Show">
+        {DRILL_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            role="tab"
+            aria-selected={view === v.key}
+            title={v.help}
+            onClick={() => setView(v.key)}
+            className={cn(
+              'rounded-md border px-3 py-1.5 text-sm font-medium',
+              view === v.key ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+            )}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
       {error && <Alert>{error}</Alert>}
       {!data && !error && <p className="text-sm text-slate-500">Loading…</p>}
       {data && (

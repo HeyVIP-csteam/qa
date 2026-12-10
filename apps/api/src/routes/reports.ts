@@ -67,6 +67,7 @@ const query = z.object({
   category: z.string().max(60).optional(),
   review: z.enum(REVIEW_FILTERS).optional(),
   ruleCode: z.string().max(60).optional(),
+  result: z.enum(['fail', 'review', 'pass']).optional(),
 });
 type Q = z.infer<typeof query>;
 
@@ -191,6 +192,8 @@ function findingsWhere(user: AuthUser, q: Q & Drill) {
   if (q.ruleCode) add('f.rule_code = ?', q.ruleCode);
   if (q.category) add('f.category = ?', q.category);
   if (q.severity) add('f.severity = ?', q.severity);
+  const result = (q as { result?: string }).result;
+  if (result) add('s.qa_status = ?', result);
   const review = (q as { review?: string }).review;
   if (review === 'not_reviewed') where.push(`${LATEST_DECISION} IS NULL`);
   else if (review) add(`${LATEST_DECISION} = ?`, review);
