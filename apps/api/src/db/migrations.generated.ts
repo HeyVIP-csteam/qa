@@ -330,5 +330,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- Chats queued by \"Read missing chats\" are read after new chats, and only with spare daily capacity.\nALTER TABLE icx_queue ADD COLUMN low_priority INTEGER NOT NULL DEFAULT 0",
       "CREATE INDEX IF NOT EXISTS idx_icx_queue_order ON icx_queue (status, low_priority, activity_ms)"
     ]
+  },
+  {
+    "name": "0036_no_picture_reading.sql",
+    "queries": [
+      "-- Pictures are only shown, never read: text read from pictures earlier is removed.\nDELETE FROM media_texts WHERE kind = 'image';"
+    ]
   }
 ];

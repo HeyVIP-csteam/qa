@@ -138,34 +138,31 @@ describe('broken translations', () => {
   });
 });
 
-describe('reading pictures and voice messages (on request)', () => {
-  it('only reads links that are in the chat', async () => {
+describe('voice messages (on request); pictures are never read', () => {
+  it('pictures cannot be read, and only voice links that are in the chat', async () => {
     const { cookie } = await loginAs('qa_manager');
-    const r = await req(cookie, '/api/chats/tr-1/media-text', { method: 'POST', json: { url: 'https://evil.test/x.png', kind: 'image' } });
+    const pic = await req(cookie, '/api/chats/tr-1/media-text', { method: 'POST', json: { url: 'https://cdn.test/x.png', kind: 'image' } });
+    expect(pic.status).toBe(422);
+    const r = await req(cookie, '/api/chats/tr-1/media-text', { method: 'POST', json: { url: 'https://evil.test/x.ogg', kind: 'voice' } });
     expect(r.status).toBe(404);
     expect(((await r.json()) as { error: string }).error).toBe('MEDIA_NOT_IN_CHAT');
   });
 
-  it('reads a picture and a voice message through the usage guard', async () => {
-    const { readPicture, transcribeVoice, PICTURE_MODEL, VOICE_MODEL } = await import('../src/usage/media');
+  it('transcribes a voice message through the usage guard', async () => {
+    const { transcribeVoice, VOICE_MODEL } = await import('../src/usage/media');
     const { UsageGuard } = await import('../src/usage/guard');
     const seen: string[] = [];
     const ai = {
-      async run(model: string, input: Record<string, unknown>) {
+      async run(model: string) {
         seen.push(model);
-        if (model === VOICE_MODEL) return { text: 'mera withdrawal pending hai' };
-        expect(JSON.stringify(input)).toContain('data:image/png;base64,');
-        return { response: 'Withdrawal ID 12345\nStatus: Pending\nSummary: withdrawal record, status pending' };
+        return { text: 'mera withdrawal pending hai' };
       },
     };
     const guard = new UsageGuard(env.DB);
-    const pic = await readPicture(ai, guard, { bytes: new Uint8Array([137, 80, 78, 71]), mime: 'image/png' }, { userId: 'u1' });
-    expect(pic).toMatchObject({ status: 'translated', text: expect.stringContaining('Status: Pending') });
     const voice = await transcribeVoice(ai, guard, new Uint8Array(1000), { userId: 'u1' });
     expect(voice).toMatchObject({ status: 'translated', text: 'mera withdrawal pending hai' });
-    expect(seen).toEqual([PICTURE_MODEL, VOICE_MODEL]);
-    mode = 'quota';
-    const paused = await readPicture({ run: async () => { throw new Error('3036: daily neurons exceeded'); } }, guard, { bytes: new Uint8Array(4), mime: 'image/png' }, { userId: 'u1' });
+    expect(seen).toEqual([VOICE_MODEL]);
+    const paused = await transcribeVoice({ run: async () => { throw new Error('3036: daily neurons exceeded'); } }, guard, new Uint8Array(4), { userId: 'u1' });
     expect(paused.status).toBe('paused');
   });
 });

@@ -36,7 +36,7 @@ const MESSAGES: Record<string, string> = {
   CURRENCY_NOT_ALLOWED: 'You can only give currencies that you can see yourself.',
   MEDIA_NOT_IN_CHAT: 'This picture or voice message is not in this chat.',
   MEDIA_UNREADABLE: 'The file could not be downloaded from ICX.',
-  MEDIA_TOO_LARGE: 'The file is too large to read (pictures up to 4 MB, voice messages up to 8 MB).',
+  MEDIA_TOO_LARGE: 'The voice message is too large to transcribe (up to 8 MB).',
   MEDIA_READ_FAILED: 'The AI could not read this file.',
   PERIOD_INVALID: 'Choose an end time after the start time, at most 7 days later.',
   INTERNAL_ERROR: 'Something went wrong on the server. Try again in a moment; if it keeps happening, tell an administrator.',

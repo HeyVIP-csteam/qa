@@ -6,7 +6,7 @@ import { currencyScope, mustUser, requireAuth, requirePermission, teamScope } fr
 import { HttpError, body } from '../lib/http';
 import { UsageGuard } from '../usage/guard';
 import { isInLanguage, looksBroken, translateMessage } from '../usage/ai';
-import { readPicture, transcribeVoice } from '../usage/media';
+import { transcribeVoice } from '../usage/media';
 import { TRANSLATION_TARGETS, getTranslationSettings } from './settings';
 
 /**
@@ -139,18 +139,17 @@ translateRoutes.post('/:id/translate', ...guardMw, async (c) => {
   });
 });
 
-// ---------------------------------------------------------------- pictures and voice messages
+// ---------------------------------------------------------------- voice messages
 
-const MAX_PICTURE_BYTES = 4 * 1024 * 1024;
 const MAX_VOICE_BYTES = 8 * 1024 * 1024;
 
 /**
- * "Read text" on a picture or "Transcribe" on a voice message. Only links that are in this chat
+ * "Transcribe" on a voice message (pictures are only shown, never read). Only links that are in this chat
  * are fetched (never any other address); the result is kept, so each one is read once.
  */
 translateRoutes.post('/:id/media-text', ...guardMw, async (c) => {
   const user = mustUser(c.get('user'));
-  const input = await body(c, z.object({ url: z.string().url().startsWith('https://').max(1000), kind: z.enum(['image', 'voice']) }));
+  const input = await body(c, z.object({ url: z.string().url().startsWith('https://').max(1000), kind: z.literal('voice') }));
   const db = c.env.DB;
   const chat = await loadChat(db, user, c.req.param('id'));
   const marker = `[${input.kind}] ${input.url}`;
@@ -166,7 +165,7 @@ translateRoutes.post('/:id/media-text', ...guardMw, async (c) => {
     throw new HttpError(422, 'MEDIA_UNREADABLE', 'the file could not be downloaded');
   }
   if (!res.ok) throw new HttpError(422, 'MEDIA_UNREADABLE', `the file could not be downloaded (HTTP ${res.status})`);
-  const limit = input.kind === 'image' ? MAX_PICTURE_BYTES : MAX_VOICE_BYTES;
+  const limit = MAX_VOICE_BYTES;
   if (Number(res.headers.get('content-length') ?? 0) > limit) throw new HttpError(422, 'MEDIA_TOO_LARGE');
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes.length > limit) throw new HttpError(422, 'MEDIA_TOO_LARGE');
@@ -175,11 +174,10 @@ translateRoutes.post('/:id/media-text', ...guardMw, async (c) => {
   const settings = await getTranslationSettings(db);
   const guard = new UsageGuard(db);
   const who = { userId: user.id, perUserDailyNeurons: settings.perUserDailyNeurons };
-  const mime = (res.headers.get('content-type') ?? '').split(';')[0]!.trim() || 'image/jpeg';
-  const r = input.kind === 'image' ? await readPicture(c.env.AI, guard, { bytes, mime: mime.startsWith('image/') ? mime : 'image/jpeg' }, who) : await transcribeVoice(c.env.AI, guard, bytes, who);
+  const r = await transcribeVoice(c.env.AI, guard, bytes, who);
   if (r.status === 'paused') throw new HttpError(429, 'TRANSLATION_PAUSED', r.reason);
   if (r.status !== 'translated') throw new HttpError(503, 'MEDIA_READ_FAILED', r.detail ?? r.reason);
-  const text = r.text || (input.kind === 'image' ? 'Summary: no text found in the picture.' : '(no speech found)');
+  const text = r.text || '(no speech found)';
   await db
     .prepare(`INSERT OR REPLACE INTO media_texts (session_id, url, kind, text, neurons, created_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
     .bind(chat.id, input.url, input.kind, text.slice(0, 8000), r.neurons, user.id)
