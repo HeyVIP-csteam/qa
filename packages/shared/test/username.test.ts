@@ -128,3 +128,25 @@ describe('wait while checking', () => {
     expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
   });
 });
+
+describe('money rules (10 Dec 2026)', () => {
+  const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-10T05:0${seq % 10}:00Z` });
+  it('never guarantee: telling the usual time is fine, a guarantee is not', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const rule = { id: 'a', ruleCode: 'SOP-F1-019', title: 'Never guarantee when money arrives', sopDefined: true, category: 'wrong_information', severity: 'major', ruleType: 'forbidden_phrase', definition: { phrases: ['guaranteed', '100% today', 'pakka aa jayega'], scope: 'any', ignoreNegated: true }, recommendedReply: null };
+    const run = (t: string) => evaluateChat([rule] as never, [m(1, 'customer', 'withdrawal pending'), m(2, 'agent', t)] as never, DEFAULT_QA_THRESHOLDS).findings.length;
+    expect(run('Sir, it will be credited within 24 hours, please wait patiently.')).toBe(0);
+    expect(run('It may take 4-5 working days, we cannot guarantee the exact time.')).toBe(0);
+    expect(run('Sir it is guaranteed, you will get it.')).toBe(1);
+    expect(run('Sir pakka aa jayega aaj.')).toBe(1);
+  });
+  it('money did not arrive: refresh, proof or waiting time all count as a next step', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const rule = { id: 'b', ruleCode: 'SOP-F1-016', title: 'Give the next step when money did not arrive', sopDefined: true, category: 'incorrect_process', severity: 'major', ruleType: 'trigger_response', definition: { triggers: ['paisa nahi aaya', 'withdrawal not received'], responses: ['refresh', 'check your balance', 'utr', 'bank statement', 'within 24 hours', 'working days', 'please wait'], withinAgentMessages: 3, skipIfDetailsGiven: true }, recommendedReply: null };
+    const run = (t: string) => evaluateChat([rule] as never, [m(1, 'customer', 'Sir paisa nahi aaya'), m(2, 'agent', t), m(3, 'agent', 'Anything else?')] as never, DEFAULT_QA_THRESHOLDS).findings.length;
+    expect(run('Sir please refresh the page and check your balance.')).toBe(0);
+    expect(run('Sir please share your bank statement.')).toBe(0);
+    expect(run('Sir it will be credited within 24 hours, please wait.')).toBe(0);
+    expect(run('Ok sir.')).toBe(1);
+  });
+});
