@@ -1,6 +1,6 @@
 import { confirmDialog } from '../../components/Feedback';
 import { BotTag } from './ChatList';
-import { AlertTriangle, ArrowUpRight, Bot, Check, ChevronDown, Copy, Headset, Info, Languages, Trash2, User, Workflow, X, AudioLines, ScanText } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Bot, Check, ChevronDown, Copy, Headset, Info, Languages, Trash2, User, Workflow, X, AudioLines, ScanText, Paperclip, PlayCircle, FileText } from 'lucide-react';
 import { Fragment, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { LANGUAGE_NAMES } from '@icx/shared';
 import { api, errorMessage } from '../../lib/api';
@@ -230,19 +230,38 @@ export function ChatRoom({
 }
 
 /** Message text; "[image] https://…" is shown as a picture, "[voice] …" as a player, "[video] …" as a video, "[file] …" as a link. */
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|bmp|svg)(\?|#|$)/i;
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv|3gp)(\?|#|$)/i;
+const AUDIO_EXT = /\.(mp3|ogg|oga|opus|wav|m4a|aac|amr)(\?|#|$)/i;
+const PDF_EXT = /\.pdf(\?|#|$)/i;
+type ViewKind = 'image' | 'video' | 'pdf' | 'file';
+
+/** File name from a link ("statement.pdf"), for the file card and the viewer title. */
+function fileName(url: string): string {
+  try {
+    const last = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
+    return last.length > 60 ? `${last.slice(0, 28)}…${last.slice(-28)}` : last || 'File';
+  } catch {
+    return 'File';
+  }
+}
+
 function Content({ text }: { text: string }) {
-  const parts = text.split(/(\[(?:image|file|voice|video|attachment)\] https:\/\/\S+)/g);
+  const parts = text.split(/(\[(?:image|file|voice|video|attachment)\](?: https:\/\/\S+)?)/g);
   return (
     <>
       {parts.map((p, i) => {
-        const m = /^\[(image|file|voice|video|attachment)\] (https:\/\/\S+)$/.exec(p);
+        const m = /^\[(image|file|voice|video|attachment)\](?: (https:\/\/\S+))?$/.exec(p);
         if (!m) return <Fragment key={i}>{p}</Fragment>;
-        const [, kind, url] = m as unknown as [string, string, string];
-        if (kind === 'image' || (kind === 'attachment' && /\.(png|jpe?g|gif|webp|heic|bmp)(\?|$)/i.test(url)))
+        const [, kind, url] = m as unknown as [string, string, string | undefined];
+        // ICX sent the message type but no link: say so instead of showing "[attachment]".
+        if (!url)
           return (
-<ImagePreview key={i} src={url} />
+            <span key={i} className="my-0.5 inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+              <Paperclip className="size-3.5" aria-hidden /> {kind === 'image' ? 'Picture' : kind === 'video' ? 'Video' : kind === 'voice' ? 'Voice message' : 'File'} (ICX gave no link)
+            </span>
           );
-        if (kind === 'voice')
+        if (kind === 'voice' || (kind !== 'video' && AUDIO_EXT.test(url)))
           return (
             <span key={i} className="my-1 block">
               <span className="mb-0.5 block text-[11px] text-slate-500">Voice message</span>
@@ -250,12 +269,9 @@ function Content({ text }: { text: string }) {
               <MediaText url={url} kind="voice" />
             </span>
           );
-        if (kind === 'video') return <video key={i} controls preload="none" src={url} className="my-1 block max-h-64 max-w-full rounded-md border border-slate-200" />;
-        return (
-          <a key={i} href={url} target="_blank" rel="noreferrer" className="text-brand-700 underline">
-            Open file
-          </a>
-        );
+        if (kind === 'image' || IMAGE_EXT.test(url)) return <MediaViewer key={i} src={url} kind="image" />;
+        if (kind === 'video' || VIDEO_EXT.test(url)) return <MediaViewer key={i} src={url} kind="video" />;
+        return <MediaViewer key={i} src={url} kind={PDF_EXT.test(url) ? 'pdf' : 'file'} />;
       })}
     </>
   );
@@ -305,8 +321,11 @@ function MediaText({ url, kind }: { url: string; kind: 'image' | 'voice' | null 
   );
 }
 
-/** A picture in the chat: click to see it large in a pop-up (Esc, ✕ or a click outside closes it). */
-function ImagePreview({ src }: { src: string }) {
+/**
+ * A picture, video, PDF or other file in the chat. Clicking it opens a pop-up on this page (Esc, ✕ or a
+ * click outside closes it); "Open original" is there in case the file cannot be shown inside the page.
+ */
+function MediaViewer({ src, kind }: { src: string; kind: ViewKind }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -314,20 +333,35 @@ function ImagePreview({ src }: { src: string }) {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [open]);
+  const name = fileName(src);
+  const label = kind === 'image' ? 'Picture' : kind === 'video' ? 'Video' : kind === 'pdf' ? 'PDF' : 'File';
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="my-1 block w-fit cursor-zoom-in" title="View the picture">
-        <img src={src} alt="Uploaded picture" loading="lazy" referrerPolicy="no-referrer" className="max-h-48 max-w-full rounded-md border border-slate-200 bg-white object-contain" />
-      </button>
+      {kind === 'image' ? (
+        <button type="button" onClick={() => setOpen(true)} className="my-1 block w-fit cursor-zoom-in" title="View the picture">
+          <img src={src} alt="Uploaded picture" loading="lazy" referrerPolicy="no-referrer" className="max-h-48 max-w-full rounded-md border border-slate-200 bg-white object-contain" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          title={`View the ${label.toLowerCase()}`}
+          className="my-1 flex w-fit max-w-full items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left hover:border-brand-300 hover:bg-brand-50"
+        >
+          <span className={cn('grid size-9 shrink-0 place-items-center rounded-md', kind === 'video' ? 'bg-violet-50 text-violet-600' : kind === 'pdf' ? 'bg-red-50 text-red-600' : 'bg-slate-100 text-slate-600')}>
+            {kind === 'video' ? <PlayCircle className="size-5" /> : <FileText className="size-5" />}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-medium text-slate-800">{name}</span>
+            <span className="block text-[11px] text-slate-500">{label} · click to view</span>
+          </span>
+        </button>
+      )}
       {open && (
-        <div role="dialog" aria-modal="true" aria-label="Picture" className="fixed inset-0 z-[70] flex flex-col bg-slate-950/85 p-4" onMouseDown={() => setOpen(false)}>
-          <div className="flex justify-end gap-2" onMouseDown={(e) => e.stopPropagation()}>
-            <a
-              href={src}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-sm font-medium text-white hover:bg-white/20"
-            >
+        <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-[70] flex flex-col bg-slate-950/85 p-4" onMouseDown={() => setOpen(false)}>
+          <div className="flex items-center justify-end gap-2" onMouseDown={(e) => e.stopPropagation()}>
+            <span className="mr-auto truncate text-sm font-medium text-white/90">{name}</span>
+            <a href={src} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-sm font-medium text-white hover:bg-white/20">
               <ArrowUpRight className="size-4" /> Open original
             </a>
             <button type="button" onClick={() => setOpen(false)} className="grid size-9 place-items-center rounded-lg bg-white/10 text-white hover:bg-white/20" aria-label="Close">
@@ -335,13 +369,16 @@ function ImagePreview({ src }: { src: string }) {
             </button>
           </div>
           <div className="flex min-h-0 flex-1 items-center justify-center p-2">
-            <img
-              src={src}
-              alt="Uploaded picture, large"
-              referrerPolicy="no-referrer"
-              className="max-h-full max-w-full rounded-lg bg-white object-contain shadow-2xl"
-              onMouseDown={(e) => e.stopPropagation()}
-            />
+            {kind === 'image' && (
+              <img src={src} alt="Uploaded picture, large" referrerPolicy="no-referrer" className="max-h-full max-w-full rounded-lg bg-white object-contain shadow-2xl" onMouseDown={(e) => e.stopPropagation()} />
+            )}
+            {kind === 'video' && <video src={src} controls autoPlay className="max-h-full max-w-full rounded-lg bg-black shadow-2xl" onMouseDown={(e) => e.stopPropagation()} />}
+            {(kind === 'pdf' || kind === 'file') && (
+              <div className="flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg bg-white shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+                <iframe src={src} title={name} className="min-h-0 w-full flex-1 border-0" referrerPolicy="no-referrer" />
+                <p className="border-t border-slate-200 px-3 py-2 text-xs text-slate-500">If the file does not show here, use “Open original” (some files can only be downloaded).</p>
+              </div>
+            )}
           </div>
         </div>
       )}
