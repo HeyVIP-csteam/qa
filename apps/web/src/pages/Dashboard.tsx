@@ -1,7 +1,7 @@
 import { CATEGORY_LABELS, businessDay } from '@icx/shared';
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Gauge, MessagesSquare, Minus, ShieldCheck, UserCheck, XCircle } from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts';
+import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts';
 import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent';
 import { Link } from 'react-router';
 import { DateRangeButton, presetOf } from '../components/DateRangePicker';
@@ -320,25 +320,28 @@ export function Dashboard() {
                 ))}
               </div>
               <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={chartTrend} margin={{ top: 4, right: 4, bottom: 0, left: -16 }} barCategoryGap="20%">
+                <LineChart data={chartTrend} margin={{ top: 18, right: 16, bottom: 0, left: -16 }}>
                   <CartesianGrid vertical={false} stroke={GRID} />
-                  <XAxis dataKey="date" tickFormatter={fmtDay} interval={ticks} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
+                  <XAxis dataKey="date" tickFormatter={fmtDay} interval={ticks} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} padding={{ left: 12, right: 12 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={SeverityTooltip} cursor={{ fill: 'var(--color-slate-100)' }} />
-                  {SEVERITY_SERIES.map((s, i) => (
-                    <Bar
+                  <Tooltip content={SeverityTooltip} cursor={{ stroke: INK_2, strokeDasharray: '3 3' }} />
+                  {/* One line per severity; each day's number sits on its point (zeros are left out to keep it readable). */}
+                  {SEVERITY_SERIES.map((s) => (
+                    <Line
                       key={s.key}
+                      type="monotone"
                       dataKey={s.key}
                       name={s.name}
-                      stackId="sev"
-                      fill={s.color}
-                      stroke={CHART_SURFACE}
-                      strokeWidth={1}
-                      radius={i === SEVERITY_SERIES.length - 1 ? [3, 3, 0, 0] : 0}
+                      stroke={s.color}
+                      strokeWidth={2}
+                      dot={{ r: 3, fill: s.color, stroke: CHART_SURFACE, strokeWidth: 1 }}
+                      activeDot={{ r: 5, stroke: CHART_SURFACE, strokeWidth: 2 }}
                       isAnimationActive={false}
-                    />
+                    >
+                      <LabelList dataKey={s.key} position="top" offset={6} style={{ fontSize: 11, fill: s.color, fontWeight: 600 }} formatter={(v: unknown) => (Number(v) > 0 ? fmtInt(Number(v)) : '')} />
+                    </Line>
                   ))}
-                </BarChart>
+                </LineChart>
               </ResponsiveContainer>
             </Card>
             <Card title="QA pass rate per day" subtitle={singleDay ? 'Passed ÷ evaluated chats · the 7 days up to the selected day' : 'Passed ÷ evaluated chats'} className="xl:col-span-2">

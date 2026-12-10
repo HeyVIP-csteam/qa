@@ -32,7 +32,7 @@ describe('reading check', () => {
     expect(body.rows[0]).toMatchObject({ inIcx: 20, read: 3, readAgent: 2, readBot: 1, waiting: 1, missing: 16, result: '16 missing' });
     const pkr = (await (await req(cookie, `/api/reports/reading?from=${day}&to=${day}&workspace=PKR`)).json()) as { rows: Record<string, unknown>[] };
     expect(pkr.rows[0]).toMatchObject({ inIcx: 0, read: 0, result: 'Complete' });
-    expect(body.note).toContain('Reading speed: 4 chats a minute');
+    expect(body.note).toContain('Reading speed: 10 chats a minute');
     const list = (await (await req(cookie, '/api/reports')).json()) as { types: { type: string }[] };
     expect(list.types.map((t) => t.type)).toContain('reading');
   });

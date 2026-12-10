@@ -308,5 +308,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Chats per day and currency as ICX Genie's own Conversation Report counts them (total, agent-handled,\n-- bot-only), to check that the QA system read every chat. Past days are asked once; today is refreshed.\nCREATE TABLE IF NOT EXISTS icx_daily_counts (\n  date          TEXT NOT NULL,       -- GMT+8 day\n  workspace_key TEXT NOT NULL,       -- INR, PKR\n  total         INTEGER NOT NULL,\n  agent         INTEGER NOT NULL,\n  bot           INTEGER NOT NULL,\n  fetched_at    TEXT NOT NULL,\n  PRIMARY KEY (date, workspace_key)\n) WITHOUT ROWID"
     ]
+  },
+  {
+    "name": "0033_reader_speed.sql",
+    "queries": [
+      "-- ICX has about 7,000 chats a day; 4 a minute could not keep up. Read 10 chats a minute and only\n-- count bot-only chats (they are never scored), so every agent chat is read.\nUPDATE app_settings\n   SET value_json = json_set(value_json, '$.sessionsPerRun', 10, '$.readBotOnly', json('false')),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE key = 'icx_reader'"
+    ]
   }
 ];

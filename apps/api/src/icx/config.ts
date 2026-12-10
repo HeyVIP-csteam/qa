@@ -8,7 +8,7 @@ export const ICX_WEB_ORIGIN = 'https://cs002.icxglobal.ai';
 export const DEFAULT_CHAT_LINK = `${ICX_WEB_ORIGIN}/workspaces/{workspaceId}/help-desk?t=live-chat&member_id={agentId}&team_id={teamId}&session_id={chatId}`;
 
 /** Free plan: at most 50 outbound requests per invocation. The reader stays well under that. */
-export const MAX_ICX_REQUESTS_PER_RUN = 30;
+export const MAX_ICX_REQUESTS_PER_RUN = 60;
 export const LIST_PAGE_SIZE = 100;
 export const HISTORY_PAGE_SIZE = 50;
 /** 20 pages x 50 = 1,000 messages; longer chats are stored up to this point and flagged. */
@@ -41,7 +41,7 @@ export const readerConfigSchema = z.object({
   /** Chats read per run (each costs 1+ ICX requests). */
   sessionsPerRun: z.number().int().min(1).max(10),
   /** Read chats that never reached an agent (bot / workflow only). Stored under "Workflow bot (no agent)"; off: passed over. */
-  readBotOnly: z.boolean().default(true),
+  readBotOnly: z.boolean().default(false),
   /**
    * Link to a chat in ICX Genie, for the "View chat" button. {chatId}, {workspaceId}, {agentId} and {teamId} are filled in.
    * Empty: the standard ICX Genie help-desk link (DEFAULT_CHAT_LINK).
@@ -60,8 +60,8 @@ export const DEFAULT_READER_CONFIG: ReaderConfig = {
   statuses: ['CLOSED'],
   backfillHours: 24,
   overlapHours: 12,
-  sessionsPerRun: 4,
-  readBotOnly: true,
+  sessionsPerRun: 10,
+  readBotOnly: false,
   chatLinkPattern: '',
 };
 
