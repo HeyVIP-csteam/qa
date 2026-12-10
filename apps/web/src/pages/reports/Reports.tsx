@@ -177,7 +177,6 @@ export function Reports() {
 
   const canDrill = can('chats.view');
   const draftTeams = teams.filter((t) => !draft.workspace || t.workspace === draft.workspace);
-  const draftAgents = agents.filter((a) => (draft.teamId ? a.teamId === draft.teamId : !draft.workspace || draftTeams.some((t) => t.id === a.teamId)));
   const upd = (patch: Partial<Filters>) => setDraft({ ...draft, ...patch });
   const selectCls = 'h-9 rounded-md border border-slate-300 bg-white px-2 text-sm';
 
@@ -220,7 +219,7 @@ export function Reports() {
         />
 
         <FilterPanel grid onSearch={() => set(draft)}>
-          <FilterField label="Agent name or email">
+          <FilterField label="Agent (name, email or Agent ID)">
             <div className="relative">
               <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-slate-400" />
               <Input className="pl-8" placeholder="Name, email or Agent ID" value={draft.q} onChange={(e) => upd({ q: e.target.value })} />
@@ -249,18 +248,6 @@ export function Reports() {
               ))}
             </Select>
           </FilterField>
-          {type !== 'team' && (
-            <FilterField label="Agent">
-              <Select value={draft.agentId} onChange={(e) => upd({ agentId: e.target.value })}>
-                <option value="">All agents</option>
-                {draftAgents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </Select>
-            </FilterField>
-          )}
           {shown('severity') && (
             <FilterField label="Severity">
               <Select value={draft.severity} onChange={(e) => upd({ severity: e.target.value })}>
