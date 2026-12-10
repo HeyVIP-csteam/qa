@@ -121,6 +121,8 @@ export function customerGaveDetails(messages: readonly { sender: string; content
         : /\[(?:image|file|attachment)\]/i.test(m.content) ||
           // The deposit form, or a UTR / reference number (12 digits) typed in the chat.
           /form submitted/i.test(m.content) ||
+          // "username: rahul123", "my id 5567321", "user id - abc_77".
+          /(?:user\s*name|user\s*id|player\s*id|account\s*id|withdrawal\s*id|\bid\b)\s*(?:is|hai|h|:|-|=)?\s*@?[A-Za-z0-9_.\-]*\d[A-Za-z0-9_.\-]*/i.test(m.content) ||
           /(?<!\d)\d{12}(?!\d)/.test(m.content)),
   );
 }

@@ -467,5 +467,21 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- The re-check cursor is now \"date|chat id\" (newest days first): the old cursor is cleared so it starts again from today.\nDELETE FROM icx_state WHERE key = 'recheck_rule_cursor';"
     ]
+  },
+  {
+    "name": "0056_withdrawal_id_username.sql",
+    "queries": [
+      "-- \"Ask for the withdrawal ID first\": not a mistake when the player already gave the username / ID, or the\n-- agent asked for the username or an ID (username, user ID, player ID, account ID, withdrawal ID …) in any words.\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json,\n         '$.skipIfDetailsGiven', json('true'),\n         '$.responses', json((\n           SELECT json_group_array(value) FROM (\n             SELECT DISTINCT value FROM (\n               SELECT value FROM json_each(COALESCE(json_extract(sop_rules.definition_json, '$.responses'), '[]'))\n               UNION ALL\n               SELECT value FROM json_each('[\"username\",\"user name\",\"user id\",\"userid\",\"id\",\"your id\",\"account id\",\"player id\",\"game id\",\"withdrawal id\",\"id number\",\"id send\",\"id share\",\"id bhej\",\"id bhejein\",\"id dein\",\"username bhej\",\"username bhejein\",\"username dein\",\"apna id\",\"apna username\",\"यूजरनेम\",\"आईडी\",\"یوزرنیم\",\"یوزر نیم\",\"آئی ڈی\",\"యూజర్‌నేమ్\",\"ఐడి\"]')\n             )\n           )\n         )),\n         '$.notMistakeWhen', 'The player already gave the username and / or an ID (user ID, withdrawal ID, account ID), a screenshot or a form; or the agent asked for the username or an ID in any words or language (e.g. \"please share your username and ID\", \"apna username bhejein\").'),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND rule_type = 'trigger_response' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F1-018' OR lower(title) LIKE 'ask for the withdrawal id%')",
+      "-- Unreviewed chats with this finding are checked again (also when the rule was already retired: the finding goes).\nINSERT OR REPLACE INTO icx_state (key, value)\nVALUES ('recheck_rule_codes', trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',SOP-F1-018', ','))",
+      "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
+    ]
+  },
+  {
+    "name": "0057_greeting_telegram_only.sql",
+    "queries": [
+      "-- The workflow / bot welcome counts for \"Send a greeting / welcome message\" on Telegram only (the Telegram\n-- workflow sends the welcome; on Live chat the agent must greet). Unreviewed non-Telegram chats checked since\n-- the change (10 Dec 2026, 17:00 Taipei) are checked again.\nALTER TABLE chat_sessions ADD COLUMN recheck_done_at TEXT",
+      "UPDATE sop_rules\n   SET definition_json = json_set(definition_json,\n         '$.notMistakeWhen', 'The agent sent a greeting or welcome message in any reply, in any language (English, Hindi, Urdu, Telugu, Kannada, Tamil, Bengali, Roman Hindi / Urdu …). On Telegram only: the Telegram workflow already sent the welcome message (e.g. \"Welcome to Crickex India Telegram Support!\"). On Live chat the agent must greet.'),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND rule_type = 'required_phrase' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F1-001' OR lower(title) LIKE 'send a greeting%')",
+      "INSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_livechat_greeting', '2026-12-10T09:00:00.000Z')"
+    ]
   }
 ];

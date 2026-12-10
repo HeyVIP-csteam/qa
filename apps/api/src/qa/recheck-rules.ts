@@ -63,3 +63,38 @@ async function recheckBatch(db: D1Database): Promise<boolean> {
   await db.batch([db.prepare(`DELETE FROM icx_state WHERE key = ?1`).bind(KEY), db.prepare(`DELETE FROM icx_state WHERE key = ?1`).bind(CURSOR)]);
   return false;
 }
+
+/**
+ * One-time (10 Dec 2026): the workflow welcome counted on every channel for a short time; it counts on
+ * Telegram only. Unreviewed chats of other channels checked since then are checked again, newest first.
+ */
+export async function recheckLivechatGreetingIfPending(db: D1Database): Promise<void> {
+  const flag = await db.prepare(`SELECT value FROM icx_state WHERE key = 'recheck_livechat_greeting'`).first<{ value: string }>();
+  if (!flag?.value) return;
+  const started = Date.now();
+  const guard = new UsageGuard(db);
+  const limits = await guard.limits();
+  const roomFor = Math.ceil((limits.d1_rows_written.pause ?? 90_000) * 0.2);
+  while (Date.now() - started < 8_000) {
+    if (!(await guard.canUse('d1_rows_written', roomFor))) return;
+    const { results } = await db
+      .prepare(
+        `SELECT id FROM chat_sessions
+          WHERE source = 'icx' AND reviewed_at IS NULL AND human_status IS NULL AND evaluated_at >= ?1
+            AND lower(COALESCE(channel, '')) NOT LIKE '%telegram%' AND (recheck_done_at IS NULL OR recheck_done_at < ?1)
+          ORDER BY conversation_date DESC LIMIT ${BATCH}`,
+      )
+      .bind(flag.value)
+      .all<{ id: string }>()
+      .catch(() => ({ results: [] as { id: string }[] }));
+    if (results.length === 0) {
+      await db.prepare(`DELETE FROM icx_state WHERE key = 'recheck_livechat_greeting'`).run();
+      return;
+    }
+    for (let i = 0; i < results.length; i += PARALLEL) {
+      await Promise.all(results.slice(i, i + PARALLEL).map((r) => recheckChat({ DB: db } as Env, r.id).catch(() => undefined)));
+    }
+    const now = new Date().toISOString();
+    await db.batch(results.map((r) => db.prepare(`UPDATE chat_sessions SET recheck_done_at = ?2 WHERE id = ?1`).bind(r.id, now)));
+  }
+}

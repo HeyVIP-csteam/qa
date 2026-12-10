@@ -253,6 +253,8 @@ const quote = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 export interface ChatContext {
   /** ICX workspace (INR, PKR …): romanised Hindi / Urdu is read as Hindi in INR and as Urdu in PKR. */
   workspace?: string | null;
+  /** ICX channel (telegram, livechat …). */
+  channel?: string | null;
 }
 /** Romanised Hindi and Urdu are the same words: the workspace tells which one the customer speaks. */
 export const WORKSPACE_HINDI_URDU: Record<string, 'hi' | 'ur'> = { INR: 'hi', PKR: 'ur' };
@@ -290,7 +292,8 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
       }
       // "last": the closing is often split over the last two replies ("Anything else?" then a thank-you message).
       // The workflow / bot already sent it (e.g. "Welcome to Crickex India Telegram Support!"): the agent need not repeat it.
-      if (d.autoCounts && messages.some((m) => (m.sender === 'workflow' || m.sender === 'bot') && findAny(m.content, d.phrases))) break;
+      // Only on Telegram: there the workflow sends the welcome; on Live chat the agent must still greet.
+      if (d.autoCounts && /telegram|\btg\b/i.test(ctx.channel ?? '') && messages.some((m) => (m.sender === 'workflow' || m.sender === 'bot') && findAny(m.content, d.phrases))) break;
       const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? agent.slice(-2) : agent;
       if (!scope.some((m) => findAny(m.content, d.phrases))) {
         const at = scope[scope.length - 1]!;

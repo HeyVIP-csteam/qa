@@ -218,7 +218,20 @@ describe('welcome sent by the workflow', () => {
     const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-10T01:1${seq % 10}:00Z` });
     const rule = (autoCounts: boolean) => ({ id: 'g', ruleCode: 'SOP-F1-001', title: 'Send a greeting / welcome message', sopDefined: true, category: 'missing_greeting', severity: 'minor', ruleType: 'required_phrase', definition: { phrases: ['hello', 'welcome'], scope: 'any', autoCounts }, recommendedReply: null });
     const chat = [m(1, 'customer', 'Sir usdt deposit problem'), m(3, 'workflow', '👋 Welcome to Crickex India Telegram Support! How may I assist you today?'), m(5, 'agent', 'Could you please tell me more about your query?')];
-    expect(evaluateChat([rule(true)] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(0);
+    expect(evaluateChat([rule(true)] as never, chat as never, DEFAULT_QA_THRESHOLDS, { channel: 'telegram' }).findings.length).toBe(0);
+    expect(evaluateChat([rule(true)] as never, chat as never, DEFAULT_QA_THRESHOLDS, { channel: 'livechat' }).findings.length).toBe(1);
     expect(evaluateChat([rule(false)] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(1);
+  });
+});
+
+describe('withdrawal ID rule with username / ID', () => {
+  it('is met by the player giving them or the agent asking for them', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-10T05:3${seq % 10}:00Z` });
+    const rule = { id: 'w', ruleCode: 'SOP-F1-018', title: 'Ask for the withdrawal ID first', sopDefined: true, category: 'incorrect_process', severity: 'major', ruleType: 'trigger_response', definition: { triggers: ['withdrawal'], responses: ['withdrawal id', 'username', 'id'], withinAgentMessages: 3, skipIfDetailsGiven: true }, recommendedReply: null };
+    const run = (msgs: ReturnType<typeof m>[]) => evaluateChat([rule] as never, msgs as never, DEFAULT_QA_THRESHOLDS).findings.length;
+    expect(run([m(1, 'customer', 'withdrawal not received, my username is rahul_77 id 5567321'), m(2, 'agent', 'Please wait sir, checking')])).toBe(0);
+    expect(run([m(1, 'customer', 'withdrawal pending'), m(2, 'agent', 'Sir apna username aur ID bhejein')])).toBe(0);
+    expect(run([m(1, 'customer', 'withdrawal pending'), m(2, 'agent', 'Please wait sir')])).toBe(1);
   });
 });

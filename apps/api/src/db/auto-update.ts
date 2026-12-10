@@ -7,7 +7,7 @@
 import { applyNextMigration, migrationStatus } from './migrate';
 import { backfillUsernamesIfPending } from '../icx/usernames';
 import { rebuildStatsIfPending } from '../qa/rebuild';
-import { recheckRulesIfPending } from '../qa/recheck-rules';
+import { recheckLivechatGreetingIfPending, recheckRulesIfPending } from '../qa/recheck-rules';
 import { rereadMediaIfPending, rereadUnknownSendersIfPending } from '../icx/sync';
 import { publishRuleSet } from '../sop/publish';
 
@@ -69,6 +69,7 @@ export async function runFollowUps(db: D1Database): Promise<void> {
     await rebuildStatsIfPending(db);
     await backfillUsernamesIfPending(db);
     await recheckRulesIfPending(db);
+    await recheckLivechatGreetingIfPending(db);
     await rereadMediaIfPending(db);
     await rereadUnknownSendersIfPending(db);
   } finally {

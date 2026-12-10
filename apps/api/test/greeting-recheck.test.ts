@@ -17,7 +17,7 @@ describe('greeting fix reaches stored chats in the background', () => {
         `INSERT INTO sop_rules (id, rule_code, stable_key, title, sop_defined, category, default_severity, rule_type, definition_json, status)
          VALUES ('gr-rule', 'SOP-F1-001', 'grk', 'Send a greeting / welcome message', 0, 'missing_greeting', 'minor', 'required_phrase', ?1, 'approved')`,
       ).bind(JSON.stringify({ phrases: ['hello', 'welcome'], scope: 'any' })),
-      env.DB.prepare(`UPDATE chat_sessions SET qa_status = 'pass', rule_set_version = 1, finding_count = 1 WHERE id = 'gr-1'`),
+      env.DB.prepare(`UPDATE chat_sessions SET qa_status = 'pass', rule_set_version = 1, finding_count = 1, channel = 'telegram' WHERE id = 'gr-1'`),
       env.DB.prepare(
         `INSERT INTO qa_findings (id, session_id, message_seq, rule_code, category, severity, finding_type, confidence, reason, rule_set_version)
          VALUES ('gr-f', 'gr-1', 5, 'SOP-F1-001', 'missing_greeting', 'minor', 'potential', 0.7, 'Required wording not found', 1)`,
