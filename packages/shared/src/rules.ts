@@ -490,7 +490,7 @@ const DETAILS_REQUEST_HINTS = [
 ];
 const NO_REPLY_HINTS = [
   'still connected', 'are we connected', 'are you connected', 'are you there', 'are you still there', 'still there', 'still online', 'still with me',
-  'no response', 'no reply', 'not responding', 'did not reply', "didn't reply", 'have not received', "haven't received", 'not received any',
+  'no response', 'no reply', 'not responding', 'no longer responding', 'stopped responding', 'no longer active', 'did not reply', "didn't reply", 'have not received', "haven't received", 'not received any',
   'connected hen', 'connected hain', 'connected hai', 'connected ho', 'abi bi connected', 'abhi bhi connected', 'jawab nhi', 'jawab nahi', 'jawab nahin',
   'reply nhi', 'reply nahi', 'reply nahin', 'koi jawab', 'online hain', 'online ho',
   'क्या आप जुड़े', 'जवाब नहीं', 'کیا آپ ابھی', 'جواب نہیں', 'కనెక్ట్ అయ్యి', 'స్పందన లేదు',

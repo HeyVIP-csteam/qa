@@ -162,3 +162,19 @@ describe('greeting in any language, anywhere', () => {
     expect(run('Sir please share your ID')).toBe(1);
   });
 });
+
+describe('rude player and closing after no reply', () => {
+  const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-10T03:4${seq % 10}:00Z` });
+  it('a Kannada warning within 3 replies counts', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const rule = { id: 'w', ruleCode: 'SOP-F1-013', title: 'Warn the player who uses rude words', sopDefined: true, category: 'incorrect_process', severity: 'major', ruleType: 'trigger_response', definition: { triggers: ['fuck off'], responses: ['warning', 'ಅವಹೇಳನಕಾರಿ', 'ಮ್ಯೂಟ್'], withinAgentMessages: 3 }, recommendedReply: null };
+    const chat = [m(1, 'customer', 'Fuck off'), m(2, 'agent', 'Sari sir, Telegram'), m(3, 'agent', 'Please contact us via https://t.me/CrickexIndia'), m(4, 'agent', 'ಚಾಟ್‌ನಲ್ಲಿ ಅವಹೇಳನಕಾರಿ ಭಾಷೆಯನ್ನು ಬಳಸಿದರೆ, ಚಾಟ್‌ರೂಮ್ ಮ್ಯೂಟ್ ಆಗಬಹುದು')];
+    expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
+  });
+  it('"you are no longer responding, I will end this chat" counts as closing after no reply', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const rule = { id: 'c', ruleCode: 'SOP-F1-002', title: 'Ask "anything else" before closing', sopDefined: true, category: 'missing_closing', severity: 'minor', ruleType: 'required_phrase', definition: { phrases: ['anything else'], scope: 'last' }, recommendedReply: null };
+    const chat = [m(1, 'customer', 'hi'), m(2, 'agent', 'Hello sir'), m(3, 'customer', '....'), m(4, 'agent', 'As it seems like you’re no longer responding, I’ll end this chat session.')];
+    expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
+  });
+});
