@@ -456,7 +456,10 @@ function Bubble({
   const ring = selected ? 'ring-2 ring-brand-500 ring-offset-2 ring-offset-slate-50' : '';
   const outline = worst ? { boxShadow: `inset 3px 0 0 ${severityColor(worst)}` } : undefined;
 
-  if (m.sender === 'system') {
+  // A system note that holds a real message (e.g. "Our customer support team is currently busy…") was sent
+  // automatically by ICX: shown as a bot message, not as a notification.
+  const autoText = m.sender === 'system' && m.content.trim().length > 15 && !m.content.trim().startsWith('[');
+  if (m.sender === 'system' && !autoText) {
     return (
       <div data-seq={m.seq} className="flex flex-col items-center py-1">
         <span className={cn('max-w-[80%] rounded-md bg-slate-200/70 px-3 py-1 text-center text-xs text-slate-600', ring)}>
@@ -474,7 +477,7 @@ function Bubble({
     bot: { cls: 'border border-dashed border-slate-300 bg-white text-slate-700', icon: Bot, tag: 'Bot' },
     workflow: { cls: 'border border-slate-300 bg-slate-100 text-slate-700', icon: Workflow, tag: 'Workflow' },
     customer: { cls: 'bg-white text-slate-900', icon: User, tag: 'Customer' },
-  }[m.sender as 'agent' | 'bot' | 'workflow' | 'customer'];
+  }[autoText ? 'bot' : (m.sender as 'agent' | 'bot' | 'workflow' | 'customer')];
   const Icon = style.icon;
   return (
     <div data-seq={m.seq} className={cn('flex flex-col', ours ? 'items-end' : 'items-start')}>
@@ -491,7 +494,11 @@ function Bubble({
       >
         <div className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-slate-500">
           <Icon className="size-3" aria-hidden />
-          {m.sender === 'agent' || m.sender === 'customer' ? m.senderName : `${style.tag}${m.senderName && m.senderName !== style.tag ? ` · ${m.senderName}` : ''}`}
+          {autoText
+            ? 'Bot message'
+            : m.sender === 'agent' || m.sender === 'customer'
+              ? m.senderName
+              : `${style.tag}${m.senderName && m.senderName !== style.tag ? ` · ${m.senderName}` : ''}`}
           <span className="font-normal text-slate-400">#{m.seq}</span>
         </div>
         <Content text={m.content} />

@@ -442,6 +442,21 @@ export const WORKFLOW_BOT_NAME = 'Workflow bot (no agent)';
 export class SkipChat extends Error {}
 
 /** Read one chat's history and turn it into the stored shape. */
+/** True when the message was sent by an ICX bot (bot ID, or a sender marked as a bot). */
+function sentByBot(m: unknown): boolean {
+  if (!m || typeof m !== 'object') return false;
+  const o = m as Record<string, unknown>;
+  if (o.bot_id || o.botId || o.is_bot === true || o.isBot === true) return true;
+  for (const k of ['sender', 'user', 'author', 'from']) {
+    const v = o[k];
+    if (v && typeof v === 'object') {
+      const u = v as Record<string, unknown>;
+      if (u.is_bot === true || u.isBot === true || u.bot_id || /bot/i.test(String(u.type ?? u.role ?? ''))) return true;
+    }
+  }
+  return /bot/i.test(String(o.sender_type ?? o.senderType ?? ''));
+}
+
 /** Unresolved senders that may be the customer or a bot, so they are never taken as an agent. */
 const HELD_BACK = new Set(['unresolved:customer-metadata-unresolved', 'unresolved:bot-id-with-human-metadata', 'unresolved:not-an-object']);
 
@@ -511,6 +526,12 @@ export async function readOne(
     .map(({ m, t }) => ({ m, t, ...senderTypeFor(session, m, agentIds) }))
     // A human sender with an ID that is not the customer's and not a bot, writing real text, is an agent
     // (typically the agent who had the chat before a transfer, or the one who took it over).
+    // An automatic message sent by an ICX bot (it carries a bot ID) is a bot message, not a system note.
+    .map((x) =>
+      (x.sender === 'system' || x.unresolved) && sentByBot(x.m) && plainText(extractText(x.m)).trim()
+        ? { ...x, sender: 'bot' as const, unresolved: false, rule: 'bot-message' }
+        : x,
+    )
     .map((x) =>
       x.unresolved && !HELD_BACK.has(x.rule) && plainText(extractText(x.m)).trim()
         ? { ...x, sender: 'agent' as const, unresolved: false, rule: 'other-agent-id' }
@@ -726,17 +747,19 @@ export function hasUnnamedText(messages: unknown[]): boolean {
   });
 }
 
-/** Re-reads one chat from ICX first in line (the next run, within about a minute). */
-export async function rereadNow(db: D1Database, externalChatId: string, workspace: string | null): Promise<void> {
-  await db
+/** Re-reads one chat from ICX first in line (the next run, within about a minute); at most once an hour per chat. */
+export async function rereadNow(db: D1Database, externalChatId: string, workspace: string | null): Promise<boolean> {
+  const r = await db
     .prepare(
       `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, reread, low_priority) VALUES (?1, ?2, 0, '{}', 1, 0)
        ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, reread = 1, low_priority = 0,
          activity_ms = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE icx_queue.status <> 'pending' OR icx_queue.low_priority = 1`,
+       WHERE (icx_queue.status <> 'pending' OR icx_queue.low_priority = 1)
+         AND icx_queue.updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')`,
     )
     .bind(externalChatId, workspace || 'INR')
     .run();
+  return (r.meta.changes ?? 0) > 0;
 }
 
 /**

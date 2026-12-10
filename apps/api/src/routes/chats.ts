@@ -288,8 +288,7 @@ chatRoutes.get('/:id', async (c) => {
   if (s.source === 'icx' && s.reviewed_at == null && s.messages_json && s.external_chat_id) {
     try {
       if (hasUnnamedText(JSON.parse(s.messages_json) as unknown[])) {
-        await rereadNow(c.env.DB, s.external_chat_id, (s as { workspace?: string | null }).workspace ?? null);
-        rereading = true;
+        rereading = await rereadNow(c.env.DB, s.external_chat_id, (s as { workspace?: string | null }).workspace ?? null);
       }
     } catch {
       /* shown as it is */
