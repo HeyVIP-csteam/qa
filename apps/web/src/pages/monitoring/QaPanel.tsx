@@ -1,5 +1,5 @@
 import { Bot, CheckCircle2, Sparkles, BookOpen, ChevronDown, MessageSquarePlus, PencilLine, RefreshCw, ShieldAlert, User, XCircle } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode, useRef } from 'react';
 import { SEVERITY_LABELS, type Severity } from '@icx/shared';
 import { Alert, Button, Field, Modal, Select } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
@@ -315,16 +315,34 @@ function FindingCard({
 
       {canReview && (
         <div className="flex flex-wrap gap-1.5 pt-1">
-          <SmallBtn tone="green" onClick={onConfirm} disabled={busy === `confirm-${f.id}` || f.human.decision === 'confirmed'}>
+          <SmallBtn
+            tone="green"
+            onClick={onConfirm}
+            disabled={busy === `confirm-${f.id}` || f.human.decision === 'confirmed'}
+            tip={{ title: 'Confirm', text: 'You agree this is the agent’s mistake. The finding stands and the chat is marked as reviewed.' }}
+          >
             <CheckCircle2 className="size-3.5" /> Confirm
           </SmallBtn>
-          <SmallBtn tone="red" onClick={() => onAction('reject')} disabled={rejected}>
+          <SmallBtn
+            tone="red"
+            onClick={() => onAction('reject')}
+            disabled={rejected}
+            tip={{ title: 'Reject', text: 'Not a mistake. You write why; the finding is crossed out and no longer counts against the agent. The chat is marked as reviewed.' }}
+          >
             <XCircle className="size-3.5" /> Reject
           </SmallBtn>
-          <SmallBtn tone="orange" onClick={() => onAction('severity')}>
+          <SmallBtn
+            tone="orange"
+            onClick={() => onAction('severity')}
+            tip={{ title: 'Severity', text: 'It is a mistake, but the level is wrong: change it to Critical, Major, Minor or Opportunity. The chat is marked as reviewed.' }}
+          >
             <PencilLine className="size-3.5" /> Severity
           </SmallBtn>
-          <SmallBtn tone="blue" onClick={() => onAction('comment')}>
+          <SmallBtn
+            tone="blue"
+            onClick={() => onAction('comment')}
+            tip={{ title: 'Comment', text: 'Add a note only (e.g. “check with the team leader”). It is not a decision: the chat stays in Needs human review.' }}
+          >
             <MessageSquarePlus className="size-3.5" /> Comment
           </SmallBtn>
         </div>
@@ -341,11 +359,44 @@ const SMALL_TONES = {
   blue: 'border-brand-300 bg-brand-50 text-brand-700 hover:bg-brand-100',
   plain: 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
 };
-function SmallBtn({ children, tone = 'plain', ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: keyof typeof SMALL_TONES }) {
-  return (
-    <button {...p} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40 ${SMALL_TONES[tone]}`}>
+function SmallBtn({ children, tone = 'plain', tip, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: keyof typeof SMALL_TONES; tip?: { title: string; text: string } }) {
+  const button = (
+    <button {...p} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium disabled:pointer-events-none disabled:opacity-40 ${SMALL_TONES[tone]}`}>
       {children}
     </button>
+  );
+  return tip ? <Tip {...tip}>{button}</Tip> : button;
+}
+
+/**
+ * Explanation shown while the pointer is over a button (or it has keyboard focus). Placed on the
+ * screen itself (fixed), above the button, or below when there is no room, and always fully visible.
+ */
+function Tip({ title, text, children }: { title: string; text: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; below: boolean } | null>(null);
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const width = 256;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - width / 2), window.innerWidth - width - 8);
+    const below = r.top < 120;
+    setPos({ left, top: below ? r.bottom + 8 : r.top - 8, below });
+  };
+  return (
+    <span ref={ref} className="inline-flex" onMouseEnter={show} onMouseLeave={() => setPos(null)} onFocus={show} onBlur={() => setPos(null)}>
+      {children}
+      {pos && (
+        <span
+          role="tooltip"
+          style={{ left: pos.left, top: pos.top, width: 256, transform: pos.below ? undefined : 'translateY(-100%)' }}
+          className="pointer-events-none fixed z-50 rounded-lg bg-slate-900 px-3 py-2 text-left text-xs leading-relaxed text-white shadow-lg"
+        >
+          <span className="mb-0.5 block font-semibold">{title}</span>
+          {text}
+        </span>
+      )}
+    </span>
   );
 }
 
