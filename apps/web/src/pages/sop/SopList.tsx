@@ -35,9 +35,8 @@ export function SopList() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) || 'rules';
   const [docs, setDocs] = useState<DocRow[]>([]);
-  const [ruleSet, setRuleSet] = useState<{ version: number; n: number; at: string } | null>(null);
-  const [engine, setEngine] = useState<{ pending: number; checkedToday: number } | null>(null);
-  const [running, setRunning] = useState(false);
+  // Number of SOP rules in use, shown on the "SOP rules" tab whichever tab is open.
+  const [ruleCount, setRuleCount] = useState<number | null>(null);
   const [rules, setRules] = useState<Rule[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -47,12 +46,11 @@ export function SopList() {
 
   const load = useCallback(async () => {
     try {
-      const d = await api<{ documents: DocRow[]; ruleSet: { version: number; n: number; at: string } | null }>('/sop/documents');
+      const [d, all] = await Promise.all([api<{ documents: DocRow[] }>('/sop/documents'), api<{ rules: Rule[] }>('/sop/rules')]);
       setDocs(d.documents);
-      setRuleSet(d.ruleSet);
-      setEngine(await api<{ pending: number; checkedToday: number }>('/qa/status').catch(() => null));
-      if (tab !== 'files')
-        setRules((await api<{ rules: Rule[] }>(tab === 'pending' ? '/sop/rules?status=pending' : '/sop/rules')).rules);
+      setRuleCount(all.rules.filter((r) => r.sopDefined && r.status !== 'retired').length);
+      if (tab === 'rules') setRules(all.rules);
+      else if (tab === 'pending') setRules((await api<{ rules: Rule[] }>('/sop/rules?status=pending')).rules);
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -75,36 +73,11 @@ export function SopList() {
         }
       />
       {error && <Alert>{error}</Alert>}
-      <p className="text-sm text-slate-600">
-        Rules in effect: <b>{ruleSet?.n ?? 0}</b>
-        {ruleSet ? ` · rule set v${ruleSet.version}, updated ${formatDateTime(ruleSet.at)}` : ' · none approved yet'}
-        {engine && (
-          <>
-            {' '}
-            · chats checked today: <b>{engine.checkedToday}</b> · waiting for the QA check: <b>{engine.pending}</b>
-            {!ruleSet?.n && engine.pending > 0 && <span className="text-amber-800"> (checks start once a rule is approved)</span>}
-            {can('qa.reevaluate') && engine.pending > 0 && !!ruleSet?.n && (
-              <button
-                className="ml-2 text-brand-700 hover:underline disabled:opacity-50"
-                disabled={running}
-                onClick={async () => {
-                  setRunning(true);
-                  await api('/qa/run-now', { method: 'POST' }).catch((e) => setError(errorMessage(e)));
-                  setRunning(false);
-                  await load();
-                }}
-              >
-                {running ? 'Checking…' : 'Check a batch now'}
-              </button>
-            )}
-          </>
-        )}
-      </p>
 
       <div className="flex gap-1 border-b border-slate-200" role="tablist">
         {(
           [
-            ['rules', 'SOP rules'],
+            ['rules', ruleCount == null ? 'SOP rules' : `SOP rules (${ruleCount})`],
             ['pending', 'Rules waiting'],
             ['files', 'Uploaded files'],
           ] as [Tab, string][]
@@ -395,6 +368,10 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
     const k = r.section || 'Other';
     (groups.get(k) ?? groups.set(k, []).get(k)!).push(r);
   }
+  // Rules are numbered 1, 2, 3 … through all topics, in the order shown.
+  const number = new Map<string, number>();
+  let n = 0;
+  for (const list of groups.values()) for (const r of list) number.set(r.id, ++n);
   async function remove(r: Rule) {
     if (!(await confirmDialog({ title: `Delete “${r.title}”?`, message: 'It stops being checked. Past QA results are kept.', danger: true }))) return;
     setBusy(r.id);
@@ -417,6 +394,7 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
           </h3>
           <table className="w-full table-fixed border-collapse text-sm">
             <colgroup>
+              <col className="w-12" />
               <col />
               <col className="w-40" />
               <col className="w-28" />
@@ -425,6 +403,7 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
             </colgroup>
             <thead className="bg-slate-50 text-left text-[11px] text-slate-500">
               <tr className="divide-x divide-slate-200 border-b border-slate-200">
+                <th className="px-2 py-2 text-center font-medium">#</th>
                 <th className="px-4 py-2 font-medium">Rule</th>
                 <th className="px-4 py-2 font-medium">Check</th>
                 <th className="px-4 py-2 text-center font-medium">Severity</th>
@@ -435,6 +414,7 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
             <tbody className="divide-y divide-slate-200">
               {list.map((r) => (
                 <tr key={r.id} className="divide-x divide-slate-200 align-middle hover:bg-slate-50">
+                  <td className="px-2 py-3 text-center text-sm font-semibold tabular-nums text-slate-500">{number.get(r.id)}.</td>
                   <td className="px-4 py-3">
                     <button type="button" onClick={() => onOpen(r)} className="text-left font-medium text-brand-700 hover:underline">
                       {r.title}
