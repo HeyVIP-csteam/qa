@@ -1,3 +1,4 @@
+import { parseCurrencies } from './middleware';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { PERMISSIONS, type Permission, type Role } from '@icx/shared';
@@ -43,12 +44,12 @@ export async function currentUser(c: Context<AppEnv>): Promise<AuthUser | null> 
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
   const row = await c.env.DB.prepare(
-    `SELECT u.id, u.email, u.name, u.role, u.team_id
+    `SELECT u.id, u.email, u.name, u.role, u.team_id, u.currencies
        FROM auth_sessions s JOIN users u ON u.id = s.user_id
       WHERE s.id = ?1 AND s.expires_at > ?2 AND u.status = 'active'`,
   )
     .bind(await sha256Hex(token), new Date().toISOString())
-    .first<{ id: string; email: string; name: string; role: Role; team_id: string | null }>();
+    .first<{ id: string; email: string; name: string; role: Role; team_id: string | null; currencies: string | null }>();
   if (!row) return null;
   return {
     id: row.id,
@@ -56,6 +57,7 @@ export async function currentUser(c: Context<AppEnv>): Promise<AuthUser | null> 
     name: row.name,
     role: row.role,
     teamId: row.team_id,
+    currencies: row.role === 'super_admin' ? null : parseCurrencies(row.currencies),
     permissions: await loadPermissions(c.env.DB, row.role),
   };
 }

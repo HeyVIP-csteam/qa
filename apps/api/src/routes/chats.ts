@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { SEVERITIES, isBotOnlyChat, type ChatMessage, type Severity } from '@icx/shared';
 import type { AppEnv, AuthUser } from '../env';
-import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
+import { currencyScope, mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
 import { DEFAULT_CHAT_LINK, ICX_WEB_ORIGIN, getReaderConfig } from '../icx/config';
@@ -52,6 +52,8 @@ chatRoutes.get('/', async (c) => {
   };
   const scope = teamScope(user);
   if (!scope.all) where.push(`a.team_id = ${arg(scope.teamId ?? '')}`);
+  const cur = currencyScope(user);
+  if (cur) where.push(`s.workspace IN (SELECT value FROM json_each(${arg(JSON.stringify(cur))}))`);
   if (q.teamId) where.push(`a.team_id = ${arg(q.teamId)}`);
   if (q.agentId) where.push(`s.agent_id = ${arg(q.agentId)}`);
   if (q.workspace) where.push(`s.workspace = ${arg(q.workspace)}`);
@@ -124,18 +126,39 @@ chatRoutes.get('/', async (c) => {
 chatRoutes.get('/facets', async (c) => {
   const user = mustUser(c.get('user'));
   const scope = teamScope(user);
+  const cur = currencyScope(user);
+  // Agents and the review count only for the user's team / currencies.
+  const agentWhere: string[] = [];
+  const agentArgs: unknown[] = [];
+  if (!scope.all) {
+    agentArgs.push(scope.teamId ?? '');
+    agentWhere.push(`team_id = ?${agentArgs.length}`);
+  }
+  if (cur) {
+    agentArgs.push(JSON.stringify(cur));
+    agentWhere.push(`team_id IN (SELECT id FROM teams WHERE workspace IN (SELECT value FROM json_each(?${agentArgs.length})))`);
+  }
+  const needWhere = [NEEDS_REVIEW];
+  const needArgs: unknown[] = [];
+  if (!scope.all) {
+    needArgs.push(scope.teamId ?? '');
+    needWhere.push(`a.team_id = ?${needArgs.length}`);
+  }
+  if (cur) {
+    needArgs.push(JSON.stringify(cur));
+    needWhere.push(`s.workspace IN (SELECT value FROM json_each(?${needArgs.length}))`);
+  }
   const [config, agents, needs] = await Promise.all([
     getReaderConfig(c.env.DB),
-    c.env.DB.prepare(`SELECT id, name, agent_code AS agentCode FROM agents ${scope.all ? '' : 'WHERE team_id = ?1'} ORDER BY name LIMIT 1000`)
-      .bind(...(scope.all ? [] : [scope.teamId ?? '']))
+    c.env.DB.prepare(`SELECT id, name, agent_code AS agentCode FROM agents ${agentWhere.length ? `WHERE ${agentWhere.join(' AND ')}` : ''} ORDER BY name LIMIT 1000`)
+      .bind(...agentArgs)
       .all(),
-    c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE ${NEEDS_REVIEW}${scope.all ? '' : ' AND a.team_id = ?1'}`,
-    )
-      .bind(...(scope.all ? [] : [scope.teamId ?? '']))
+    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE ${needWhere.join(' AND ')}`)
+      .bind(...needArgs)
       .first<{ n: number }>(),
   ]);
-  return c.json({ workspaces: config.workspaces.map((w) => w.key), agents: agents.results, needsReview: needs?.n ?? 0 });
+  const workspaces = config.workspaces.map((w) => w.key).filter((k) => !cur || cur.includes(k));
+  return c.json({ workspaces, agents: agents.results, needsReview: needs?.n ?? 0 });
 });
 
 interface SessionRow {
@@ -183,8 +206,11 @@ async function loadSession(db: D1Database, user: AuthUser, id: string): Promise<
     .bind(id)
     .first<SessionRow>();
   const scope = teamScope(user);
+  const cur = currencyScope(user);
   // Out-of-scope chats look exactly like missing ones.
-  if (!row || (!scope.all && row.team_id !== scope.teamId)) throw new HttpError(404, 'CHAT_NOT_FOUND');
+  if (!row || (!scope.all && row.team_id !== scope.teamId) || (cur && !cur.includes((row as unknown as { workspace: string | null }).workspace ?? ''))) {
+    throw new HttpError(404, 'CHAT_NOT_FOUND');
+  }
   return row;
 }
 

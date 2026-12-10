@@ -1,3 +1,4 @@
+import { parseCurrencies } from './middleware';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
@@ -76,11 +77,11 @@ authRoutes.post('/login', async (c) => {
 
 async function currentUserAfterLogin(c: Parameters<typeof currentUser>[0], userId: string) {
   // The cookie is not readable in this same request, so load the profile directly.
-  const row = await c.env.DB.prepare(`SELECT id, email, name, role, team_id FROM users WHERE id = ?1`)
+  const row = await c.env.DB.prepare(`SELECT id, email, name, role, team_id, currencies FROM users WHERE id = ?1`)
     .bind(userId)
-    .first<{ id: string; email: string; name: string; role: string; team_id: string | null }>();
+    .first<{ id: string; email: string; name: string; role: string; team_id: string | null; currencies: string | null }>();
   const perms = await c.env.DB.prepare(`SELECT permission FROM role_permissions WHERE role = ?1`).bind(row!.role).all<{ permission: string }>();
-  return { id: row!.id, email: row!.email, name: row!.name, role: row!.role, teamId: row!.team_id, permissions: perms.results.map((r) => r.permission) };
+  return { id: row!.id, email: row!.email, name: row!.name, role: row!.role, teamId: row!.team_id, currencies: row!.role === 'super_admin' ? null : parseCurrencies(row!.currencies), permissions: perms.results.map((r) => r.permission) };
 }
 
 authRoutes.post('/logout', async (c) => {

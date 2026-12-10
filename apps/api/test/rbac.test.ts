@@ -81,13 +81,13 @@ describe('user management rules', () => {
 
   it('admin creates a user with an activation link; team leaders need a team', async () => {
     const admin = await loginAs('admin');
-    const noTeam = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'tl@example.com', name: 'TL', role: 'team_leader' } });
+    const noTeam = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'tl@example.com', name: 'TL', role: 'team_leader', currencies: ['INR'] } });
     expect(noTeam.status).toBe(422);
-    const ok = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'New.Reviewer@Example.com', name: 'Rev', role: 'admin' } });
+    const ok = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'New.Reviewer@Example.com', name: 'Rev', role: 'admin', currencies: ['INR'] } });
     expect(ok.status).toBe(201);
     const body = (await ok.json()) as { activationLink: string };
     expect(body.activationLink).toMatch(/\/activate\?token=/);
-    const dup = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'new.reviewer@example.com', name: 'Rev', role: 'admin' } });
+    const dup = await req(admin.cookie, '/api/admin/users', { method: 'POST', json: { email: 'new.reviewer@example.com', name: 'Rev', role: 'admin', currencies: ['INR'] } });
     expect(dup.status).toBe(409);
   });
 

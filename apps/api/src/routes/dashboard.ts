@@ -2,7 +2,7 @@ import { businessDay } from '@icx/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
+import { currencyScope, mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { HttpError } from '../lib/http';
 
 /**
@@ -88,6 +88,11 @@ dashboardRoutes.get('/', requirePermission('dashboard.view', 'dashboard.view_sum
   if (q.teamId) {
     extra.push(q.teamId);
     where.push(`team_id = ?${2 + extra.length}`);
+  }
+  const allowed = currencyScope(user);
+  if (allowed) {
+    extra.push(JSON.stringify(allowed));
+    where.push(`team_id IN (SELECT id FROM teams WHERE workspace IN (SELECT value FROM json_each(?${2 + extra.length})))`);
   }
   if (q.agentId) {
     extra.push(q.agentId);

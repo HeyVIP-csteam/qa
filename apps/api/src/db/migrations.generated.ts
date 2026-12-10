@@ -296,5 +296,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- Workers AI Neurons per feature and day, so the usage page shows what used the allowance\n-- (translation, AI review, pictures, voice messages).\nCREATE TABLE IF NOT EXISTS usage_feature_daily (\n  period  TEXT NOT NULL,\n  feature TEXT NOT NULL,\n  used    REAL NOT NULL DEFAULT 0,\n  calls   INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY (period, feature)\n)",
       "-- Automatic AI review: on, at most 2,000 Neurons a day (the rest stays for translation and the buttons).\nINSERT OR IGNORE INTO app_settings (key, value_json) VALUES ('ai_review', '{\"auto\":true,\"autoDailyNeurons\":2000}')"
     ]
+  },
+  {
+    "name": "0031_user_currencies.sql",
+    "queries": [
+      "-- Which currencies (ICX workspaces: INR, PKR) an account may see. NULL = all.\n-- The owner (super_admin) always sees all. Existing accounts keep seeing all until changed in Users.\nALTER TABLE users ADD COLUMN currencies TEXT;"
+    ]
   }
 ];

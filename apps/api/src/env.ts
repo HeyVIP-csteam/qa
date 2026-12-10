@@ -27,6 +27,8 @@ export interface AuthUser {
   role: Role;
   teamId: string | null;
   permissions: Permission[];
+  /** Currencies (INR, PKR …) this account may see; null = all. */
+  currencies: string[] | null;
 }
 
 export interface AppVariables {

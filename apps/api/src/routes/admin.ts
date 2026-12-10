@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { ACTIVE_ROLES, ASSIGNABLE_ROLES, PERMISSIONS, ROLES, type Permission, type Role } from '@icx/shared';
 import type { AppEnv, AuthUser } from '../env';
-import { mustUser, requireAuth, requirePermission } from '../auth/middleware';
+import { currencyScope, mustUser, parseCurrencies, requireAuth, requirePermission } from '../auth/middleware';
+import { getReaderConfig } from '../icx/config';
 import { revokeAllSessions } from '../auth/session';
 import { issueToken, tokenLink } from '../auth/tokens';
 import { auditStatement } from '../lib/audit';
@@ -12,6 +13,26 @@ export const adminRoutes = new Hono<AppEnv>();
 adminRoutes.use('*', requireAuth);
 
 const roleSchema = z.enum(ROLES);
+/** Currencies an account may see (INR, PKR …). null = all (only for existing accounts / the owner). */
+const currenciesSchema = z.array(z.string().trim().toUpperCase().min(1).max(16)).max(10).nullable().optional();
+
+/**
+ * Check the currencies given to an account: known currencies only, and someone limited to some
+ * currencies cannot give others more than they have. Returns the value to store (JSON or null).
+ */
+async function checkCurrencies(db: D1Database, actor: AuthUser, list: string[] | null): Promise<string | null> {
+  const mine = currencyScope(actor);
+  if (list === null) {
+    if (mine) throw new HttpError(403, 'CURRENCY_NOT_ALLOWED');
+    return null;
+  }
+  const known = (await getReaderConfig(db)).workspaces.map((w) => w.key.toUpperCase());
+  const uniq = [...new Set(list)];
+  if (uniq.length === 0) throw new HttpError(422, 'CURRENCY_REQUIRED');
+  if (uniq.some((c) => !known.includes(c))) throw new HttpError(422, 'CURRENCY_UNKNOWN');
+  if (mine && uniq.some((c) => !mine.includes(c))) throw new HttpError(403, 'CURRENCY_NOT_ALLOWED');
+  return JSON.stringify(uniq.sort());
+}
 
 /** Only the Owner (super_admin) may create, edit or reset another Super Admin, or grant that role. */
 function assertCanManage(actor: AuthUser, targetRole: Role | null, newRole?: Role) {
@@ -27,15 +48,21 @@ async function activeSuperAdmins(db: D1Database): Promise<number> {
 // ---------------------------------------------------------------- users
 adminRoutes.get('/users', requirePermission('users.manage'), async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT u.id, u.email, u.name, u.role, u.team_id AS teamId, t.name AS teamName, u.status,
+    `SELECT u.id, u.email, u.name, u.role, u.team_id AS teamId, t.name AS teamName, u.status, u.currencies,
             u.last_login_at AS lastLoginAt, u.created_at AS createdAt,
             CASE WHEN u.locked_until > ?1 THEN 1 ELSE 0 END AS locked
        FROM users u LEFT JOIN teams t ON t.id = u.team_id
       ORDER BY u.status = 'disabled', u.name`,
   )
     .bind(nowIso())
-    .all();
-  return c.json({ users: results });
+    .all<Record<string, unknown> & { role: string; currencies: string | null }>();
+  return c.json({
+    users: results.map((u) => ({ ...u, currencies: u.role === 'super_admin' ? null : parseCurrencies(u.currencies) })),
+    currencyChoices: (await getReaderConfig(c.env.DB)).workspaces.map((w) => w.key.toUpperCase()).filter((k) => {
+      const mine = currencyScope(mustUser(c.get('user')));
+      return !mine || mine.includes(k);
+    }),
+  });
 });
 
 const teamIdSchema = z.string().min(1).max(64).nullable().optional();
@@ -49,9 +76,12 @@ adminRoutes.post('/users', requirePermission('users.manage'), async (c) => {
       name: z.string().trim().min(1).max(100),
       role: z.enum(ASSIGNABLE_ROLES),
       teamId: teamIdSchema,
+      /** Required for a new account: which currencies it may see. */
+      currencies: z.array(z.string().trim().toUpperCase().min(1).max(16)).min(1).max(10),
     }),
   );
   assertCanManage(actor, null, input.role);
+  const currencies = await checkCurrencies(c.env.DB, actor, input.currencies);
   if (input.role === 'team_leader' && !input.teamId) throw new HttpError(422, 'TEAM_REQUIRED_FOR_TEAM_LEADER');
   if (input.teamId && !(await c.env.DB.prepare(`SELECT 1 FROM teams WHERE id = ?1`).bind(input.teamId).first())) {
     throw new HttpError(422, 'TEAM_NOT_FOUND');
@@ -61,15 +91,16 @@ adminRoutes.post('/users', requirePermission('users.manage'), async (c) => {
   const id = crypto.randomUUID();
   const t = await issueToken(c.env.DB, id, 'activate', actor.id);
   await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO users (id, email, name, role, team_id, status) VALUES (?1, ?2, ?3, ?4, ?5, 'pending')`).bind(
+    c.env.DB.prepare(`INSERT INTO users (id, email, name, role, team_id, status, currencies) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)`).bind(
       id,
       input.email,
       input.name,
       input.role,
       input.teamId ?? null,
+      currencies,
     ),
     ...t.statements,
-    auditStatement(c, 'user.created', 'user', id, { email: input.email, role: input.role, teamId: input.teamId ?? null }),
+    auditStatement(c, 'user.created', 'user', id, { email: input.email, role: input.role, teamId: input.teamId ?? null, currencies: input.currencies }),
   ]);
   return c.json({ id, activationLink: tokenLink(new URL(c.req.url).origin, 'activate', t.token), expiresAt: t.expiresAt }, 201);
 });
@@ -84,11 +115,12 @@ adminRoutes.patch('/users/:id', requirePermission('users.manage'), async (c) => 
       role: roleSchema.optional(),
       teamId: teamIdSchema,
       status: z.enum(['active', 'disabled']).optional(),
+      currencies: currenciesSchema,
     }),
   );
-  const target = await c.env.DB.prepare(`SELECT id, role, team_id, status, name FROM users WHERE id = ?1`)
+  const target = await c.env.DB.prepare(`SELECT id, role, team_id, status, name, currencies FROM users WHERE id = ?1`)
     .bind(id)
-    .first<{ id: string; role: Role; team_id: string | null; status: string; name: string }>();
+    .first<{ id: string; role: Role; team_id: string | null; status: string; name: string; currencies: string | null }>();
   if (!target) throw new HttpError(404, 'USER_NOT_FOUND');
   assertCanManage(actor, target.role, input.role);
   // Owner is never given to anyone, and retired roles are not assigned any more.
@@ -108,18 +140,22 @@ adminRoutes.patch('/users/:id', requirePermission('users.manage'), async (c) => 
     throw new HttpError(422, 'TEAM_NOT_FOUND');
   }
   if (input.status === 'active' && target.status === 'pending') throw new HttpError(409, 'USER_NOT_ACTIVATED');
+  // The owner always sees every currency.
+  const currencies =
+    role === 'super_admin' ? null : input.currencies === undefined ? target.currencies : await checkCurrencies(c.env.DB, actor, input.currencies);
 
   const stmts: D1PreparedStatement[] = [
-    c.env.DB.prepare(`UPDATE users SET name = ?2, role = ?3, team_id = ?4, status = ?5, updated_at = ?6 WHERE id = ?1`).bind(
+    c.env.DB.prepare(`UPDATE users SET name = ?2, role = ?3, team_id = ?4, status = ?5, updated_at = ?6, currencies = ?7 WHERE id = ?1`).bind(
       id,
       input.name ?? target.name,
       role,
       teamId ?? null,
       input.status ?? target.status,
       nowIso(),
+      currencies,
     ),
     auditStatement(c, 'user.updated', 'user', id, {
-      before: { name: target.name, role: target.role, teamId: target.team_id, status: target.status },
+      before: { name: target.name, role: target.role, teamId: target.team_id, status: target.status, currencies: parseCurrencies(target.currencies) },
       after: input,
     }),
   ];

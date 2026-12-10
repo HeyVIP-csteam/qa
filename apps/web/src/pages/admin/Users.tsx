@@ -15,6 +15,8 @@ interface UserRow {
   status: 'pending' | 'active' | 'disabled';
   lastLoginAt: string | null;
   locked: number;
+  /** Currencies the account may see; null = all. */
+  currencies: string[] | null;
 }
 interface Team {
   id: string;
@@ -34,6 +36,7 @@ export function Users() {
   const { user: me } = useAuth();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
+  const [currencyChoices, setCurrencyChoices] = useState<string[]>([]);
   const [requests, setRequests] = useState<ResetRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<UserRow | 'new' | null>(null);
@@ -42,11 +45,12 @@ export function Users() {
   const load = useCallback(async () => {
     try {
       const [u, t, r] = await Promise.all([
-        api<{ users: UserRow[] }>('/admin/users'),
+        api<{ users: UserRow[]; currencyChoices?: string[] }>('/admin/users'),
         api<{ teams: Team[] }>('/teams'),
         api<{ requests: ResetRequest[] }>('/admin/reset-requests'),
       ]);
       setUsers(u.users);
+      setCurrencyChoices(u.currencyChoices ?? []);
       setTeams(t.teams);
       setRequests(r.requests);
     } catch (e) {
@@ -126,6 +130,7 @@ export function Users() {
               <th className="px-4 py-3 font-medium">Email</th>
               <th className="px-4 py-3 font-medium">Role</th>
               <th className="px-4 py-3 font-medium">Team</th>
+              <th className="px-4 py-3 font-medium">Currency</th>
               <th className="px-4 py-3 font-medium">Status</th>
               <th className="px-4 py-3 font-medium">Last sign-in</th>
               <th className="px-4 py-3" />
@@ -140,6 +145,19 @@ export function Users() {
                   <td className="px-4 py-3 text-slate-600">{u.email}</td>
                   <td className="px-4 py-3">{ROLE_LABELS[u.role]}</td>
                   <td className="px-4 py-3">{u.teamName ?? '—'}</td>
+                  <td className="px-4 py-3">
+                    {u.role === 'super_admin' || !u.currencies ? (
+                      <span className="text-slate-500">All</span>
+                    ) : (
+                      <span className="inline-flex gap-1">
+                        {u.currencies.map((c) => (
+                          <Badge key={c} tone="blue">
+                            {c}
+                          </Badge>
+                        ))}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     <Badge tone={STATUS_TONE[u.status]}>{u.status}</Badge> {u.locked ? <Badge tone="red">locked</Badge> : null}
                   </td>
@@ -171,6 +189,7 @@ export function Users() {
           isSelf={editing !== 'new' && editing.id === me?.id}
           roles={roleOptions}
           teams={teams}
+          currencyChoices={currencyChoices}
           onClose={() => setEditing(null)}
           onSaved={async (activationLink, name) => {
             setEditing(null);
@@ -199,6 +218,7 @@ function UserForm({
   isSelf,
   roles,
   teams,
+  currencyChoices,
   onClose,
   onSaved,
 }: {
@@ -206,6 +226,7 @@ function UserForm({
   isSelf: boolean;
   roles: readonly Role[];
   teams: Team[];
+  currencyChoices: string[];
   onClose: () => void;
   onSaved: (activationLink: string | null, name: string) => void;
 }) {
@@ -216,11 +237,19 @@ function UserForm({
     teamId: user?.teamId ?? '',
     status: user?.status ?? 'pending',
   });
+  // New accounts start with no currency chosen; existing ones show what they can see (all when not limited).
+  const [currencies, setCurrencies] = useState<string[]>(user ? (user.currencies ?? currencyChoices) : []);
+  const [currenciesTouched, setCurrenciesTouched] = useState(false);
+  const isOwner = user?.role === 'super_admin';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!isOwner && currencies.length === 0) {
+      setError('Choose at least one currency this account may see.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -233,12 +262,13 @@ function UserForm({
             ...(form.role !== user.role ? { role: form.role } : {}),
             teamId: form.teamId || null,
             ...(user.status !== 'pending' ? { status: form.status } : {}),
+            ...(currenciesTouched && !isOwner ? { currencies } : {}),
           },
         });
         onSaved(null, form.name);
       } else {
         const r = await api<{ activationLink: string }>('/admin/users', {
-          json: { email: form.email, name: form.name, role: form.role, teamId: form.teamId || null },
+          json: { email: form.email, name: form.name, role: form.role, teamId: form.teamId || null, currencies },
         });
         onSaved(r.activationLink, form.name);
       }
@@ -276,6 +306,37 @@ function UserForm({
               </option>
             ))}
           </Select>
+        </Field>
+        <Field
+          label="Currency"
+          hint={isOwner ? 'The Owner always sees every currency.' : 'Chats, agents, teams and reports of other currencies are hidden from this account. Tick both to give both.'}
+        >
+          {isOwner ? (
+            <p className="text-sm text-slate-600">All currencies</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {currencyChoices.map((c) => {
+                const on = currencies.includes(c);
+                return (
+                  <label
+                    key={c}
+                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${on ? 'border-brand-500 bg-brand-50 text-brand-800' : 'border-slate-300 text-slate-700'}`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-4"
+                      checked={on}
+                      onChange={(e) => {
+                        setCurrenciesTouched(true);
+                        setCurrencies((cur) => (e.target.checked ? [...cur, c] : cur.filter((x) => x !== c)));
+                      }}
+                    />
+                    {c}
+                  </label>
+                );
+              })}
+            </div>
+          )}
         </Field>
         {user && user.status !== 'pending' && !isSelf && (
           <Field label="Status">

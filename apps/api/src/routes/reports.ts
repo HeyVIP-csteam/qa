@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { CATEGORY_LABELS, SEVERITIES, type Permission } from '@icx/shared';
 import type { AppEnv, AuthUser } from '../env';
-import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
+import { currencyScope, mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body } from '../lib/http';
 import { getQaThresholds } from './settings';
@@ -82,6 +82,8 @@ function statsWhere(user: AuthUser, q: Q) {
   };
   const scope = teamScope(user);
   if (!scope.all) add('d.team_id = ?', scope.teamId ?? '');
+  const cur = currencyScope(user);
+  if (cur) add('d.team_id IN (SELECT id FROM teams WHERE workspace IN (SELECT value FROM json_each(?)))', JSON.stringify(cur));
   if (q.teamId) add('d.team_id = ?', q.teamId);
   if (q.agentId) add('d.agent_id = ?', q.agentId);
   if (q.workspace) add('d.team_id IN (SELECT id FROM teams WHERE workspace = ?)', q.workspace);
@@ -171,6 +173,8 @@ function findingsWhere(user: AuthUser, q: Q & Drill) {
   };
   const scope = teamScope(user);
   if (!scope.all) add('COALESCE(s.team_id, a.team_id) = ?', scope.teamId ?? '');
+  const cur = currencyScope(user);
+  if (cur) add('s.workspace IN (SELECT value FROM json_each(?))', JSON.stringify(cur));
   if (q.teamId) add('COALESCE(s.team_id, a.team_id) = ?', q.teamId);
   if (q.agentId) add('s.agent_id = ?', q.agentId);
   if (q.workspace) add('COALESCE(s.team_id, a.team_id) IN (SELECT id FROM teams WHERE workspace = ?)', q.workspace);
@@ -244,6 +248,7 @@ reportRoutes.get('/findings', requirePermission('chats.view'), async (c) => {
 /** Choices for the report filters: SOP rules, mistake categories and currencies. */
 reportRoutes.get('/options', async (c) => {
   const db = c.env.DB;
+  const cur = currencyScope(mustUser(c.get('user')));
   const [rules, cats, ws] = await Promise.all([
     db.prepare(`SELECT DISTINCT rule_code AS code FROM qa_findings ORDER BY rule_code LIMIT 90`).all<{ code: string }>(),
     db.prepare(`SELECT DISTINCT category FROM qa_findings ORDER BY category LIMIT 100`).all<{ category: string }>(),
@@ -253,7 +258,7 @@ reportRoutes.get('/options', async (c) => {
   return c.json({
     rules: rules.results.map((r) => ({ code: r.code, title: titles.get(r.code)?.title ?? '' })),
     categories: cats.results.map((r) => ({ id: r.category, label: CATEGORY_LABELS[r.category] ?? r.category })),
-    currencies: ws.results.map((r) => r.workspace),
+    currencies: ws.results.map((r) => r.workspace).filter((w) => !cur || cur.includes(w)),
   });
 });
 

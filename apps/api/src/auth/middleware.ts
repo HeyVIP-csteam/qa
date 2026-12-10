@@ -31,6 +31,23 @@ export function mustUser(user: AuthUser | undefined): AuthUser {
  * Team scope for data queries. Team leaders only ever see their own team; a team leader
  * without a team sees nothing (never "everything").
  */
+/** Currencies the user may see, or null for all (the owner always sees all). */
+export function currencyScope(user: AuthUser): string[] | null {
+  if (user.role === 'super_admin') return null;
+  return user.currencies && user.currencies.length ? user.currencies : null;
+}
+
+/** Stored value → list (null = all). */
+export function parseCurrencies(v: string | null | undefined): string[] | null {
+  if (!v) return null;
+  try {
+    const a = JSON.parse(v) as unknown;
+    return Array.isArray(a) && a.length ? a.map(String) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function teamScope(user: AuthUser): { all: true } | { all: false; teamId: string | null } {
   if (TEAM_SCOPED_ROLES.includes(user.role)) return { all: false, teamId: user.teamId };
   return { all: true };

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
+import { currencyScope, mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
 import { IcxError } from '../icx/client';
@@ -15,16 +15,28 @@ const READERS = ['agents.manage', 'chats.view', 'dashboard.view', 'dashboard.vie
 
 // ---------------------------------------------------------------- teams
 orgRoutes.get('/teams', requirePermission(...READERS), async (c) => {
-  const scope = teamScope(mustUser(c.get('user')));
+  const me = mustUser(c.get('user'));
+  const scope = teamScope(me);
+  const cur = currencyScope(me);
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (!scope.all) {
+    args.push(scope.teamId ?? '');
+    where.push(`t.id = ?${args.length}`);
+  }
+  if (cur) {
+    args.push(JSON.stringify(cur));
+    where.push(`t.workspace IN (SELECT value FROM json_each(?${args.length}))`);
+  }
   const { results } = await c.env.DB.prepare(
     `SELECT t.id, t.name, t.status, t.leader_user_id AS leaderUserId, u.name AS leaderName,
             t.icx_team_id AS icxTeamId, t.brand, t.workspace,
             (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active') AS activeAgents
        FROM teams t LEFT JOIN users u ON u.id = t.leader_user_id
-      ${scope.all ? '' : 'WHERE t.id = ?1'}
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY t.name`,
   )
-    .bind(...(scope.all ? [] : [scope.teamId ?? '']))
+    .bind(...args)
     .all();
   return c.json({ teams: results });
 });
@@ -139,6 +151,8 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
     where.push(sql.replace('?', `?${args.length}`));
   };
   if (!scope.all) add('a.team_id = ?', scope.teamId ?? '');
+  const cur = currencyScope(user);
+  if (cur) add('t.workspace IN (SELECT value FROM json_each(?))', JSON.stringify(cur));
   if (q.teamId) add('a.team_id = ?', q.teamId);
   if (q.status) add('a.status = ?', q.status);
   if (q.workspace) add('t.workspace = ?', q.workspace);

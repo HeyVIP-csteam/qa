@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { detectLanguage, isRomanizedSouthAsian, type ChatMessage } from '@icx/shared';
 import type { AppEnv } from '../env';
-import { mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
+import { currencyScope, mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { HttpError, body } from '../lib/http';
 import { UsageGuard } from '../usage/guard';
 import { isInLanguage, looksBroken, translateMessage } from '../usage/ai';
@@ -33,11 +33,12 @@ const MAX_CHARS = 2000;
 
 async function loadChat(db: D1Database, user: Parameters<typeof teamScope>[0], id: string) {
   const row = await db
-    .prepare(`SELECT s.id, s.messages_json, a.team_id FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE s.id = ?1`)
+    .prepare(`SELECT s.id, s.messages_json, s.workspace, a.team_id FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE s.id = ?1`)
     .bind(id)
-    .first<{ id: string; messages_json: string | null; team_id: string | null }>();
+    .first<{ id: string; messages_json: string | null; workspace: string | null; team_id: string | null }>();
   const scope = teamScope(user);
-  if (!row || (!scope.all && row.team_id !== scope.teamId)) throw new HttpError(404, 'CHAT_NOT_FOUND');
+  const cur = currencyScope(user);
+  if (!row || (!scope.all && row.team_id !== scope.teamId) || (cur && !cur.includes(row.workspace ?? ''))) throw new HttpError(404, 'CHAT_NOT_FOUND');
   return { id: row.id, messages: (row.messages_json ? JSON.parse(row.messages_json) : []) as ChatMessage[] };
 }
 
