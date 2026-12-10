@@ -461,5 +461,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "INSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules\n WHERE status != 'retired' AND rule_type = 'required_phrase' AND (rule_code = 'SOP-F1-001' OR lower(title) LIKE 'send a greeting%')\nHAVING COUNT(*) > 0",
       "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
     ]
+  },
+  {
+    "name": "0055_recheck_newest_first.sql",
+    "queries": [
+      "-- The re-check cursor is now \"date|chat id\" (newest days first): the old cursor is cleared so it starts again from today.\nDELETE FROM icx_state WHERE key = 'recheck_rule_cursor';"
+    ]
   }
 ];

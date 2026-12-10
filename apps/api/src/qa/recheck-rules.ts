@@ -16,10 +16,10 @@ const PARALLEL = 6;
 
 export async function recheckRulesIfPending(db: D1Database): Promise<void> {
   const started = Date.now();
-  // Keeps the free D1 write allowance for reading new chats: re-checks stop while today's writes are above 70%.
+  // Keeps the free D1 write allowance for reading new chats: re-checks stop while today's writes are above 80%.
   const guard = new UsageGuard(db);
   const limits = await guard.limits();
-  const roomFor = Math.ceil((limits.d1_rows_written.pause ?? 90_000) * 0.3);
+  const roomFor = Math.ceil((limits.d1_rows_written.pause ?? 90_000) * 0.2);
   for (let round = 0; round < 20 && Date.now() - started < TIME_BUDGET_MS; round++) {
     if (!(await guard.canUse('d1_rows_written', roomFor))) return;
     if (!(await recheckBatch(db))) return;
@@ -32,18 +32,21 @@ async function recheckBatch(db: D1Database): Promise<boolean> {
   if (!row?.value) return false;
   const codes = [...new Set(row.value.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 60);
   const after = (await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(CURSOR).first<{ value: string }>())?.value ?? '';
-  let results: { id: string }[] = [];
+  let results: { id: string; d: string }[] = [];
   if (codes.length) {
     results = (
       await db
         .prepare(
-          `SELECT DISTINCT f.session_id AS id FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id AND s.reviewed_at IS NULL AND s.human_status IS NULL
-            WHERE f.rule_code IN (${codes.map((_, i) => `?${i + 2}`).join(',')}) AND f.session_id > ?1
+          // Newest chats first (today's report is right first); the cursor is "date|id" of the last chat done.
+          `SELECT DISTINCT f.session_id AS id, s.conversation_date AS d FROM qa_findings f
+             JOIN chat_sessions s ON s.id = f.session_id AND s.reviewed_at IS NULL AND s.human_status IS NULL
+            WHERE f.rule_code IN (${codes.map((_, i) => `?${i + 2}`).join(',')})
+              AND (?1 = '' OR s.conversation_date < substr(?1, 1, 10) OR (s.conversation_date = substr(?1, 1, 10) AND f.session_id > substr(?1, 12)))
               AND NOT EXISTS (SELECT 1 FROM qa_reviews r WHERE r.session_id = f.session_id AND r.finding_id IS NOT NULL)
-            ORDER BY f.session_id LIMIT ${BATCH}`,
+            ORDER BY s.conversation_date DESC, f.session_id LIMIT ${BATCH}`,
         )
         .bind(after, ...codes)
-        .all<{ id: string }>()
+        .all<{ id: string; d: string }>()
     ).results;
     for (let i = 0; i < results.length; i += PARALLEL) {
       await Promise.all(
@@ -54,7 +57,7 @@ async function recheckBatch(db: D1Database): Promise<boolean> {
     }
   }
   if (results.length === BATCH) {
-    await db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES (?1, ?2)`).bind(CURSOR, results[results.length - 1]!.id).run();
+    await db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES (?1, ?2)`).bind(CURSOR, `${results[results.length - 1]!.d}|${results[results.length - 1]!.id}`).run();
     return true;
   }
   await db.batch([db.prepare(`DELETE FROM icx_state WHERE key = ?1`).bind(KEY), db.prepare(`DELETE FROM icx_state WHERE key = ?1`).bind(CURSOR)]);
