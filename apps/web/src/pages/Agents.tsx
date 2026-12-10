@@ -17,6 +17,10 @@ interface Agent {
   supervisorUserId: string | null;
   supervisorName: string | null;
   status: 'active' | 'inactive';
+  workspace?: string | null;
+  /** From ICX Genie (refreshed every 15 minutes). */
+  online?: number | null;
+  lastActive?: string | null;
 }
 interface Team {
   id: string;
@@ -28,6 +32,9 @@ interface Team {
   icxTeamId: string | null;
   brand: string | null;
   workspace: string | null;
+  /** Active agents (no bots), and how many of them are online in ICX now. */
+  agentCount?: number;
+  onlineNow?: number;
 }
 interface TeamSyncResult {
   teamsCreated: number;
@@ -61,9 +68,10 @@ export function Agents() {
   const [editAgent, setEditAgent] = useState<Agent | 'new' | null>(null);
   const [editTeam, setEditTeam] = useState<Team | 'new' | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [presenceAt, setPresenceAt] = useState<string | null>(null);
+  // Currency whose teams are shown in the popup (clicking a currency card).
+  const [teamsOf, setTeamsOf] = useState<string | null>(null);
   const currencies = [...new Set(teams.map((t) => t.workspace).filter((w): w is string => !!w))].sort();
-  // Team cards follow the Currency and Team filters too.
-  const shownTeams = teams.filter((t) => (!filters.workspace || t.workspace === filters.workspace) && (!filters.teamId || t.id === filters.teamId));
   const [notice, setNotice] = useState<string | null>(null);
 
   async function syncFromIcx(): Promise<boolean> {
@@ -126,7 +134,8 @@ export function Agents() {
   const load = useCallback(async () => {
     try {
       const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
-      const [a, t] = await Promise.all([api<{ agents: Agent[] }>(`/agents?${qs}`), api<{ teams: Team[] }>('/teams')]);
+      const [a, t] = await Promise.all([api<{ agents: Agent[] }>(`/agents?${qs}`), api<{ teams: Team[]; presenceAt?: string | null }>('/teams')]);
+      setPresenceAt(t.presenceAt ?? null);
       setAgents(a.agents);
       setTeams(t.teams);
     } catch (e) {
@@ -209,41 +218,105 @@ export function Agents() {
           </FilterField>
       </FilterPanel>
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-700">Teams</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {shownTeams.map((t) => (
-            <div key={t.id} className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="truncate font-semibold text-slate-900">{t.name}</div>
-                  <div className="mt-0.5 text-xs text-slate-500">
-                    {[t.brand && `Brand: ${t.brand}`, t.workspace].filter(Boolean).join(' · ') || 'Added by hand'}
-                  </div>
-                  <div className="text-xs text-slate-500">Leader: {t.leaderName ?? '—'}</div>
+      {/* One card per currency: agents, teams and how many agents are online in ICX now. A click shows its teams. */}
+      <section className="space-y-2">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {[...currencies, ...(teams.some((t) => !t.workspace) ? [''] : [])].map((w) => {
+            const list = teams.filter((t) => (t.workspace ?? '') === w);
+            const agentsN = list.reduce((n, t) => n + (t.agentCount ?? t.activeAgents), 0);
+            const online = list.reduce((n, t) => n + (t.onlineNow ?? 0), 0);
+            const selected = filters.workspace === w && w !== '';
+            return (
+              <button
+                key={w || 'none'}
+                type="button"
+                onClick={() => {
+                  if (w) apply({ ...draft, workspace: w, teamId: '' });
+                  setTeamsOf(w);
+                }}
+                className={cn('rounded-xl border bg-white p-4 text-left transition hover:border-brand-300', selected ? 'border-brand-500 ring-1 ring-brand-500' : 'border-slate-200')}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-900">{w || 'No currency'}</span>
+                  <span className="text-xs text-brand-700">View teams ›</span>
                 </div>
-                {manage && (
-                  <div className="flex shrink-0">
-                    <button className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => setEditTeam(t)} aria-label={`Edit ${t.name}`} title="Edit">
-                      <Pencil className="size-4" />
-                    </button>
-                    <button className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => void deleteTeam(t)} aria-label={`Delete ${t.name}`} title="Delete">
-                      <Trash2 className="size-4" />
-                    </button>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <div>
+                    <div className="text-xs text-slate-500">Agents</div>
+                    <div className="text-2xl font-semibold tabular-nums text-slate-900">{agentsN}</div>
                   </div>
-                )}
-              </div>
-              <div className="mt-3 flex items-center gap-2 text-sm">
-                <span className="text-2xl font-semibold">{t.activeAgents}</span>
-                <span className="text-slate-500">active agents</span>
-                {t.icxTeamId && <Badge tone="blue">From ICX</Badge>}
-                {t.status === 'inactive' && <Badge>inactive</Badge>}
-              </div>
-            </div>
-          ))}
+                  <div>
+                    <div className="text-xs text-slate-500">Teams</div>
+                    <div className="text-2xl font-semibold tabular-nums text-slate-900">{list.length}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500">Active now</div>
+                    <div className="text-2xl font-semibold tabular-nums text-emerald-600">{presenceAt ? online : '—'}</div>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
           {teams.length === 0 && <p className="text-sm text-slate-500">No teams yet. {manage && 'Press "Sync teams from ICX" to read them from ICX Genie.'}</p>}
         </div>
+        <p className="text-xs text-slate-500">
+          Agents: active agents, bots not counted. Active now: online in ICX Genie
+          {presenceAt ? `, as of ${formatDateTime(presenceAt)} (refreshed every 15 minutes).` : ' (read every 15 minutes once the trigger runs).'}
+        </p>
       </section>
+
+      {teamsOf !== null && (
+        <Modal title={`${teamsOf || 'No currency'} · ${teams.filter((t) => (t.workspace ?? '') === teamsOf).length} teams`} onClose={() => setTeamsOf(null)} wide>
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs text-slate-500">
+              <tr>
+                <th className="px-3 py-2 font-medium">Team</th>
+                <th className="px-3 py-2 font-medium">Brand</th>
+                <th className="px-3 py-2 text-right font-medium">Agents</th>
+                <th className="px-3 py-2 text-right font-medium">Active now</th>
+                <th className="px-3 py-2 font-medium">Leader</th>
+                {manage && <th className="px-3 py-2" />}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {teams
+                .filter((t) => (t.workspace ?? '') === teamsOf)
+                .map((t) => (
+                  <tr key={t.id}>
+                    <td className="px-3 py-2 font-medium">
+                      <button
+                        type="button"
+                        className="text-left text-brand-700 hover:underline"
+                        title="Show this team's agents"
+                        onClick={() => {
+                          apply({ ...draft, workspace: t.workspace ?? draft.workspace, teamId: t.id });
+                          setTeamsOf(null);
+                        }}
+                      >
+                        {t.name}
+                      </button>{' '}
+                      {t.icxTeamId && <Badge tone="blue">From ICX</Badge>} {t.status === 'inactive' && <Badge>inactive</Badge>}
+                    </td>
+                    <td className="px-3 py-2 text-slate-600">{t.brand ?? '—'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{t.agentCount ?? t.activeAgents}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-emerald-600">{presenceAt ? (t.onlineNow ?? 0) : '—'}</td>
+                    <td className="px-3 py-2 text-slate-600">{t.leaderName ?? '—'}</td>
+                    {manage && (
+                      <td className="px-3 py-2 text-right">
+                        <button className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => setEditTeam(t)} aria-label={`Edit ${t.name}`} title="Edit">
+                          <Pencil className="size-4" />
+                        </button>
+                        <button className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => void deleteTeam(t)} aria-label={`Delete ${t.name}`} title="Delete">
+                          <Trash2 className="size-4" />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </Modal>
+      )}
 
       <section className="space-y-3">
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -253,8 +326,10 @@ export function Agents() {
                 <th className="px-4 py-3 font-medium">Name</th>
                 <th className="px-4 py-3 font-medium">Email</th>
                 <th className="px-4 py-3 font-medium">Type</th>
+                <th className="px-4 py-3 font-medium">Currency</th>
                 <th className="px-4 py-3 font-medium">Team</th>
                 <th className="px-4 py-3 font-medium">Supervisor</th>
+                <th className="px-4 py-3 font-medium">Last active</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 {manage && <th className="px-4 py-3" />}
               </tr>
@@ -286,8 +361,12 @@ export function Agents() {
                       'Agent'
                     )}
                   </td>
+                  <td className="px-4 py-2.5">{a.workspace ?? '—'}</td>
                   <td className="px-4 py-2.5">{a.teamName ?? '—'}</td>
                   <td className="px-4 py-2.5">{a.supervisorName ?? '—'}</td>
+                  <td className="px-4 py-2.5 whitespace-nowrap">
+                    {a.kind === 'bot' ? '—' : a.online === 1 ? <span className="font-medium text-emerald-600">● Online</span> : lastActiveText(a.lastActive)}
+                  </td>
                   <td className="px-4 py-2.5">
                     <Badge tone={a.status === 'active' ? 'green' : 'slate'}>{a.status}</Badge>
                   </td>
@@ -307,7 +386,7 @@ export function Agents() {
               ))}
               {agents.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                     No agents found. Agents are also created automatically when chats are imported.
                   </td>
                 </tr>
@@ -342,6 +421,18 @@ export function Agents() {
       )}
     </div>
   );
+}
+
+/** "12 min ago", "3 h ago", or the date and time for older activity. */
+function lastActiveText(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '—';
+  const min = Math.round((Date.now() - t) / 60_000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
+  return formatDateTime(iso);
 }
 
 function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | null; teams: Team[]; people: Person[]; onClose: () => void; onSaved: () => void }) {

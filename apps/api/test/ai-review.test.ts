@@ -48,6 +48,8 @@ describe('AI review', () => {
   });
 
   it('the automatic review picks chats with findings and keeps part of the allowance free', async () => {
+    // Off by default; switched on here to test it.
+    await env.DB.prepare(`INSERT OR REPLACE INTO app_settings (key, value_json) VALUES ('ai_review', '{"auto":true,"autoDailyNeurons":2000}')`).run();
     await env.DB.prepare(`UPDATE chat_sessions SET ai_reviewed_at = NULL WHERE id = 'air-1'`).run();
     prompts.length = 0;
     // Nearly all of today's allowance used: the automatic review waits (translation keeps working).
@@ -80,5 +82,13 @@ describe('follow-up work after an update', () => {
     await runFollowUps(env.DB);
     const left = await env.DB.prepare(`SELECT value FROM icx_state WHERE key IN ('recheck_rule_codes', 'followups_lock')`).all();
     expect(left.results).toHaveLength(0); // fewer than one batch: finished, lock released
+  });
+});
+
+describe('automatic AI review default', () => {
+  it('is off unless someone switches it on', async () => {
+    const { getAiReviewSettings } = await import('../src/routes/settings');
+    await env.DB.prepare(`DELETE FROM app_settings WHERE key = 'ai_review'`).run();
+    expect((await getAiReviewSettings(env.DB)).auto).toBe(false);
   });
 });

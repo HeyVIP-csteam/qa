@@ -360,5 +360,18 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "UPDATE sop_rules SET status = 'retired', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND rule_type = 'trigger_response' AND (rule_code = 'SOP-F1-018' OR lower(title) LIKE 'ask for the withdrawal id%')",
       "-- Chats with findings of these four rules (not reviewed yet) are checked again with the new rules.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' ||\n            COALESCE((SELECT group_concat(DISTINCT rule_code) FROM sop_rules\n                       WHERE lower(title) IN ('never guarantee when money arrives', 'give the next step when money did not arrive')\n                          OR lower(title) LIKE 'do not promise deposit time%' OR lower(title) LIKE 'ask for the withdrawal id%'),\n                     'SOP-F1-016,SOP-F1-018,SOP-F1-019'), ',')"
     ]
+  },
+  {
+    "name": "0040_agent_presence.sql",
+    "queries": [
+      "-- Online status and last activity of each agent, as ICX Genie shows them (Team settings → members),\n-- refreshed by the trigger every 15 minutes.\nALTER TABLE agents ADD COLUMN icx_online INTEGER",
+      "ALTER TABLE agents ADD COLUMN icx_last_active TEXT"
+    ]
+  },
+  {
+    "name": "0041_auto_ai_review_off.sql",
+    "queries": [
+      "-- The automatic AI review was the only thing using Workers AI Neurons on its own. It is turned off:\n-- AI review now runs only when someone presses \"AI review now\" in a chat.\nINSERT OR REPLACE INTO app_settings (key, value_json) VALUES ('ai_review', '{\"auto\":false,\"autoDailyNeurons\":2000}');"
+    ]
   }
 ];

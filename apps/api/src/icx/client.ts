@@ -156,6 +156,27 @@ export class IcxClient {
     return extractArray(await this.get(`/teams?${q}`, 'teams'), ['data', 'teams']);
   }
 
+  /**
+   * Members of a workspace with their online status and last activity (Team settings page in ICX).
+   * The page's own request is tried first; `path` is the one that worked last time.
+   */
+  async members(workspaceId: string, offset: number, path?: string): Promise<{ list: unknown[]; path: string }> {
+    const ws = encodeURIComponent(workspaceId);
+    const paths = [path, `/members?workspace_id=${ws}`, `/workspaces/${ws}/members`].filter((p): p is string => !!p && p.includes(ws));
+    let last: unknown = null;
+    for (const p of [...new Set(paths)]) {
+      try {
+        const sep = p.includes('?') ? '&' : '?';
+        const out = await this.get(`${p}${sep}limit=100&offset=${offset}`, 'teams');
+        return { list: extractArray(out, ['data', 'members', 'users']), path: p };
+      } catch (e) {
+        last = e;
+        if (e instanceof IcxError && (e.kind === 'login' || e.kind === 'config' || e.kind === 'budget')) throw e;
+      }
+    }
+    throw last ?? new IcxError('teams', 'members list not available');
+  }
+
   async userName(userId: string): Promise<string> {
     return userNameFromResponse(await this.get(`/users/${encodeURIComponent(userId)}`, 'user'));
   }

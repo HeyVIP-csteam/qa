@@ -53,3 +53,29 @@ describe('reading check', () => {
     expect(asked.filter((u) => u.includes('/reports/'))).toHaveLength(0);
   });
 });
+
+describe('agent presence from ICX', () => {
+  it('reads online status and last activity from a members list entry', async () => {
+    const { parseMember } = await import('../src/icx/presence');
+    expect(parseMember({ id: 'f377f0c3-13d4-46c8-a597-f3d67b0894a8', is_online: true, last_active: '2026-12-05T03:08:57.283Z' })).toEqual({
+      id: 'f377f0c3-13d4-46c8-a597-f3d67b0894a8',
+      online: true,
+      lastActive: '2026-12-05T03:08:57.283Z',
+    });
+    expect(parseMember({ member: { id: 'abc-123', is_online: false } })?.online).toBe(false);
+    expect(parseMember({ name: 'no id' })).toBeNull();
+  });
+
+  it('teams show agents (no bots) and how many are online', async () => {
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE agents SET icx_online = 1, icx_last_active = '2026-12-10T05:00:00Z' WHERE id = 'agent-rc'`),
+      env.DB.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('presence_at', '2026-12-10T05:00:00Z')`),
+    ]);
+    const { cookie } = await loginAs('super_admin');
+    const t = (await (await req(cookie, '/api/teams')).json()) as { teams: { id: string; agentCount: number; onlineNow: number }[]; presenceAt: string };
+    expect(t.presenceAt).toBe('2026-12-10T05:00:00Z');
+    expect(t.teams.find((x) => x.id === 'team-rc')).toMatchObject({ agentCount: 1, onlineNow: 1 });
+    const a = (await (await req(cookie, '/api/agents?teamId=team-rc')).json()) as { agents: { online: number; lastActive: string }[] };
+    expect(a.agents[0]).toMatchObject({ online: 1, lastActive: '2026-12-10T05:00:00Z' });
+  });
+});

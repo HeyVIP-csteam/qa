@@ -7,6 +7,7 @@ import { latestRuleSet, runEngine } from '../qa/run';
 import { autoReview } from '../qa/ai-review';
 import { runFollowUps } from '../db/auto-update';
 import { warmIcxCounts } from '../icx/counts';
+import { presenceIfDue } from '../icx/presence';
 import { verifyTriggerKey } from './icx';
 
 /** The rule-based QA engine: run by the trigger Worker every minute, or by hand. */
@@ -19,6 +20,12 @@ qaRoutes.post('/run', async (c) => {
     await runFollowUps(c.env.DB);
   } catch {
     /* tried again next minute */
+  }
+  // Online status of agents (Agents & Teams), every 15 minutes.
+  try {
+    await presenceIfDue(c.env);
+  } catch {
+    /* tried again next run */
   }
   // Keep ICX Genie's chat counts of the last 7 days ready, so Reading check never waits for ICX.
   try {

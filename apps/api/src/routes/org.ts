@@ -31,14 +31,18 @@ orgRoutes.get('/teams', requirePermission(...READERS), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT t.id, t.name, t.status, t.leader_user_id AS leaderUserId, u.name AS leaderName,
             t.icx_team_id AS icxTeamId, t.brand, t.workspace,
-            (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active') AS activeAgents
+            (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active') AS activeAgents,
+            (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active' AND a.kind <> 'bot') AS agentCount,
+            (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active' AND a.kind <> 'bot' AND a.icx_online = 1) AS onlineNow
        FROM teams t LEFT JOIN users u ON u.id = t.leader_user_id
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY t.name`,
   )
     .bind(...args)
     .all();
-  return c.json({ teams: results });
+  const presence = await c.env.DB.prepare(`SELECT key, value FROM icx_state WHERE key IN ('presence_at', 'presence_error')`).all<{ key: string; value: string }>();
+  const p = Object.fromEntries(presence.results.map((r) => [r.key, r.value]));
+  return c.json({ teams: results, presenceAt: p.presence_at ?? null, presenceError: p.presence_error ?? null });
 });
 
 const teamInput = z.object({
@@ -163,7 +167,8 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
   }
 
   const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.agent_code AS agentCode, a.name, a.email, a.kind, a.team_id AS teamId, t.name AS teamName,
+    `SELECT a.id, a.agent_code AS agentCode, a.name, a.email, a.kind, a.team_id AS teamId, t.name AS teamName, t.workspace,
+            a.icx_online AS online, a.icx_last_active AS lastActive,
             a.supervisor_user_id AS supervisorUserId, s.name AS supervisorName, a.status
        FROM agents a
        LEFT JOIN teams t ON t.id = a.team_id

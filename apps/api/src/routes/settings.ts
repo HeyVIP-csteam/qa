@@ -59,8 +59,8 @@ export interface AiReviewSettings {
   autoDailyNeurons: number;
 }
 export async function getAiReviewSettings(db: D1Database): Promise<AiReviewSettings> {
-  const s = await readSetting<AiReviewSettings>(db, 'ai_review', { auto: true, autoDailyNeurons: 2000 });
-  return { auto: s.auto !== false, autoDailyNeurons: Number.isFinite(s.autoDailyNeurons) ? Math.max(0, s.autoDailyNeurons) : 2000 };
+  const s = await readSetting<AiReviewSettings>(db, 'ai_review', { auto: false, autoDailyNeurons: 2000 });
+  return { auto: s.auto === true, autoDailyNeurons: Number.isFinite(s.autoDailyNeurons) ? Math.max(0, s.autoDailyNeurons) : 2000 };
 }
 
 function writeSetting(c: Parameters<typeof auditStatement>[0], key: string, before: unknown, after: unknown) {

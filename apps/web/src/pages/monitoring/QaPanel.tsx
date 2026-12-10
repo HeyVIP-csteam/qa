@@ -109,7 +109,7 @@ export function QaPanel({
               {new Date(ai.aiReviewedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. You decide with Confirm / Reject.
             </p>
           ) : (
-            <p className="text-xs text-slate-600">Not reviewed by the AI yet. Chats with findings are reviewed automatically while the daily AI allowance lasts.</p>
+            <p className="text-xs text-slate-600">Not reviewed by the AI yet. Press "AI review now" when you want a second opinion (uses the daily AI allowance).</p>
           )}
           {can.aiReview && (
             <Button doneLabel="Reviewed" onClick={() => post('/ai-review', {}, 'ai-review')} title="Reads the whole chat and the SOP rules. Uses the daily AI allowance (about 100–400 Neurons).">
