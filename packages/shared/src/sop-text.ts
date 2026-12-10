@@ -152,7 +152,12 @@ export function ruleFromHint(h: RuleHint): RuleFromHint {
     out.definition = { phrases: w1, scope: /workflow/.test(check) ? 'after_workflow' : 'any', ignoreNegated: !/any mention|strict|even negated/.test(check) };
   } else if (/must say|required/.test(check)) {
     out.ruleType = 'required_phrase';
-    out.definition = { phrases: w1, scope: /not reply|no reply|silent/.test(check) ? 'if_customer_silent' : /first/.test(check) ? 'first' : /last/.test(check) ? 'last' : 'any' };
+    out.definition = {
+      phrases: w1,
+      scope: /not reply|no reply|silent/.test(check) ? 'if_customer_silent' : /first/.test(check) ? 'first' : /last/.test(check) ? 'last' : 'any',
+      // Setting "workflow counts": the workflow's / bot's own message (e.g. its welcome) meets the rule too.
+      autoCounts: /workflow|bot counts|auto/i.test(h.setting ?? ''),
+    };
   } else if (/trigger/.test(check)) {
     out.ruleType = 'trigger_response';
     // Setting: "3" (agent replies to look at), optionally "; skip if details given".

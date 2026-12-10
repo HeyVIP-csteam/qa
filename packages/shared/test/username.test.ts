@@ -211,3 +211,14 @@ describe('closing with an unnamed second agent', () => {
     expect(evaluateChat([rule] as never, chat.slice(0, 3) as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(1);
   });
 });
+
+describe('welcome sent by the workflow', () => {
+  it('counts when the rule allows it', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-10T01:1${seq % 10}:00Z` });
+    const rule = (autoCounts: boolean) => ({ id: 'g', ruleCode: 'SOP-F1-001', title: 'Send a greeting / welcome message', sopDefined: true, category: 'missing_greeting', severity: 'minor', ruleType: 'required_phrase', definition: { phrases: ['hello', 'welcome'], scope: 'any', autoCounts }, recommendedReply: null });
+    const chat = [m(1, 'customer', 'Sir usdt deposit problem'), m(3, 'workflow', '👋 Welcome to Crickex India Telegram Support! How may I assist you today?'), m(5, 'agent', 'Could you please tell me more about your query?')];
+    expect(evaluateChat([rule(true)] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(0);
+    expect(evaluateChat([rule(false)] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(1);
+  });
+});

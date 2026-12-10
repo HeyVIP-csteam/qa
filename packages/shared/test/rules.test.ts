@@ -175,7 +175,7 @@ describe('customer silent after the welcome message', () => {
     expect(ev(cr, c(['workflow', 'Choose'], ['customer', '🔘 Deposit'], ['agent', 'Hello sir, welcome'], ['agent', 'Sir, are we still connected?']))).toEqual([]);
     expect(ev(cr, c(['workflow', 'Choose'], ['agent', 'Hello sir'], ['customer', 'deposit issue'], ['agent', 'Done, bye']))).toHaveLength(1);
     const { ruleFromHint } = await import('../src/sop-text');
-    expect(ruleFromHint({ check: 'Must say (if customer does not reply)', words1: 'are we still connected' }).definition).toEqual({ phrases: ['are we still connected'], scope: 'if_customer_silent' });
+    expect(ruleFromHint({ check: 'Must say (if customer does not reply)', words1: 'are we still connected' }).definition).toEqual({ phrases: ['are we still connected'], scope: 'if_customer_silent', autoCounts: false });
   });
 });
 

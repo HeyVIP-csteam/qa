@@ -453,5 +453,13 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- On duty: the ICX team panel reads GET /api/v1/workspaces/{ws}/members with no paging; the saved path and the\n-- earlier error are cleared so it is read again now.\nDELETE FROM icx_state WHERE key IN ('members_path', 'presence_tried_at', 'presence_error')"
     ]
+  },
+  {
+    "name": "0054_greeting_workflow_counts.sql",
+    "queries": [
+      "-- \"Send a greeting / welcome message\": the workflow's (or bot's) welcome message counts, so the agent is\n-- not marked for not repeating it.\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json,\n         '$.autoCounts', json('true'),\n         '$.notMistakeWhen', 'The agent sent a greeting or welcome message in any reply, in any language (English, Hindi, Urdu, Telugu, Kannada, Tamil, Bengali, Roman Hindi / Urdu …), or the workflow / bot already sent the welcome message (e.g. \"Welcome to Crickex India Telegram Support!\"). Only a chat with no welcome at all is a mistake.'),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND rule_type = 'required_phrase' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F1-001' OR lower(title) LIKE 'send a greeting%')",
+      "INSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules\n WHERE status != 'retired' AND rule_type = 'required_phrase' AND (rule_code = 'SOP-F1-001' OR lower(title) LIKE 'send a greeting%')\nHAVING COUNT(*) > 0",
+      "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
+    ]
   }
 ];

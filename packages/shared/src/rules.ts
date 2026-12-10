@@ -29,6 +29,8 @@ export const RULE_DEFINITION_SCHEMAS = {
      * (e.g. "Are we still connected?").
      */
     scope: z.enum(['any', 'first', 'last', 'if_customer_silent']).default('any'),
+    /** Also met when a workflow or bot message already said it (e.g. the workflow's welcome message). */
+    autoCounts: z.boolean().default(false),
   }),
   forbidden_phrase: z.object({
     ...note,
@@ -287,6 +289,8 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
         if (messages.some((m) => m.seq > lastAgentSeq && m.sender === 'system' && m.senderName === 'Unknown sender' && m.content.trim().length > 15)) break;
       }
       // "last": the closing is often split over the last two replies ("Anything else?" then a thank-you message).
+      // The workflow / bot already sent it (e.g. "Welcome to Crickex India Telegram Support!"): the agent need not repeat it.
+      if (d.autoCounts && messages.some((m) => (m.sender === 'workflow' || m.sender === 'bot') && findAny(m.content, d.phrases))) break;
       const scope = d.scope === 'first' ? [agent[0]!] : d.scope === 'last' ? agent.slice(-2) : agent;
       if (!scope.some((m) => findAny(m.content, d.phrases))) {
         const at = scope[scope.length - 1]!;
