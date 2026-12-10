@@ -200,6 +200,8 @@ export function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'chats', asc: false });
+  // Day under the pointer in "Mistakes per day": its numbers are shown on the points.
+  const [hoverDay, setHoverDay] = useState<number | null>(null);
 
   useEffect(() => {
     api<{ teams: { id: string; name: string; workspace: string | null }[] }>('/teams').then((r) => setTeams(r.teams), () => undefined);
@@ -320,12 +322,17 @@ export function Dashboard() {
                 ))}
               </div>
               <ResponsiveContainer width="100%" height={240}>
-                <LineChart data={chartTrend} margin={{ top: 18, right: 16, bottom: 0, left: -16 }}>
+                <LineChart
+                  data={chartTrend}
+                  margin={{ top: 18, right: 16, bottom: 0, left: -16 }}
+                  onMouseMove={(st: { activeTooltipIndex?: number | string | null }) => setHoverDay(st?.activeTooltipIndex == null ? null : Number(st.activeTooltipIndex))}
+                  onMouseLeave={() => setHoverDay(null)}
+                >
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="date" tickFormatter={fmtDay} interval={ticks} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} padding={{ left: 12, right: 12 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: INK_2 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={SeverityTooltip} cursor={{ stroke: INK_2, strokeDasharray: '3 3' }} />
-                  {/* One line per severity; each day's number sits on its point (zeros are left out to keep it readable). */}
+                  <Tooltip content={() => null} cursor={{ stroke: INK_2, strokeDasharray: '3 3' }} />
+                  {/* One line per severity; the numbers of a day appear on its points while the pointer is on that day. */}
                   {SEVERITY_SERIES.map((s) => (
                     <Line
                       key={s.key}
@@ -338,7 +345,16 @@ export function Dashboard() {
                       activeDot={{ r: 5, stroke: CHART_SURFACE, strokeWidth: 2 }}
                       isAnimationActive={false}
                     >
-                      <LabelList dataKey={s.key} position="top" offset={6} style={{ fontSize: 11, fill: s.color, fontWeight: 600 }} formatter={(v: unknown) => (Number(v) > 0 ? fmtInt(Number(v)) : '')} />
+                      <LabelList
+                        dataKey={s.key}
+                        content={(lp: { x?: number | string; y?: number | string; value?: unknown; index?: number }) =>
+                          lp.index === hoverDay && Number(lp.value) > 0 ? (
+                            <text x={Number(lp.x)} y={Number(lp.y) - 8} textAnchor="middle" fontSize={11} fontWeight={600} fill={s.color} stroke={CHART_SURFACE} strokeWidth={3} paintOrder="stroke">
+                              {fmtInt(Number(lp.value ?? 0))}
+                            </text>
+                          ) : null
+                        }
+                      />
                     </Line>
                   ))}
                 </LineChart>
