@@ -72,3 +72,13 @@ describe('AI review', () => {
     expect((await req(cookie, '/api/settings/ai-review', { method: 'PUT', json: { auto: true, autoDailyNeurons: 999999 } })).status).toBe(422);
   });
 });
+
+describe('follow-up work after an update', () => {
+  it('re-checks chats in small batches, in the background', async () => {
+    const { runFollowUps } = await import('../src/db/auto-update');
+    await env.DB.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_rule_codes', 'SOP-F1-018')`).run();
+    await runFollowUps(env.DB);
+    const left = await env.DB.prepare(`SELECT value FROM icx_state WHERE key IN ('recheck_rule_codes', 'followups_lock')`).all();
+    expect(left.results).toHaveLength(0); // fewer than one batch: finished, lock released
+  });
+});

@@ -19,7 +19,7 @@ import { reportRoutes } from './routes/reports';
 import { translateRoutes } from './routes/translate';
 import { UsageGuard } from './usage/guard';
 
-import { DatabaseUpdateError, ensureDatabaseUpdated } from './db/auto-update';
+import { DatabaseUpdateError, ensureDatabaseUpdated, runFollowUps } from './db/auto-update';
 
 export const VERSION = '1.0.0';
 
@@ -68,6 +68,7 @@ app.use('*', async (c, next) => {
   await next();
 });
 
+let followUpsStarted = false;
 // Database updates run by themselves after a deploy (no manual /setup step).
 app.use('*', async (c, next) => {
   const path = new URL(c.req.url).pathname;
@@ -77,6 +78,15 @@ app.use('*', async (c, next) => {
   } catch (e) {
     if (e instanceof DatabaseUpdateError) return c.json({ error: 'DATABASE_UPDATE_FAILED', detail: `${e.migration}: ${e.message}` }, 503);
     throw e;
+  }
+  // Follow-up work after an update runs after the response, once per server instance.
+  if (!followUpsStarted) {
+    followUpsStarted = true;
+    try {
+      c.executionCtx.waitUntil(runFollowUps(c.env.DB).catch(() => undefined));
+    } catch {
+      /* no execution context (tests): the trigger run does it */
+    }
   }
   await next();
 });

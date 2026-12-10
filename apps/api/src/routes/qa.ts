@@ -5,6 +5,7 @@ import { requireAuth, requirePermission } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { latestRuleSet, runEngine } from '../qa/run';
 import { autoReview } from '../qa/ai-review';
+import { runFollowUps } from '../db/auto-update';
 import { verifyTriggerKey } from './icx';
 
 /** The rule-based QA engine: run by the trigger Worker every minute, or by hand. */
@@ -12,6 +13,12 @@ export const qaRoutes = new Hono<AppEnv>();
 
 qaRoutes.post('/run', async (c) => {
   await verifyTriggerKey(c);
+  // Unfinished follow-up work after an update continues here, in small batches.
+  try {
+    await runFollowUps(c.env.DB);
+  } catch {
+    /* tried again next minute */
+  }
   const engine = await runEngine(c.env);
   // Then the AI second opinion on one chat with findings (stops by itself near the daily AI limit).
   let aiReview: unknown = null;

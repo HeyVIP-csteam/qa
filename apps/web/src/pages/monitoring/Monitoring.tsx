@@ -1,5 +1,5 @@
-import { MessagesSquare } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { MessagesSquare, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { DATE_PRESETS } from '../../components/DateRangePicker';
 import { api, errorMessage } from '../../lib/api';
@@ -26,14 +26,28 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
   const seqParam = params.get('seq');
   const selectedSeq = seqParam ? Number(seqParam) : null;
 
+  // Only the newest request counts (clicking quickly through chats never shows an older one),
+  // and a slow answer shows "Retry" instead of loading for ever.
+  const requestNo = useRef(0);
+  const [slow, setSlow] = useState(false);
   const load = useCallback(async () => {
+    const no = ++requestNo.current;
+    setSlow(false);
     if (!chatId) return setDetail(null);
+    setDetail((d) => (d && d.chat.id === chatId ? d : null));
+    const timer = window.setTimeout(() => no === requestNo.current && setSlow(true), 12_000);
     try {
-      setDetail(await api<ChatDetail>(`/chats/${encodeURIComponent(chatId)}`));
+      const d = await api<ChatDetail>(`/chats/${encodeURIComponent(chatId)}`);
+      if (no !== requestNo.current) return;
+      setDetail(d);
       setError(null);
     } catch (e) {
+      if (no !== requestNo.current) return;
       setDetail(null);
       setError(errorMessage(e));
+    } finally {
+      window.clearTimeout(timer);
+      if (no === requestNo.current) setSlow(false);
     }
   }, [chatId]);
   useEffect(() => {
@@ -112,8 +126,21 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
         </>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-slate-50 text-sm text-slate-500">
-          <MessagesSquare className="size-8 text-slate-300" aria-hidden />
-          {chatId ? (error ?? 'Loading…') : mode === 'review' ? 'Pick a chat that needs review.' : 'Pick a chat to see the conversation and its QA result.'}
+          {chatId && !error ? (
+            <Loader2 className="size-7 animate-spin text-red-500" aria-hidden />
+          ) : (
+            <MessagesSquare className="size-8 text-slate-300" aria-hidden />
+          )}
+          {chatId ? (error ?? (slow ? 'This chat is taking longer than usual…' : 'Loading chat…')) : mode === 'review' ? 'Pick a chat that needs review.' : 'Pick a chat to see the conversation and its QA result.'}
+          {chatId && (error || slow) && (
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="mt-1 rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -52,11 +52,27 @@ async function update(db: D1Database) {
     status = await migrationStatus(db);
   }
   if (applied > 0) await publishRuleSet(db, null);
-  await rebuildStatsIfPending(db);
-  await backfillUsernamesIfPending(db);
-  await recheckRulesIfPending(db);
-  await rereadMediaIfPending(db);
   ready = true;
+}
+
+/**
+ * One-time follow-ups after an update (rebuild stats, fill usernames, re-check chats, re-read media).
+ * They run in the background (after the response, and on every trigger run), never while a page
+ * waits: one run at a time, re-checking chats in small batches until done.
+ */
+export async function runFollowUps(db: D1Database): Promise<void> {
+  const now = Date.now();
+  const lock = await db.prepare(`SELECT value FROM icx_state WHERE key = 'followups_lock'`).first<{ value: string }>();
+  if (lock && now - Number(lock.value) < 90_000) return;
+  await db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('followups_lock', ?1)`).bind(String(now)).run();
+  try {
+    await rebuildStatsIfPending(db);
+    await backfillUsernamesIfPending(db);
+    await recheckRulesIfPending(db);
+    await rereadMediaIfPending(db);
+  } finally {
+    await db.prepare(`DELETE FROM icx_state WHERE key = 'followups_lock'`).run();
+  }
 }
 
 /** For tests. */

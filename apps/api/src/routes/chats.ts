@@ -259,6 +259,8 @@ export function humanState(reviews: ReviewRow[]): { decision: 'confirmed' | 'rej
 chatRoutes.get('/:id', async (c) => {
   const user = mustUser(c.get('user'));
   const s = await loadSession(c.env.DB, user, c.req.param('id'));
+  // All reads of the page at once (one round trip for the chat's rows, the rules in parallel).
+  const rulesP = latestRuleSet(c.env.DB);
   const [findings, reviews, media] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT f.*, v.verdict AS ai_verdict, v.reason AS ai_reason FROM qa_findings f LEFT JOIN ai_finding_reviews v ON v.finding_id = f.id
@@ -271,7 +273,7 @@ chatRoutes.get('/:id', async (c) => {
   ]);
   const allReviews = reviews!.results as unknown as ReviewRow[];
   // The written exceptions of each rule ("Not a mistake when …"), from the rules in effect.
-  const notes = new Map(((await latestRuleSet(c.env.DB))?.rules ?? []).map((r) => [r.ruleCode, (r.definition as { notMistakeWhen?: string }).notMistakeWhen ?? null]));
+  const notes = new Map(((await rulesP)?.rules ?? []).map((r) => [r.ruleCode, (r.definition as { notMistakeWhen?: string }).notMistakeWhen ?? null]));
   const byFinding = new Map<string, ReviewRow[]>();
   for (const r of allReviews) if (r.finding_id) (byFinding.get(r.finding_id) ?? byFinding.set(r.finding_id, []).get(r.finding_id)!).push(r);
   const view = (r: ReviewRow) => ({
