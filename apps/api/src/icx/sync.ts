@@ -146,17 +146,21 @@ export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; m
   };
 
   try {
-    const pending = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending'`).first<{ n: number }>();
+    // New chats only: a long "Read missing chats" backlog never stops new chats from being found.
+    const pending = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending' AND low_priority = 0`).first<{ n: number }>();
+    // Missing chats of past days use only spare capacity: while today's D1 writes stay under 60% of the limit.
+    const limits = await guard.limits();
+    const spare = await guard.canUse('d1_rows_written', Math.ceil((limits.d1_rows_written.pause ?? 90_000) * 0.4));
     // Discovery every run while the queue is short; when there is a backlog, read first.
     if ((pending?.n ?? 0) < config.sessionsPerRun * 10) {
       const job = await getBackfill(db);
       // New chats keep being found while a past period is read: both run, one list page each.
-      if (job) await backfillStep(db, client, config, job, now, out, finalStmts, logError);
+      if (job && spare) await backfillStep(db, client, config, job, now, out, finalStmts, logError);
       await discover(db, client, config, now, out, finalStmts, logError);
     }
     // Chats read before team IDs were stored get theirs, a couple per run, while the queue is short.
     if ((pending?.n ?? 0) < config.sessionsPerRun) await queueMissingTeams(db, 2);
-    await readQueued(env, db, client, config, guard, now, out, finalStmts, logError);
+    await readQueued(env, db, client, config, guard, now, out, finalStmts, logError, spare);
   } catch (e) {
     if (e instanceof IcxError) logError(e.kind, e.message);
     else logError('internal', (e as Error).message);
@@ -246,7 +250,7 @@ async function discover(db: D1Database, client: IcxClient, config: ReaderConfig,
       db
         .prepare(
           `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json) VALUES (?1, ?2, ?3, ?4)
-           ON CONFLICT(session_id) DO UPDATE SET activity_ms = excluded.activity_ms, meta_json = excluded.meta_json, status = 'pending',
+           ON CONFLICT(session_id) DO UPDATE SET activity_ms = excluded.activity_ms, meta_json = excluded.meta_json, status = 'pending', low_priority = 0,
              attempts = 0, next_try_ms = 0, last_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE excluded.activity_ms > icx_queue.activity_ms AND icx_queue.status <> 'pending'`,
         )
@@ -292,12 +296,18 @@ async function readQueued(
   out: RunResult,
   finalStmts: D1PreparedStatement[],
   logError: LogError,
+  spare = true,
 ) {
+  // New chats first (oldest of them first); missing chats of past days after them, with spare capacity only.
   const { results: rows } = await db
-    .prepare(`SELECT session_id, workspace_key, meta_json, attempts, reread FROM icx_queue WHERE status = 'pending' AND next_try_ms <= ?1 ORDER BY activity_ms LIMIT ?2`)
+    .prepare(
+      `SELECT session_id, workspace_key, meta_json, attempts, reread FROM icx_queue
+        WHERE status = 'pending' AND next_try_ms <= ?1 AND (low_priority = 0 OR ?3 = 1)
+        ORDER BY low_priority, activity_ms LIMIT ?2`,
+    )
     // Bot-only chats that are only counted cost almost nothing, so they do not use up the run:
     // up to three times as many rows are taken, and the run stops after sessionsPerRun real reads.
-    .bind(now, config.readBotOnly ? config.sessionsPerRun : config.sessionsPerRun * 3)
+    .bind(now, config.readBotOnly ? config.sessionsPerRun : config.sessionsPerRun * 3, spare ? 1 : 0)
     .all<QueueRow>();
   if (rows.length === 0) return;
   let worked = 0;
@@ -650,7 +660,7 @@ async function backfillStep(
     stmts.push(
       db
         .prepare(
-          `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json) VALUES (?1, ?2, ?3, ?4)
+          `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, low_priority) VALUES (?1, ?2, ?3, ?4, 1)
            ON CONFLICT(session_id) DO NOTHING`,
         )
         .bind(id, ws.key, act, JSON.stringify(meta)),

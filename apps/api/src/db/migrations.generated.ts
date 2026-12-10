@@ -323,5 +323,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "UPDATE app_settings SET value_json = json_set(value_json, '$.r2_storage_bytes.pause', 9663676416)\n WHERE key = 'usage_limits' AND json_extract(value_json, '$.r2_storage_bytes.pause') = 8589934592",
       "UPDATE app_settings SET value_json = json_set(value_json, '$.r2_class_a_ops.pause', 900000, '$.r2_class_a_ops.warn', 700000)\n WHERE key = 'usage_limits' AND json_extract(value_json, '$.r2_class_a_ops.pause') = 800000"
     ]
+  },
+  {
+    "name": "0035_queue_low_priority.sql",
+    "queries": [
+      "-- Chats queued by \"Read missing chats\" are read after new chats, and only with spare daily capacity.\nALTER TABLE icx_queue ADD COLUMN low_priority INTEGER NOT NULL DEFAULT 0",
+      "CREATE INDEX IF NOT EXISTS idx_icx_queue_order ON icx_queue (status, low_priority, activity_ms)"
+    ]
   }
 ];

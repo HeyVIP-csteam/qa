@@ -554,7 +554,7 @@ function ReadingOverview({ data }: { data: ReportData }) {
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
           <span className="flex-1">
             {started ??
-              `Chats are missing on ${missingDays.length === 1 ? missingDays[0] : `${missingDays[0]} – ${missingDays[missingDays.length - 1]}`}. The system can go through these days in ICX again and read every chat it does not have yet.`}
+              `Chats are missing on ${missingDays.length === 1 ? missingDays[0] : `${missingDays[0]} – ${missingDays[missingDays.length - 1]}`}. The system can go through these days in ICX again and read the chats it does not have yet: after today's chats, and only with spare daily capacity, so today's reading and limits are never affected.`}
           </span>
           {!started && (
             <Button
@@ -563,7 +563,7 @@ function ReadingOverview({ data }: { data: ReportData }) {
               onClick={async () => {
                 try {
                   await api('/icx/backfill', { json: { from: `${missingDays[0]}T00:00`, to: `${missingDays[missingDays.length - 1]}T23:59` } });
-                  setStarted('Reading the missing chats in the background (see the reading box at the bottom right). Bot-only chats are only counted. Refresh this report later to see Missing go down.');
+                  setStarted('Reading the missing chats in the background, after today\'s chats and only while there is spare daily capacity (it may take a few days). Bot-only chats are only counted. Refresh this report later to see Missing go down.');
                   return true;
                 } catch (e) {
                   setStarted(`Could not start: ${errorMessage(e)}`);

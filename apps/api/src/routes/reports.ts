@@ -509,6 +509,13 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
       .all<{ date: string; workspace: string; skipped: number; waiting: number; failed: number }>(),
   ]);
   if (icx.stale) background(refreshIcxCounts(env, days, keys));
+  // Days before the QA system first read a chat were never meant to be read: not counted as missing.
+  const started = (
+    await db
+      .prepare(`SELECT MIN(conversation_date) AS d FROM chat_sessions WHERE source = 'icx' AND workspace IN (SELECT value FROM json_each(?1))`)
+      .bind(JSON.stringify(keys))
+      .first<{ d: string | null }>()
+  )?.d;
   const key = (d: string, w: string) => `${d}|${w}`;
   const icxBy = new Map(icx.counts.map((r) => [key(r.date, r.workspace), r]));
   const storedBy = new Map(stored.results.map((r) => [key(r.date, r.workspace), r]));
@@ -550,13 +557,13 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
         gapAll += gap;
         tol += tolerance;
         // Today is still being read (and ICX counts chats still open): only finished days can miss chats.
-        if (gap > tolerance && d !== today) missing += gap;
+        if (gap > tolerance && d !== today && (!started || d >= started)) missing += gap;
       }
     }
     const read = readAgent + readBot;
     if (inIcx == null && !read && !waiting && !failed) continue;
     const result =
-      inIcx == null ? 'Asking ICX…' : d === today ? (gapAll > tol ? `Reading (today): ${fmt(gapAll)} not read yet` : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
+      inIcx == null ? 'Asking ICX…' : started && d < started ? 'Before reading started' : d === today ? (gapAll > tol ? `Reading (today): ${fmt(gapAll)} not read yet` : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
     rows.push({ date: d, inIcx, icxAgent: inIcx == null ? null : icxAgent, icxBot: inIcx == null ? null : icxBot, read, readAgent, readBot, waiting, failed, missing, result });
     sum.inIcx += inIcx ?? 0;
     sum.icxAgent += icxAgent;
@@ -590,6 +597,7 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
     perDay != null ? `ICX had about ${fmt(perDay)} chats a day in this period${perDay > capacity ? ': more than the reader can read, so chats are being missed' : ''}.` : '',
     icx.error ? `Last problem asking ICX Genie: ${icx.error}` : '',
     icx.stale ? `${icx.stale} day(s) are being asked from ICX Genie in the background: refresh in a minute to see them.` : '',
+    started ? `Reading started on ${started}; earlier days are not counted as missing.` : '',
     'ICX counts a chat on its own day; a few chats near midnight can appear on the next day.',
   ];
   return { columns, rows, totals: { date: 'Total', ...sum, currencies: keys, result: sum.missing ? `${fmt(sum.missing)} missing` : '' }, note: parts.filter(Boolean).join(' ') };
