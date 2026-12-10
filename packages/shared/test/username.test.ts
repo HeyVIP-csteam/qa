@@ -263,3 +263,18 @@ describe('first warning without the words "first warning"', () => {
     expect(run([m(1, 'customer', 'abe'), m(2, 'agent', 'Sir, this is your second warning. The use of any abusive language is strictly prohibited.')])).toBe(1);
   });
 });
+
+describe('rude words after three warnings', () => {
+  it('need no new warning', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-06T01:${10 + seq}:00Z` });
+    const rule = { id: 'wr', ruleCode: 'SOP-F1-013', title: 'Warn the player who uses rude words', sopDefined: true, category: 'incorrect_process', severity: 'major', ruleType: 'trigger_response', definition: { triggers: ['fuck off', 'mother fucker'], responses: ['گالی', 'وارننگ'], withinAgentMessages: 3 }, recommendedReply: null };
+    const chat = [
+      m(1, 'customer', 'Mother fucker'), m(2, 'agent', 'جناب، چیٹ میں گالی گلوچ کے استعمال کے نتیجے میں چیٹ روم بند ہو سکتا ہے'),
+      m(3, 'customer', 'Mother fucker'), m(4, 'agent', 'جناب یہ آپ کی دوسری وارننگ ہے'),
+      m(5, 'customer', 'Mother fucker'), m(6, 'agent', 'جناب، جیسا کہ آپ کو پچھلی دو وارننگیں موصول ہوئی ہیں، میں چیٹ روم بند کر دوں گا'),
+      m(7, 'customer', 'fuck off'), m(8, 'agent', 'Thank you'),
+    ];
+    expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(0);
+  });
+});

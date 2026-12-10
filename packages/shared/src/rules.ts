@@ -336,6 +336,9 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
         if (m.sender !== 'customer' || i <= coveredUntil) return;
         const trig = findAny(m.content, d.triggers);
         if (!trig) return;
+        // The agent already gave this response three times before (e.g. first, second and third warning): the
+        // process is done (the chat is closed next), so no new response is expected.
+        if (messages.slice(0, i).filter((a) => a.sender === 'agent' && findAny(a.content, d.responses)).length >= 3) return;
         const next: ChatMessage[] = [];
         let j = i + 1;
         for (; j < messages.length && next.length < d.withinAgentMessages; j++) if (messages[j]!.sender === 'agent') next.push(messages[j]!);
