@@ -6,7 +6,8 @@ import { DateRangeButton } from '../../components/DateRangePicker';
 import { Alert, Button, FilterField, FilterPanel, Input, Modal, PageHeader, Select } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { fmtInt } from '../../lib/charts';
+import { CHART_SURFACE, GRID, INK_2, fmtDay, fmtInt } from '../../lib/charts';
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { cn } from '../../lib/cn';
 import { exportExcel, printReport } from './export';
 
@@ -306,6 +307,7 @@ export function Reports() {
         <p className="-mt-2 text-xs text-slate-500">Dates are in GMT+8 (Taipei): each chat counts on the day it ended.</p>
 
         {error && <Alert>{error}</Alert>}
+        {data?.type === 'reading' && data.rows.length > 0 && <ReadingOverview data={data} />}
         {data?.note && <p className="text-sm text-slate-600">{data.note}</p>}
         {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see the findings behind it and open each chat at the message.</p>}
         {data && (
@@ -490,5 +492,67 @@ function ResultTag({ text }: { text: string }) {
         ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
         : 'bg-slate-100 text-slate-600';
   return <span className={cn('rounded-md px-2 py-0.5 text-xs font-medium', tone)}>{text}</span>;
+}
+
+/**
+ * Reading check overview, laid out like ICX Genie's Conversation Report: the totals as cards, then
+ * the chats of each day (ICX agent-handled and bot-only next to what the QA system read).
+ */
+function ReadingOverview({ data }: { data: ReportData }) {
+  const t = (data.totals ?? {}) as Record<string, number | null>;
+  const rows = [...data.rows].reverse();
+  const fullDays = rows.filter((r) => r.inIcx != null).length;
+  const avg = fullDays ? Math.round(Number(t.inIcx ?? 0) / fullDays) : null;
+  const cards: { label: string; value: number | null; tone?: string; sub?: string }[] = [
+    { label: 'Total conversations (ICX)', value: Number(t.inIcx ?? 0) },
+    { label: 'Agent-handled (ICX)', value: Number(t.icxAgent ?? 0) },
+    { label: 'Bot-only (ICX)', value: Number(t.icxBot ?? 0) },
+    { label: 'Average per day (ICX)', value: avg },
+    { label: 'Read by QA system', value: Number(t.read ?? 0), sub: `${fmtInt(Number(t.readAgent ?? 0))} agent · ${fmtInt(Number(t.readBot ?? 0))} bot only` },
+    {
+      label: 'Missing',
+      value: Number(t.missing ?? 0),
+      tone: Number(t.missing ?? 0) > 0 ? 'text-red-600' : 'text-emerald-600',
+      sub: Number(t.inIcx ?? 0) ? `${((Number(t.missing ?? 0) / Number(t.inIcx)) * 100).toFixed(1)}% of ICX chats` : undefined,
+    },
+  ];
+  const chart = rows.map((r) => ({
+    day: fmtDay(String(r.date)),
+    'Bot-only (ICX)': r.icxBot ?? 0,
+    'Agent-handled (ICX)': r.icxAgent ?? 0,
+    'Read by QA': r.read ?? 0,
+    Missing: r.missing ?? 0,
+  }));
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {cards.map((c) => (
+          <div key={c.label} className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="text-xs text-slate-500">{c.label}</div>
+            <div className={cn('mt-1 text-2xl font-semibold tabular-nums text-slate-900', c.tone)}>{c.value == null ? '—' : fmtInt(c.value)}</div>
+            {c.sub && <div className="mt-0.5 text-xs text-slate-500">{c.sub}</div>}
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="mb-2 text-sm font-semibold text-slate-800">Daily conversations</div>
+        <div className="h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chart} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={2}>
+              <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="day" tick={{ fill: INK_2, fontSize: 11 }} tickLine={false} axisLine={false} />
+              <YAxis tick={{ fill: INK_2, fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
+              <Tooltip cursor={{ fill: 'rgba(148,163,184,0.12)' }} contentStyle={{ background: CHART_SURFACE, borderRadius: 8, fontSize: 12 }} formatter={(v) => fmtInt(Number(v))} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Bar dataKey="Bot-only (ICX)" fill="#f5b041" radius={[4, 4, 0, 0]} maxBarSize={18} />
+              <Bar dataKey="Agent-handled (ICX)" fill="#3fa966" radius={[4, 4, 0, 0]} maxBarSize={18} />
+              <Bar dataKey="Read by QA" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={18} />
+              <Bar dataKey="Missing" fill="#dc3c3d" radius={[4, 4, 0, 0]} maxBarSize={18} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  );
 }
 

@@ -516,38 +516,59 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
   const today = businessDay();
   const rows: Record<string, unknown>[] = [];
   const sum = { inIcx: 0, icxAgent: 0, icxBot: 0, readAgent: 0, readBot: 0, read: 0, waiting: 0, failed: 0, missing: 0 };
+  // One row per day (all chosen currencies together, like ICX Genie's Conversation Report).
   for (const d of [...days].reverse()) {
+    let inIcx: number | null = null;
+    let icxAgent = 0;
+    let icxBot = 0;
+    let readAgent = 0;
+    let readBot = 0;
+    let waiting = 0;
+    let failed = 0;
+    let missing = 0;
+    let gapAll = 0;
+    let tol = 0;
     for (const w of keys) {
       const i = icxBy.get(key(d, w));
       const s = storedBy.get(key(d, w));
       const qu = queueBy.get(key(d, w));
-      const readAgent = s?.agent ?? 0;
-      const readBot = (s?.bot ?? 0) + (qu?.skipped ?? 0);
-      const read = readAgent + readBot;
-      const waiting = qu?.waiting ?? 0;
-      const failed = qu?.failed ?? 0;
-      if (!i && !read && !waiting && !failed) continue;
-      const gap = i ? i.total - read - waiting - failed : null;
-      // A few chats around midnight can be counted on the next day by ICX: small gaps are not missing.
-      const tolerance = i ? Math.max(3, Math.round(i.total * 0.005)) : 0;
-      const missing = gap != null && gap > tolerance ? gap : 0;
-      const result =
-        !i ? 'Asking ICX…' : d === today ? (waiting > 0 || gap! > tolerance ? 'Reading (today)' : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
-      rows.push({ date: d, currency: w, inIcx: i?.total ?? null, icxAgent: i?.agent ?? null, icxBot: i?.bot ?? null, read, readAgent, readBot, waiting, failed, missing, result });
-      sum.inIcx += i?.total ?? 0;
-      sum.icxAgent += i?.agent ?? 0;
-      sum.icxBot += i?.bot ?? 0;
-      sum.read += read;
-      sum.readAgent += readAgent;
-      sum.readBot += readBot;
-      sum.waiting += waiting;
-      sum.failed += failed;
-      sum.missing += missing;
+      const ra = s?.agent ?? 0;
+      const rb = (s?.bot ?? 0) + (qu?.skipped ?? 0);
+      const wa = qu?.waiting ?? 0;
+      const fa = qu?.failed ?? 0;
+      readAgent += ra;
+      readBot += rb;
+      waiting += wa;
+      failed += fa;
+      if (i) {
+        inIcx = (inIcx ?? 0) + i.total;
+        icxAgent += i.agent;
+        icxBot += i.bot;
+        const gap = i.total - ra - rb - wa - fa;
+        // A few chats around midnight can be counted on the next day by ICX: small gaps are not missing.
+        const tolerance = Math.max(3, Math.round(i.total * 0.005));
+        gapAll += gap;
+        tol += tolerance;
+        if (gap > tolerance) missing += gap;
+      }
     }
+    const read = readAgent + readBot;
+    if (inIcx == null && !read && !waiting && !failed) continue;
+    const result =
+      inIcx == null ? 'Asking ICX…' : d === today ? (waiting > 0 || gapAll > tol ? 'Reading (today)' : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
+    rows.push({ date: d, inIcx, icxAgent: inIcx == null ? null : icxAgent, icxBot: inIcx == null ? null : icxBot, read, readAgent, readBot, waiting, failed, missing, result });
+    sum.inIcx += inIcx ?? 0;
+    sum.icxAgent += icxAgent;
+    sum.icxBot += icxBot;
+    sum.read += read;
+    sum.readAgent += readAgent;
+    sum.readBot += readBot;
+    sum.waiting += waiting;
+    sum.failed += failed;
+    sum.missing += missing;
   }
   const columns: Column[] = [
     { key: 'date', label: 'Date', kind: 'date' },
-    { key: 'currency', label: 'Currency', kind: 'text' },
     { key: 'inIcx', label: 'In ICX', kind: 'int' },
     { key: 'icxAgent', label: 'ICX agent', kind: 'int' },
     { key: 'icxBot', label: 'ICX bot only', kind: 'int' },
@@ -570,7 +591,7 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
     icx.stale ? `${icx.stale} day(s) are being asked from ICX Genie in the background: refresh in a minute to see them.` : '',
     'ICX counts a chat on its own day; a few chats near midnight can appear on the next day.',
   ];
-  return { columns, rows, totals: { date: 'Total', currency: '', ...sum, result: sum.missing ? `${fmt(sum.missing)} missing` : '' }, note: parts.filter(Boolean).join(' ') };
+  return { columns, rows, totals: { date: 'Total', ...sum, currencies: keys, result: sum.missing ? `${fmt(sum.missing)} missing` : '' }, note: parts.filter(Boolean).join(' ') };
 }
 
 const fmt = (n: number) => n.toLocaleString('en-US');
