@@ -150,3 +150,15 @@ describe('money rules (10 Dec 2026)', () => {
     expect(run('Ok sir.')).toBe(1);
   });
 });
+
+describe('greeting in any language, anywhere', () => {
+  it('counts a Kannada welcome, and a greeting after the first reply', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-10T03:2${seq % 10}:00Z` });
+    const rule = { id: 'g', ruleCode: 'SOP-F1-001', title: 'Send a greeting / welcome message', sopDefined: true, category: 'missing_greeting', severity: 'minor', ruleType: 'required_phrase', definition: { phrases: ['hello', 'welcome', 'ಸ್ವಾಗತ'], scope: 'any' }, recommendedReply: null };
+    const run = (...a: string[]) => evaluateChat([rule] as never, [m(1, 'customer', 'Other'), ...a.map((t, i) => m(i + 2, 'agent', t))] as never, DEFAULT_QA_THRESHOLDS).findings.length;
+    expect(run('🎮 ಸ್ವಾಗತ ಆಟಗಾರರೇ! ನೀವು ನಮ್ಮ ಲೈವ್ ಚಾಟ್ ಸೇವೆಗೆ ಬಂದಿದ್ದೀರಿ.')).toBe(0);
+    expect(run('Sir please share your ID', 'Hello sir, welcome!')).toBe(0);
+    expect(run('Sir please share your ID')).toBe(1);
+  });
+});
