@@ -16,12 +16,27 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
  * means the page is open (bots and off-duty members are often online), so it is used only when the
  * answer has no on-duty field.
  */
+/** Any other on-duty field: a boolean whose name has "duty", or a status such as "on_duty" / "off_duty". */
+function dutyOf(o: Record<string, unknown>): boolean | undefined {
+  for (const [k, v] of Object.entries(o)) {
+    if (!/duty/i.test(k)) continue;
+    if (typeof v === 'boolean') return /off/i.test(k) ? !v : v;
+    if (typeof v === 'number' && (v === 0 || v === 1)) return /off/i.test(k) ? v === 0 : v === 1;
+    if (typeof v === 'string') {
+      const t = v.toLowerCase().replace(/[\s-]/g, '_');
+      if (/^(on_?duty|onduty|on|active|available|online)$/.test(t)) return true;
+      if (/^(off_?duty|offduty|off|inactive|away|offline|unavailable)$/.test(t)) return false;
+    }
+  }
+  return undefined;
+}
+
 export function parseMember(m: unknown): { id: string; online: boolean | null; lastActive: string | null } | null {
   if (!isObj(m)) return null;
   const u = isObj(m.member) ? m.member : isObj(m.user) ? m.user : m;
   const id = normId(u.id ?? m.user_id ?? m.member_id);
   if (!id) return null;
-  const on = u.is_onduty ?? m.is_onduty ?? u.is_on_duty ?? m.is_on_duty ?? u.is_online ?? m.is_online;
+  const on = u.is_onduty ?? m.is_onduty ?? u.is_on_duty ?? m.is_on_duty ?? dutyOf(u) ?? dutyOf(m) ?? u.is_online ?? m.is_online;
   const last = u.last_active ?? m.last_active ?? u.last_active_at ?? m.last_active_at;
   return { id, online: typeof on === 'boolean' ? on : null, lastActive: typeof last === 'string' && last ? last : null };
 }

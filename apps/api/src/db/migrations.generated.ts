@@ -447,5 +447,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Agent messages that ICX did not name were stored as grey system notes (e.g. the agent before a transfer).\n-- Unreviewed chats with such notes are read again (after new chats, with spare capacity).\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_unknown_senders', '1');"
     ]
+  },
+  {
+    "name": "0053_members_path.sql",
+    "queries": [
+      "-- On duty: the ICX team panel reads GET /api/v1/workspaces/{ws}/members with no paging; the saved path and the\n-- earlier error are cleared so it is read again now.\nDELETE FROM icx_state WHERE key IN ('members_path', 'presence_tried_at', 'presence_error')"
+    ]
   }
 ];

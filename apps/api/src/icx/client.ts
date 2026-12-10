@@ -162,12 +162,14 @@ export class IcxClient {
    */
   async members(workspaceId: string, offset: number, path?: string): Promise<{ list: unknown[]; path: string }> {
     const ws = encodeURIComponent(workspaceId);
-    const paths = [path, `/members?workspace_id=${ws}`, `/workspaces/${ws}/members`].filter((p): p is string => !!p && p.includes(ws));
+    // The ICX team panel's own request: GET /api/v1/workspaces/{ws}/members, with no paging (paging parameters give 400).
+    const paths = [`/workspaces/${ws}/members`, path, `/members?workspace_id=${ws}`].filter((p): p is string => !!p && p.includes(ws));
     let last: unknown = null;
     for (const p of [...new Set(paths)]) {
       try {
-        const sep = p.includes('?') ? '&' : '?';
-        const out = await this.get(`${p}${sep}limit=100&offset=${offset}`, 'teams');
+        const paged = p.includes('?');
+        if (!paged && offset > 0) return { list: [], path: p };
+        const out = await this.get(paged ? `${p}&limit=100&offset=${offset}` : p, 'teams');
         return { list: extractArray(out, ['data', 'members', 'users']), path: p };
       } catch (e) {
         last = e;
