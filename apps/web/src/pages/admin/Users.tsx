@@ -4,6 +4,7 @@ import { confirmDialog } from '../../components/Feedback';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, CopyLink, Field, Input, Modal, PageHeader, Select, formatDateTime } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
+import { cn } from '../../lib/cn';
 import { ROLE_LABELS, useAuth } from '../../lib/auth';
 
 interface UserRow {
@@ -30,6 +31,9 @@ interface ResetRequest {
   userId: string | null;
   name: string | null;
 }
+
+/** Square bordered action button of the Users table. */
+const ACTION_BTN = 'grid size-8 place-items-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900';
 
 const STATUS_TONE = { pending: 'amber', active: 'green', disabled: 'slate' } as const;
 
@@ -134,7 +138,7 @@ export function Users() {
               <th className="px-4 py-3 font-medium">Currency</th>
               <th className="px-4 py-3 font-medium">Status</th>
               <th className="px-4 py-3 font-medium">Last sign-in</th>
-              <th className="px-4 py-3" />
+              <th className="w-40 px-4 py-3 text-center font-medium">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -163,18 +167,23 @@ export function Users() {
                     <Badge tone={STATUS_TONE[u.status]}>{u.status === 'disabled' ? 'inactive' : u.status}</Badge> {u.locked ? <Badge tone="red">locked</Badge> : null}
                   </td>
                   <td className="px-4 py-3 text-slate-500">{formatDateTime(u.lastLoginAt)}</td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3">
+                    {/* Three fixed places (link, active / inactive, edit), so the buttons line up on every row. */}
                     {!protectedRow && (
-                      <span className="inline-flex gap-1">
-                        {u.status !== 'disabled' && (
-                          <Button variant="ghost" onClick={() => sendLink(u)} title={u.status === 'pending' ? 'New activation link' : 'Password reset link'}>
+                      <div className="grid grid-cols-3 justify-items-center gap-2">
+                        {u.status !== 'disabled' ? (
+                          <button type="button" className={ACTION_BTN} onClick={() => sendLink(u)} title={u.status === 'pending' ? 'New activation link' : 'Password reset link'} aria-label="Send a link">
                             <KeyRound className="size-4" />
-                          </Button>
+                          </button>
+                        ) : (
+                          <span className="size-8" aria-hidden />
                         )}
-                        {u.id !== me?.id && u.role !== 'super_admin' && u.status !== 'pending' && (
-                          <Button
-                            variant="ghost"
+                        {u.id !== me?.id && u.role !== 'super_admin' && u.status !== 'pending' ? (
+                          <button
+                            type="button"
+                            className={cn(ACTION_BTN, u.status === 'disabled' ? 'border-emerald-200 text-emerald-600 hover:bg-emerald-50' : 'border-red-200 text-red-600 hover:bg-red-50')}
                             title={u.status === 'disabled' ? 'Make active: the account can sign in again' : 'Make inactive: signs the user out and blocks sign-in (nothing is deleted)'}
+                            aria-label={u.status === 'disabled' ? 'Make active' : 'Make inactive'}
                             onClick={async () => {
                               const toActive = u.status === 'disabled';
                               const ok = await confirmDialog(
@@ -196,13 +205,15 @@ export function Users() {
                               }
                             }}
                           >
-                            {u.status === 'disabled' ? <UserCheck className="size-4 text-emerald-600" /> : <UserX className="size-4 text-red-600" />}
-                          </Button>
+                            {u.status === 'disabled' ? <UserCheck className="size-4" /> : <UserX className="size-4" />}
+                          </button>
+                        ) : (
+                          <span className="size-8" aria-hidden />
                         )}
-                        <Button variant="ghost" onClick={() => setEditing(u)} title="Edit">
+                        <button type="button" className={ACTION_BTN} onClick={() => setEditing(u)} title="Edit" aria-label="Edit">
                           <Pencil className="size-4" />
-                        </Button>
-                      </span>
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
