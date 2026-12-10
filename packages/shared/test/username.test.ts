@@ -178,3 +178,13 @@ describe('rude player and closing after no reply', () => {
     expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
   });
 });
+
+describe('asking the player to explain the problem', () => {
+  it('counts as a next step after a workflow option like "Withdrawal Pending"', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-09T10:5${seq % 10}:00Z` });
+    const rule = { id: 'b', ruleCode: 'SOP-F1-016', title: 'Give the next step when money did not arrive', sopDefined: true, category: 'incorrect_process', severity: 'major', ruleType: 'trigger_response', definition: { triggers: ['withdrawal pending'], responses: ['refresh', 'utr', 'tafseel', 'btain'], withinAgentMessages: 3, skipIfDetailsGiven: true }, recommendedReply: null };
+    const chat = [m(1, 'customer', 'Withdrawal Pending'), m(2, 'agent', 'Assalam o alaikum sir'), m(3, 'agent', 'sir kindly tafseel me batayen mai apki kya madad kar sakta hun ?'), m(4, 'customer', 'Holo'), m(5, 'agent', 'Sir kindly mujhe Ap apna issue tafseel se btain')];
+    expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
+  });
+});
