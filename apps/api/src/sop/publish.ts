@@ -8,13 +8,13 @@ import { parseRuleDefinition, type ExecutableRule, type RuleType, type Severity 
 export async function publishRuleSet(db: D1Database, userId: string | null): Promise<{ version: number; ruleCount: number; changed: boolean }> {
   const { results } = await db
     .prepare(
-      `SELECT r.id, r.rule_code, r.title, r.sop_defined, r.category, r.default_severity, r.rule_type, r.definition_json, r.recommended_reply
+      `SELECT r.id, r.rule_code, r.title, r.sop_defined, r.category, r.default_severity, r.rule_type, r.definition_json, r.recommended_reply, r.created_at
          FROM sop_rules r
          LEFT JOIN sop_versions v ON v.id = r.version_id
          LEFT JOIN sop_documents d ON d.id = v.document_id
         WHERE r.status = 'approved'
           AND (r.sop_defined = 0 OR (v.status = 'active' AND d.status = 'active'))
-        ORDER BY r.rule_code`,
+        ORDER BY r.created_at, r.rule_code`,
     )
     .all<{
       id: string;
@@ -26,10 +26,16 @@ export async function publishRuleSet(db: D1Database, userId: string | null): Pro
       rule_type: RuleType;
       definition_json: string;
       recommended_reply: string | null;
+      created_at: string;
     }>();
 
   const rules: ExecutableRule[] = [];
+  // The same rule twice (e.g. the same SOP uploaded again as a new document) is checked once: the oldest copy.
+  const seenTitles = new Set<string>();
   for (const r of results) {
+    const key = r.title.trim().toLowerCase();
+    if (seenTitles.has(key)) continue;
+    seenTitles.add(key);
     let def: unknown;
     try {
       def = JSON.parse(r.definition_json);
@@ -50,6 +56,7 @@ export async function publishRuleSet(db: D1Database, userId: string | null): Pro
       recommendedReply: r.recommended_reply,
     });
   }
+  rules.sort((a, b) => a.ruleCode.localeCompare(b.ruleCode));
   const snapshot = JSON.stringify(rules);
   const latest = await db
     .prepare(`SELECT version, rules_snapshot_json FROM rule_sets ORDER BY version DESC LIMIT 1`)

@@ -82,3 +82,19 @@ describe('agent presence from ICX', () => {
     expect(a.agents[0]).toMatchObject({ online: 1, lastActive: '2026-12-10T05:00:00Z' });
   });
 });
+
+describe('duplicate rules', () => {
+  it('the same rule twice is checked once (the older copy)', async () => {
+    const { publishRuleSet } = await import('../src/sop/publish');
+    const def = JSON.stringify({ phrases: ['zzdup'], scope: 'any', ignoreNegated: true });
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO sop_rules (id, rule_code, stable_key, title, sop_defined, category, default_severity, rule_type, definition_json, status, created_at) VALUES ('dup-1', 'GEN-901', 'dup1', 'Dup check', 0, 'sop_violation', 'minor', 'forbidden_phrase', ?1, 'approved', '2026-12-01T00:00:00Z')`).bind(def),
+      env.DB.prepare(`INSERT INTO sop_rules (id, rule_code, stable_key, title, sop_defined, category, default_severity, rule_type, definition_json, status, created_at) VALUES ('dup-2', 'GEN-902', 'dup2', 'dup check ', 0, 'sop_violation', 'minor', 'forbidden_phrase', ?1, 'approved', '2026-12-10T00:00:00Z')`).bind(def),
+    ]);
+    await publishRuleSet(env.DB, null);
+    const rs = await env.DB.prepare(`SELECT rules_snapshot_json AS j FROM rule_sets ORDER BY version DESC LIMIT 1`).first<{ j: string }>();
+    const codes = (JSON.parse(rs!.j) as { ruleCode: string }[]).map((r) => r.ruleCode);
+    expect(codes).toContain('GEN-901');
+    expect(codes).not.toContain('GEN-902');
+  });
+});
