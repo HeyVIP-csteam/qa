@@ -188,3 +188,15 @@ describe('asking the player to explain the problem', () => {
     expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings).toHaveLength(0);
   });
 });
+
+describe('sir in any language', () => {
+  it('counts the Urdu "سر"', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-10T05:2${seq % 10}:00Z` });
+    const rule = { id: 's', ruleCode: 'SOP-F1-004', title: 'Address the customer as sir / dear / madam', sopDefined: true, category: 'unprofessional_communication', severity: 'minor', ruleType: 'required_phrase', definition: { phrases: ['sir', 'dear', 'ji', 'سر', 'जी'], scope: 'any' }, recommendedReply: null };
+    const run = (t: string) => evaluateChat([rule] as never, [m(1, 'customer', 'Withdrawal'), m(2, 'agent', t)] as never, DEFAULT_QA_THRESHOLDS).findings.length;
+    expect(run('ہیلو سر ، ہمارے لائیو چیٹ سپورٹ میں خوش آمدید! 👋')).toBe(0);
+    expect(run('Namaste ji, kaise madad karun?')).toBe(0);
+    expect(run('Ok')).toBe(1);
+  });
+});

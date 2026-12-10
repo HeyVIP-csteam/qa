@@ -313,6 +313,11 @@ async function readQueued(
   let worked = 0;
 
   const metas = rows.map((r) => JSON.parse(r.meta_json) as QueueMeta);
+  // Every human ICX agent we know (from "Sync teams from ICX" and earlier chats), with names.
+  const { results: known } = await db
+    .prepare(`SELECT agent_code AS code, name FROM agents WHERE kind <> 'bot' AND status = 'active' AND length(agent_code) >= 8`)
+    .all<{ code: string; name: string }>();
+  const knownAgents = new Set(known.map((k) => k.code));
   const assignees = [...new Set(metas.map((m) => m.assignee).filter(Boolean))];
   const names = new Map<string, string>();
   if (assignees.length) {
@@ -322,6 +327,7 @@ async function readQueued(
       .all<{ user_id: string; name: string }>();
     for (const r of results) names.set(r.user_id, r.name);
   }
+  for (const k of known) if (!names.has(k.code)) names.set(k.code, k.name);
 
   const prepared: { row: QueueRow; session: PreparedSession }[] = [];
   const learned = new Map<string, string>();
@@ -329,7 +335,7 @@ async function readQueued(
     const row = rows[i]!;
     if (worked >= config.sessionsPerRun) break;
     try {
-      const built = await readOne(client, row.session_id, metas[i]!, names, learned, { skipUnassigned: !config.readBotOnly });
+      const built = await readOne(client, row.session_id, metas[i]!, names, learned, { skipUnassigned: !config.readBotOnly, knownAgents });
       worked++;
       out.unresolvedSenders += built.unresolved;
       const p = await prepareSession(built.raw, i);
@@ -442,7 +448,7 @@ export async function readOne(
   meta: QueueMeta,
   names: Map<string, string>,
   learned: Map<string, string>,
-  opts: { skipUnassigned?: boolean } = {},
+  opts: { skipUnassigned?: boolean; knownAgents?: Set<string> } = {},
 ): Promise<BuiltChat> {
   let customerId = meta.customerId;
   let session: unknown = { id: sessionId, customer_id: customerId };
@@ -492,7 +498,9 @@ export async function readOne(
   });
 
   // Who is the agent: the assignee; else the most frequent agent sender.
-  const agentIds = new Set<string>(meta.assignee ? [meta.assignee] : []);
+  // The assignee and every other ICX agent we know (a chat handed to a second agent has messages from both;
+  // without this the second agent's messages were stored as system messages).
+  const agentIds = new Set<string>([...(meta.assignee ? [meta.assignee] : []), ...(opts.knownAgents ?? [])]);
   const typed = msgs
     .map((m) => ({ m, t: extractTime(m) }))
     .filter((x): x is { m: unknown; t: number } => x.t != null)
@@ -558,7 +566,7 @@ export async function readOne(
 // ---------------------------------------------------------------- read again / past period / missing teams
 
 /** Queue stored chats to be read again (newest first). Returns how many were queued. */
-export async function queueReread(db: D1Database, count: number, where = '1 = 1', args: unknown[] = []): Promise<number> {
+export async function queueReread(db: D1Database, count: number, where = '1 = 1', args: unknown[] = [], lowPriority = false): Promise<number> {
   const { results } = await db
     .prepare(
       `SELECT external_chat_id AS id, COALESCE(workspace, '') AS ws, CAST(strftime('%s', ended_at) AS INTEGER) * 1000 AS act
@@ -570,11 +578,11 @@ export async function queueReread(db: D1Database, count: number, where = '1 = 1'
   const stmts = results.map((r) =>
     db
       .prepare(
-        `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, reread) VALUES (?1, ?2, ?3, '{}', 1)
-         ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, reread = 1,
+        `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, reread, low_priority) VALUES (?1, ?2, ?3, '{}', 1, ?4)
+         ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, reread = 1, low_priority = ?4,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
       )
-      .bind(r.id, r.ws || 'INR', r.act || Date.now()),
+      .bind(r.id, r.ws || 'INR', r.act || Date.now(), lowPriority ? 1 : 0),
   );
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
   return results.length;
@@ -678,6 +686,17 @@ async function backfillStep(
   else ws.offset += LIST_PAGE_SIZE;
   finalStmts.push(saveBackfillStatement(db, job.workspaces.length ? job : null));
   void now;
+}
+
+/**
+ * One-time: chats where a second agent's messages were stored as "Unknown sender" (system) are read
+ * again, after new chats and with spare capacity, so those messages count as the agent's.
+ */
+export async function rereadUnknownSendersIfPending(db: D1Database): Promise<void> {
+  const flag = await db.prepare(`SELECT value FROM icx_state WHERE key = 'reread_unknown_senders'`).first<{ value: string }>();
+  if (flag?.value !== '1') return;
+  await queueReread(db, 500, `messages_json LIKE '%"senderName":"Unknown sender"%' AND reviewed_at IS NULL`, [], true);
+  await db.prepare(`DELETE FROM icx_state WHERE key = 'reread_unknown_senders'`).run();
 }
 
 /** One-time: chats whose media were stored without a link ("[voice]", "[attachment]" …) are read again. */
