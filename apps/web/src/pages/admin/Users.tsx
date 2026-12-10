@@ -1,5 +1,6 @@
 import { ASSIGNABLE_ROLES, type Role } from '@icx/shared';
-import { KeyRound, Pencil, UserPlus } from 'lucide-react';
+import { KeyRound, Pencil, UserCheck, UserPlus, UserX } from 'lucide-react';
+import { confirmDialog } from '../../components/Feedback';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, CopyLink, Field, Input, Modal, PageHeader, Select, formatDateTime } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
@@ -159,7 +160,7 @@ export function Users() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <Badge tone={STATUS_TONE[u.status]}>{u.status}</Badge> {u.locked ? <Badge tone="red">locked</Badge> : null}
+                    <Badge tone={STATUS_TONE[u.status]}>{u.status === 'disabled' ? 'inactive' : u.status}</Badge> {u.locked ? <Badge tone="red">locked</Badge> : null}
                   </td>
                   <td className="px-4 py-3 text-slate-500">{formatDateTime(u.lastLoginAt)}</td>
                   <td className="px-4 py-3 text-right">
@@ -168,6 +169,34 @@ export function Users() {
                         {u.status !== 'disabled' && (
                           <Button variant="ghost" onClick={() => sendLink(u)} title={u.status === 'pending' ? 'New activation link' : 'Password reset link'}>
                             <KeyRound className="size-4" />
+                          </Button>
+                        )}
+                        {u.id !== me?.id && u.role !== 'super_admin' && u.status !== 'pending' && (
+                          <Button
+                            variant="ghost"
+                            title={u.status === 'disabled' ? 'Make active: the account can sign in again' : 'Make inactive: signs the user out and blocks sign-in (nothing is deleted)'}
+                            onClick={async () => {
+                              const toActive = u.status === 'disabled';
+                              const ok = await confirmDialog(
+                                toActive
+                                  ? { title: `Make ${u.name} active?`, message: 'The account can sign in again with its password.', confirmLabel: 'Make active' }
+                                  : {
+                                      title: `Make ${u.name} inactive?`,
+                                      message: 'The user is signed out at once and cannot sign in until made active again. Their reviews and history stay.',
+                                      confirmLabel: 'Make inactive',
+                                      danger: true,
+                                    },
+                              );
+                              if (!ok) return;
+                              try {
+                                await api(`/admin/users/${u.id}`, { method: 'PATCH', json: { status: toActive ? 'active' : 'disabled' } });
+                                await load();
+                              } catch (e) {
+                                setError(errorMessage(e));
+                              }
+                            }}
+                          >
+                            {u.status === 'disabled' ? <UserCheck className="size-4 text-emerald-600" /> : <UserX className="size-4 text-red-600" />}
                           </Button>
                         )}
                         <Button variant="ghost" onClick={() => setEditing(u)} title="Edit">
@@ -342,7 +371,7 @@ function UserForm({
           <Field label="Status">
             <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as UserRow['status'] })}>
               <option value="active">Active</option>
-              <option value="disabled">Disabled (signs the user out)</option>
+              <option value="disabled">Inactive (signs the user out, blocks sign-in)</option>
             </Select>
           </Field>
         )}
