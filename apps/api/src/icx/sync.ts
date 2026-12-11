@@ -160,6 +160,7 @@ export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; m
       const job = await getBackfill(db);
       // New chats keep being found while a past period is read: both run, one list page each.
       if (job && spare) await backfillStep(db, client, config, job, now, out, finalStmts, logError);
+      else if (job && !job.pausedAt) finalStmts.push(saveBackfillStatement(db, { ...job, pausedAt: new Date(now).toISOString() }));
       await discover(db, client, config, now, out, finalStmts, logError);
     }
     // Chats read before team IDs were stored get theirs, a couple per run, while the queue is short.
@@ -655,6 +656,12 @@ export interface BackfillJob {
   toMs: number;
   queued: number;
   startedAt: string;
+  /** How far back the search has looked (oldest chat time seen in the list), for the progress line. */
+  reachedMs?: number;
+  /** Chats of the period that were already stored (nothing to add). */
+  alreadyHad?: number;
+  /** Set when the last run could not search because today's free allowance has no room to spare. */
+  pausedAt?: string | null;
 }
 const BACKFILL_KEY = 'backfill_job';
 
@@ -693,12 +700,25 @@ async function backfillStep(
     return;
   }
   out.workspace = ws.key;
-  let page: unknown[];
-  try {
-    page = await client.listSessions(ws.id, ws.offset, config.statuses);
-  } catch (e) {
-    logError(e instanceof IcxError ? e.kind : 'list', (e as Error).message, null, ws.key);
-    return;
+  job.pausedAt = null;
+  let page: unknown[] = [];
+  // The list is newest first: pages that are all newer than the period are skipped quickly (up to 8 per run,
+  // no writes), so the search reaches the period in minutes, not hours.
+  for (let hop = 0; hop < 8; hop++) {
+    try {
+      page = await client.listSessions(ws.id, ws.offset, config.statuses);
+    } catch (e) {
+      logError(e instanceof IcxError ? e.kind : 'list', (e as Error).message, null, ws.key);
+      finalStmts.push(saveBackfillStatement(db, job));
+      return;
+    }
+    const times = page.map((x) => activityMs(x)).filter((t): t is number => !!t);
+    const oldest = times.length ? Math.min(...times) : null;
+    if (oldest != null) job.reachedMs = Math.min(job.reachedMs ?? oldest, oldest);
+    const allNewer = page.length === LIST_PAGE_SIZE && oldest != null && oldest > job.toMs;
+    if (!allNewer || ws.offset / LIST_PAGE_SIZE + 1 >= BACKFILL_MAX_PAGES) break;
+    out.listed += page.length;
+    ws.offset += LIST_PAGE_SIZE;
   }
   const wanted = new Set(config.statuses);
   const stmts: D1PreparedStatement[] = [];
@@ -729,10 +749,14 @@ async function backfillStep(
     const n = res.reduce((k, r) => k + (r.meta.changes ? 1 : 0), 0);
     out.queued += n;
     job.queued += n;
+    job.alreadyHad = (job.alreadyHad ?? 0) + (stmts.length - n);
   }
   // Done with this workspace when the list is older than the period (or very deep); else next page.
   // A past day sits behind every newer chat in the list (newest first), so this goes much deeper.
-  if (older || ws.offset / LIST_PAGE_SIZE + 1 >= BACKFILL_MAX_PAGES) job.workspaces.shift();
+  if (older || ws.offset / LIST_PAGE_SIZE + 1 >= BACKFILL_MAX_PAGES) {
+    job.workspaces.shift();
+    job.reachedMs = undefined; // the next currency starts from its newest chats
+  }
   else ws.offset += LIST_PAGE_SIZE;
   finalStmts.push(saveBackfillStatement(db, job.workspaces.length ? job : null));
   void now;

@@ -13,7 +13,7 @@ export interface Progress {
   lastRunAt: string | null;
   waiting: number;
   workspaces: { workspace: string; waiting: number; readToday: number; oldestMs: number | null; newestMs: number | null }[];
-  pastPeriod: { fromMs: number; toMs: number; queued: number; workspacesLeft: string[] } | null;
+  pastPeriod: { fromMs: number; toMs: number; queued: number; alreadyHad?: number; reachedMs?: number | null; paused?: boolean; workspacesLeft: string[] } | null;
 }
 interface RunResult {
   ran: boolean;
@@ -189,7 +189,20 @@ export function ReadingPopup() {
       </div>
       {p.pastPeriod && (
         <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-          Past period {timeText(p.pastPeriod.fromMs)} – {timeText(p.pastPeriod.toMs)}: {p.pastPeriod.queued} found so far.
+          <span className="font-semibold text-slate-700">
+            Reading missing chats of {timeText(p.pastPeriod.fromMs)} – {timeText(p.pastPeriod.toMs)}
+            {p.pastPeriod.workspacesLeft.length ? ` (${p.pastPeriod.workspacesLeft.join(', ')} left)` : ''}
+          </span>
+          <br />
+          {p.pastPeriod.reachedMs == null || p.pastPeriod.reachedMs > p.pastPeriod.toMs
+            ? `Step 1: looking through newer chats in ICX first${p.pastPeriod.reachedMs ? ` (now at ${timeText(p.pastPeriod.reachedMs)})` : ''}. Missing chats are added once the period is reached.`
+            : `Step 2: inside the period (now at ${timeText(p.pastPeriod.reachedMs)}): ${p.pastPeriod.queued} missing chats added to the reading queue, ${p.pastPeriod.alreadyHad ?? 0} were already read.`}
+          {p.pastPeriod.paused && (
+            <>
+              <br />
+              <span className="text-amber-700">Paused: today's free database allowance has no room to spare; it continues when there is room (after 08:00 at the latest).</span>
+            </>
+          )}
         </p>
       )}
       {error && <p className="mt-3 text-xs font-medium text-red-600">{error}</p>}

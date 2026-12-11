@@ -175,7 +175,17 @@ admin.get('/progress', async (c) => {
       return { workspace: k, waiting: w?.waiting ?? 0, readToday: done.get(k) ?? 0, oldestMs: w?.oldestMs ?? null, newestMs: w?.newestMs ?? null };
     }),
     waiting: perWs.results.reduce((n, r) => n + r.waiting, 0),
-    pastPeriod: job ? { fromMs: job.fromMs, toMs: job.toMs, queued: job.queued, workspacesLeft: job.workspaces.map((w) => w.key) } : null,
+    pastPeriod: job
+      ? {
+          fromMs: job.fromMs,
+          toMs: job.toMs,
+          queued: job.queued,
+          alreadyHad: job.alreadyHad ?? 0,
+          reachedMs: job.reachedMs ?? null,
+          paused: !!job.pausedAt,
+          workspacesLeft: job.workspaces.map((w) => w.key),
+        }
+      : null,
   });
 });
 
