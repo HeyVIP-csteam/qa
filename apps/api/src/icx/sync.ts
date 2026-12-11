@@ -778,6 +778,26 @@ export async function rereadUnknownSendersIfPending(db: D1Database): Promise<voi
   await db.prepare(`DELETE FROM icx_state WHERE key = 'reread_unknown_senders'`).run();
 }
 
+/**
+ * One-time: every stored ICX chat without a player name is read again (newest first, after new chats and only
+ * with spare capacity), so it gets the name ICX shows. Queued 500 at a time while fewer than 300 are waiting.
+ */
+export async function rereadMissingUsernamesIfPending(db: D1Database): Promise<void> {
+  const flag = await db.prepare(`SELECT value FROM icx_state WHERE key = 'reread_missing_usernames'`).first<{ value: string }>();
+  if (!flag?.value) return;
+  const waiting = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending' AND low_priority = 1`).first<{ n: number }>();
+  if ((waiting?.n ?? 0) >= 300) return;
+  const queued = await queueReread(
+    db,
+    500,
+    `customer_username IS NULL AND messages_json IS NOT NULL
+     AND external_chat_id NOT IN (SELECT session_id FROM icx_queue WHERE updated_at >= ?1)`,
+    [flag.value],
+    true,
+  );
+  if (queued === 0) await db.prepare(`DELETE FROM icx_state WHERE key = 'reread_missing_usernames'`).run();
+}
+
 /** One-time: chats whose media were stored without a link ("[voice]", "[attachment]" …) are read again. */
 export async function rereadMediaIfPending(db: D1Database): Promise<void> {
   const flag = await db.prepare(`SELECT value FROM icx_state WHERE key = 'reread_media'`).first<{ value: string }>();

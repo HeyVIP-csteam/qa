@@ -8,7 +8,7 @@ import { applyNextMigration, migrationStatus } from './migrate';
 import { backfillUsernamesIfPending } from '../icx/usernames';
 import { rebuildStatsIfPending } from '../qa/rebuild';
 import { recheckLivechatGreetingIfPending, recheckRulesIfPending } from '../qa/recheck-rules';
-import { rereadMediaIfPending, rereadUnknownSendersIfPending } from '../icx/sync';
+import { rereadMediaIfPending, rereadUnknownSendersIfPending, rereadMissingUsernamesIfPending } from '../icx/sync';
 import { publishRuleSet } from '../sop/publish';
 
 let ready = false; // per isolate: checked once, then free
@@ -72,6 +72,7 @@ export async function runFollowUps(db: D1Database): Promise<void> {
     await recheckLivechatGreetingIfPending(db);
     await rereadMediaIfPending(db);
     await rereadUnknownSendersIfPending(db);
+    await rereadMissingUsernamesIfPending(db);
   } finally {
     await db.prepare(`DELETE FROM icx_state WHERE key = 'followups_lock'`).run();
   }
