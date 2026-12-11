@@ -56,6 +56,7 @@ import {
   sessionFromDetail,
   sessionStartMs,
   sessionStatus,
+  customerNameOf,
 } from './extract';
 import { STATE_KEYS } from './secrets';
 
@@ -70,6 +71,8 @@ export interface QueueMeta {
   startMs: number | null;
   /** ICX team of the chat (for the "View chat" link). */
   team?: string;
+  /** The player's name as ICX shows it (used when no username is found in the messages). */
+  customerName?: string;
 }
 
 export interface RunResult {
@@ -102,6 +105,7 @@ export function metaFromSession(s: unknown): QueueMeta {
     bot: botName(s),
     channel: channelOf(s),
     team: teamOf(s),
+    customerName: customerNameOf(s),
     status: sessionStatus(s),
     startMs: sessionStartMs(s),
   };
@@ -349,6 +353,7 @@ async function readQueued(
       p.session.brand = built.meta.bot || null;
       p.session.channel = built.meta.channel || null;
       p.session.icxTeamId = built.meta.team || null;
+      p.session.customerName = built.meta.customerName || null;
       prepared.push({ row, session: p.session });
     } catch (e) {
       if (e instanceof SkipChat) {
@@ -480,7 +485,7 @@ export async function readOne(
       detailSummary = summarizeFields(detail);
       const m2 = metaFromSession(detail);
       customerId ||= m2.customerId;
-      meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, team: meta.team || m2.team, startMs: meta.startMs ?? m2.startMs };
+      meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, team: meta.team || m2.team, customerName: meta.customerName || m2.customerName, startMs: meta.startMs ?? m2.startMs };
     }
   }
   if (opts.skipUnassigned && !meta.assignee) throw new SkipChat('bot-only chat (never assigned to an agent)');

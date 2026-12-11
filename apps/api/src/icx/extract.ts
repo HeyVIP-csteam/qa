@@ -315,6 +315,25 @@ export function teamOf(s: unknown): string {
   return normId(t);
 }
 
+/**
+ * The player's name as ICX shows it in the chat header (e.g. "7330934687", a Telegram name or the
+ * username): the customer / contact / visitor object of the chat, or the customer_name field.
+ */
+export function customerNameOf(s: unknown): string {
+  if (!isObj(s)) return '';
+  const pick = (o: unknown): unknown =>
+    isObj(o) ? o.username ?? o.user_name ?? o.name ?? o.display_name ?? o.displayName ?? o.full_name ?? o.nickname ?? ([o.first_name, o.last_name].filter(Boolean).join(' ') || undefined) : undefined;
+  // ICX keeps the player's login on customer.metadata (user_name / username), then the customer's own name.
+  const meta = (o: unknown): unknown => (isObj(o) && isObj(o.metadata) ? pick(o.metadata) : undefined);
+  const v =
+    s.customer_username ?? s.customerUsername ?? meta(s.customer) ?? s.customer_name ?? s.customerName ?? s.visitor_name ?? s.contact_name ??
+    pick(s.customer) ?? meta(s.contact) ?? pick(s.contact) ?? pick(s.visitor) ?? pick(s.end_user) ?? pick(s.player) ?? '';
+  const n = String(typeof v === 'string' || typeof v === 'number' ? v : '').trim();
+  // Placeholders are not names.
+  if (!n || /^(guest|visitor|anonymous|customer|user|unknown|n\/a|null|undefined)\b/i.test(n)) return '';
+  return n.slice(0, 60);
+}
+
 export function channelOf(s: unknown): string {
   if (!isObj(s)) return '';
   const raw = s.source ?? s.channel ?? s.platform ?? '';

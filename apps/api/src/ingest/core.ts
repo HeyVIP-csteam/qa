@@ -58,6 +58,8 @@ export interface PreparedSession {
   brand?: string | null;
   channel?: string | null;
   icxTeamId?: string | null;
+  /** The player's name as the source shows it, when no username is found in the messages. */
+  customerName?: string | null;
 }
 
 /** Validate one conversation and turn it into the stored shape: messages ordered by time, numbered 1..n. */
@@ -144,12 +146,22 @@ export async function storeSessions(
   const agentCodes = new Set((knownAgents!.results as { code: string }[]).map((r) => r.code));
 
   const toInsert: PreparedSession[] = [];
+  // A chat read again with the same messages: fill in the player's name if it was missing.
+  const fill: D1PreparedStatement[] = [];
   for (const s of unique) {
     const prev = existingHash.get(s.chatId);
     if (prev === undefined) toInsert.push(s);
-    else if (prev === s.hash) results.push({ index: s.index, chatId: s.chatId, status: 'duplicate' });
+    else if (prev === s.hash) {
+      results.push({ index: s.index, chatId: s.chatId, status: 'duplicate' });
+      const name = customerUsernameFrom(s.messages) ?? s.customerName ?? null;
+      if (name)
+        fill.push(
+          db.prepare(`UPDATE chat_sessions SET customer_username = ?3 WHERE source = ?1 AND external_chat_id = ?2 AND customer_username IS NULL`).bind(source, s.chatId, name),
+        );
+    }
     else results.push({ index: s.index, chatId: s.chatId, status: 'conflict', reason: 'a different version of this chat is already stored; the original was kept' });
   }
+  if (fill.length) await db.batch(fill);
   if (toInsert.length === 0) return results;
 
   const stmts: D1PreparedStatement[] = [];
@@ -191,7 +203,7 @@ export async function storeSessions(
           s.brand ?? null,
           s.channel ?? null,
           s.icxTeamId ?? null,
-          customerUsernameFrom(s.messages),
+          customerUsernameFrom(s.messages) ?? s.customerName ?? null,
         ),
     );
   }

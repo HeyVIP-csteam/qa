@@ -287,7 +287,8 @@ chatRoutes.get('/:id', async (c) => {
   let rereading = false;
   if (s.source === 'icx' && s.reviewed_at == null && s.messages_json && s.external_chat_id) {
     try {
-      if (hasUnnamedText(JSON.parse(s.messages_json) as unknown[])) {
+      // Unnamed agent notes, or no player name yet (ICX shows one in the chat header): read again from ICX.
+      if (hasUnnamedText(JSON.parse(s.messages_json) as unknown[]) || !(s as { customer_username?: string | null }).customer_username) {
         rereading = await rereadNow(c.env.DB, s.external_chat_id, (s as { workspace?: string | null }).workspace ?? null);
       }
     } catch {

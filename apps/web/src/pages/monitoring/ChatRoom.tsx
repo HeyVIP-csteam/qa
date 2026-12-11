@@ -201,7 +201,7 @@ export function ChatRoom({
         )}
         {chat.rereading && (
           <p className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-            <Info className="size-4" aria-hidden /> Some agent messages were not named by ICX and show as grey notes. This chat is being read again from ICX; open it again in about a minute.
+            <Info className="size-4" aria-hidden /> Some names (agent or player) are missing. This chat is being read again from ICX; open it again in about a minute.
           </p>
         )}
         {messages.map((m, i) => {

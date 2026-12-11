@@ -58,7 +58,7 @@ export async function replaceStoredChat(db: D1Database, source: string, s: Prepa
         s.icxTeamId ?? null,
         s.brand ?? null,
         s.channel ?? null,
-        customerUsernameFrom(s.messages),
+        customerUsernameFrom(s.messages) ?? s.customerName ?? null,
       ),
   );
   return { outcome: 'replaced', statements };
