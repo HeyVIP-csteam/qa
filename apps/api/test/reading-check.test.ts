@@ -29,7 +29,7 @@ describe('reading check', () => {
     expect(r.status).toBe(200);
     const body = (await r.json()) as { rows: Record<string, unknown>[]; note: string };
     expect(body.rows).toHaveLength(1); // one row per day, currencies together
-    expect(body.rows[0]).toMatchObject({ inIcx: 20, read: 3, readAgent: 2, readBot: 1, waiting: 1, missing: 16, result: '16 missing' });
+    expect(body.rows[0]).toMatchObject({ inIcx: 20, read: 3, readAgent: 2, readBot: 1, waiting: 1, missing: 9, botNotSeen: 7, result: '9 missing' }); // 12 agent − 2 read − 1 waiting; bot-only apart
     const pkr = (await (await req(cookie, `/api/reports/reading?from=${day}&to=${day}&workspace=PKR`)).json()) as { rows: Record<string, unknown>[] };
     expect(pkr.rows[0]).toMatchObject({ inIcx: 0, read: 0, result: 'Complete' });
     expect(body.note).toContain('Reading speed: 10 chats a minute');

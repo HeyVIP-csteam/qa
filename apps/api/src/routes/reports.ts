@@ -525,7 +525,7 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
   const queueBy = new Map(queue.results.map((r) => [key(r.date, r.workspace), r]));
   const today = businessDay();
   const rows: Record<string, unknown>[] = [];
-  const sum = { inIcx: 0, icxAgent: 0, icxBot: 0, readAgent: 0, readBot: 0, read: 0, waiting: 0, failed: 0, missing: 0 };
+  const sum = { inIcx: 0, icxAgent: 0, icxBot: 0, readAgent: 0, readBot: 0, read: 0, waiting: 0, failed: 0, missing: 0, botNotSeen: 0 };
   // One row per day (all chosen currencies together, like ICX Genie's Conversation Report).
   for (const d of [...days].reverse()) {
     let inIcx: number | null = null;
@@ -536,6 +536,7 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
     let waiting = 0;
     let failed = 0;
     let missing = 0;
+    let botNotSeen = 0;
     let gapAll = 0;
     let tol = 0;
     for (const w of keys) {
@@ -559,15 +560,23 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
         const tolerance = Math.max(3, Math.round(i.total * 0.005));
         gapAll += gap;
         tol += tolerance;
+        // Missing = chats an agent handled that QA has not read (only these are checked). Bot-only chats not
+        // seen are shown apart: QA does not need them. Waiting / failed chats are counted as agent chats.
+        const agentGap = i.agent - ra - wa - fa;
+        const agentTol = Math.max(3, Math.round(i.agent * 0.005));
         // Today is still being read (and ICX counts chats still open): only finished days can miss chats.
-        if (gap > tolerance && d !== today && (!started || d >= started)) missing += gap;
+        if (d !== today && (!started || d >= started)) {
+          if (agentGap > agentTol) missing += agentGap;
+          botNotSeen += Math.max(0, i.bot - rb);
+        }
       }
     }
     const read = readAgent + readBot;
     if (inIcx == null && !read && !waiting && !failed) continue;
     const result =
       inIcx == null ? 'Asking ICX…' : started && d < started ? 'Before reading started' : d === today ? (gapAll > tol ? `Reading (today): ${fmt(gapAll)} not read yet` : 'Up to date') : missing ? `${fmt(missing)} missing` : waiting ? 'Reading' : 'Complete';
-    rows.push({ date: d, inIcx, icxAgent: inIcx == null ? null : icxAgent, icxBot: inIcx == null ? null : icxBot, read, readAgent, readBot, waiting, failed, missing, result });
+    rows.push({ date: d, inIcx, icxAgent: inIcx == null ? null : icxAgent, icxBot: inIcx == null ? null : icxBot, read, readAgent, readBot, waiting, failed, missing, botNotSeen, result });
+    sum.botNotSeen += botNotSeen;
     sum.inIcx += inIcx ?? 0;
     sum.icxAgent += icxAgent;
     sum.icxBot += icxBot;
@@ -588,7 +597,8 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
     { key: 'readBot', label: 'Read bot only', kind: 'int' },
     { key: 'waiting', label: 'Waiting', kind: 'int' },
     { key: 'failed', label: 'Failed', kind: 'int' },
-    { key: 'missing', label: 'Missing', kind: 'int' },
+    { key: 'missing', label: 'Missing (agent chats)', kind: 'int' },
+    { key: 'botNotSeen', label: 'Bot only not read (not needed)', kind: 'int' },
     { key: 'result', label: 'Result', kind: 'text' },
   ];
   // Is the reading speed enough? Chats a day in ICX (full days only) against what the reader can read.

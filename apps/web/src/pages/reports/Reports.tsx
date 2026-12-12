@@ -638,7 +638,7 @@ function ReadingOverview({ data }: { data: ReportData }) {
       label: 'Missing',
       value: Number(t.missing ?? 0),
       tone: Number(t.missing ?? 0) > 0 ? 'text-red-600' : 'text-emerald-600',
-      sub: Number(t.inIcx ?? 0) ? `${((Number(t.missing ?? 0) / Number(t.inIcx)) * 100).toFixed(1)}% of ICX chats · today not counted` : 'today not counted',
+      sub: `${Number(t.icxAgent ?? 0) ? `${((Number(t.missing ?? 0) / Number(t.icxAgent)) * 100).toFixed(1)}% of agent chats` : 'agent chats'} · ${Number(t.botNotSeen ?? 0).toLocaleString()} bot-only not read (QA does not need them) · today not counted`,
     },
   ];
   const chart = rows.map((r) => ({
