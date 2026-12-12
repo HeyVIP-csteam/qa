@@ -1,5 +1,5 @@
 import { confirmDialog } from '../../components/Feedback';
-import { AlertTriangle, CheckSquare, MoreHorizontal, Search, Trash2, UserCheck } from 'lucide-react';
+import { AlertTriangle, CheckSquare, MoreHorizontal, Search, Trash2, UserCheck, CheckCircle2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { DateRangeButton } from '../../components/DateRangePicker';
@@ -309,9 +309,14 @@ export function ChatList({
               <div className="mt-1.5 flex flex-nowrap items-center gap-1.5 overflow-hidden">
                 <StatusBadge status={c.humanStatus ?? c.qaStatus} human={!!c.humanStatus} size="sm" />
                 <SeverityCounts c={c} />
-                {c.reviewedAt && !c.humanStatus && (
-                  <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-slate-500">
+                {(c.reviewedAt || c.humanStatus) && (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-slate-500" title="Reviewed by a person">
                     <UserCheck className="size-3" aria-hidden /> reviewed
+                  </span>
+                )}
+                {(c.confirmedCount ?? 0) > 0 && (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700" title="Findings a reviewer confirmed">
+                    <CheckCircle2 className="size-3" aria-hidden /> {c.confirmedCount} confirmed
                   </span>
                 )}
               </div>

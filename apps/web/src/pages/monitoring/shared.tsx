@@ -33,6 +33,8 @@ export interface ChatListItem {
   ofiCount: number;
   humanStatus: Exclude<QaStatus, 'pending'> | null;
   reviewedAt: string | null;
+  /** Findings a reviewer confirmed. */
+  confirmedCount?: number;
   sampled: boolean;
   agentId: string;
   agentName: string;

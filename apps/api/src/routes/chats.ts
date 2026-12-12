@@ -107,6 +107,7 @@ chatRoutes.get('/', async (c) => {
             (SELECT COUNT(*) FROM qa_findings f WHERE f.session_id = s.id AND f.severity = 'minor') AS minorCount,
             (SELECT COUNT(*) FROM qa_findings f WHERE f.session_id = s.id AND f.severity = 'opportunity_for_improvement') AS ofiCount,
             s.reviewed_at AS reviewedAt, s.sampled_for_review AS sampled,
+            (SELECT COUNT(DISTINCT r.finding_id) FROM qa_reviews r WHERE r.session_id = s.id AND r.decision = 'confirmed') AS confirmedCount,
             a.id AS agentId, a.name AS agentName, a.agent_code AS agentCode, a.kind AS agentKind, s.customer_username AS customerUsername,
             substr(json_extract(s.messages_json, '$[#-1].content'), 1, 100) AS preview
        FROM chat_sessions s INDEXED BY idx_chat_sessions_ended
