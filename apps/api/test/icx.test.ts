@@ -456,3 +456,11 @@ describe('DI User ID from the DI ID', () => {
     expect(customerNameOf({ customer: { id: 'c1', name: 'Kaajasuresh', metadata: { foo: '56_qateam020' } } })).toBe('qateam020');
   });
 });
+
+describe('numeric DI User ID', () => {
+  it('is taken as it is', async () => {
+    const { customerNameOf } = await import('../src/icx/extract');
+    expect(customerNameOf({ customer: { id: 'c1', name: '', metadata: { user_id: '7330934687', user_name: 'Kaaja' } } })).toBe('7330934687');
+    expect(customerNameOf({ customer: { id: 'c1', metadata: { user_id: 7330934687 } } })).toBe('7330934687');
+  });
+});
