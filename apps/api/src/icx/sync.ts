@@ -488,6 +488,12 @@ export async function readOne(
     if (detail) {
       session = detail;
       detailSummary = summarizeFields(detail);
+      // Where ICX keeps the player's IDs (field names only, for the connection test).
+      const cu = (detail as Record<string, unknown>).customer;
+      if (isObject(cu)) {
+        detailSummary['customer (fields)'] = keysOf(cu).join(', ');
+        if (isObject(cu.metadata)) detailSummary['customer.metadata (fields)'] = keysOf(cu.metadata).join(', ');
+      }
       const m2 = metaFromSession(detail);
       customerId ||= m2.customerId;
       meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, team: meta.team || m2.team, customerName: meta.customerName || m2.customerName, startMs: meta.startMs ?? m2.startMs };

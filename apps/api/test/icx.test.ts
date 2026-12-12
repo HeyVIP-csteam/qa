@@ -448,3 +448,11 @@ describe('player name from the ICX chat', () => {
     expect(customerNameOf({})).toBe('');
   });
 });
+
+describe('DI User ID from the DI ID', () => {
+  it('takes the part after the site number', async () => {
+    const { customerNameOf } = await import('../src/icx/extract');
+    expect(customerNameOf({ customer: { id: 'c1', name: 'Kaajasuresh', metadata: { user_name: 'Kaajasuresh', di_id: '56_7330934687' } } })).toBe('7330934687');
+    expect(customerNameOf({ customer: { id: 'c1', name: 'Kaajasuresh', metadata: { foo: '56_qateam020' } } })).toBe('qateam020');
+  });
+});

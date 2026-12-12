@@ -325,11 +325,27 @@ export function customerNameOf(s: unknown): string {
     isObj(o) ? o.username ?? o.user_name ?? o.name ?? o.display_name ?? o.displayName ?? o.full_name ?? o.nickname ?? ([o.first_name, o.last_name].filter(Boolean).join(' ') || undefined) : undefined;
   // ICX keeps the player's "DI User ID" on customer.metadata.user_id (e.g. "qateam020"); that is the ID the
   // team uses. Then the DI username (metadata.user_name), then the customer's own name.
+  const notUuid = (v: unknown) => v != null && String(v).trim() !== '' && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(v));
   const diId = (o: unknown): unknown => {
-    if (!isObj(o) || !isObj(o.metadata)) return undefined;
-    const md = o.metadata;
-    const v = md.di_user_id ?? md.diUserId ?? md.user_id ?? md.userId;
-    return v != null && String(v).trim() && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(v)) ? v : undefined;
+    if (!isObj(o)) return undefined;
+    for (const src of [isObj(o.metadata) ? o.metadata : null, o]) {
+      if (!src) continue;
+      for (const k of ['di_user_id', 'diUserId', 'user_id', 'userId', 'external_user_id', 'externalUserId', 'player_id', 'playerId', 'member_id', 'login_id']) {
+        const v = src[k];
+        if ((typeof v === 'string' || typeof v === 'number') && notUuid(v) && !(src === o && k === 'user_id' && String(v) === String(o.id))) return v;
+      }
+      // "DI ID" is "<site>_<DI User ID>" (e.g. "56_qateam020"): the part after the site number.
+      for (const k of ['di_id', 'diId', 'external_id', 'externalId', 'third_party_id', 'source_id']) {
+        const m = typeof src[k] === 'string' ? /^\d+_(.+)$/.exec(String(src[k])) : null;
+        if (m) return m[1];
+      }
+      if (src !== o)
+        for (const v of Object.values(src)) {
+          const m = typeof v === 'string' ? /^\d{1,4}_([A-Za-z0-9_.@\-]{2,60})$/.exec(v) : null;
+          if (m) return m[1];
+        }
+    }
+    return undefined;
   };
   const meta = (o: unknown): unknown => diId(o) ?? (isObj(o) && isObj(o.metadata) ? pick(o.metadata) : undefined);
   const v =

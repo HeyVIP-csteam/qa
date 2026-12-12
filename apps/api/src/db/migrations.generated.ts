@@ -521,5 +521,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Player ID = ICX's \"DI User ID\" (customer.metadata.user_id). Every chat of the last 31 days is read again\n-- (newest first, spare capacity only) so it shows that ID instead of a name guessed from the messages.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_missing_usernames', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
     ]
+  },
+  {
+    "name": "0063_di_user_id_again.sql",
+    "queries": [
+      "-- DI User ID is also read from the \"DI ID\" (\"<site>_<user id>\"): the re-read of the last 31 days starts again.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_missing_usernames', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
+    ]
   }
 ];
