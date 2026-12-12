@@ -533,5 +533,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Re-reads (player ID, unnamed agents, media) wait behind missing chats of past days: priority 2.\nUPDATE icx_queue SET low_priority = 2 WHERE status = 'pending' AND reread = 1 AND low_priority = 1;"
     ]
+  },
+  {
+    "name": "0065_player_id_scan.sql",
+    "queries": [
+      "-- Player ID = DI User ID: corrected for all chats of the last 31 days from the ICX chat list (cheap: one request\n-- per 100 chats, no chat is read again). The slow full re-read for player IDs is stopped.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('player_id_scan', '{}')",
+      "DELETE FROM icx_state WHERE key = 'reread_missing_usernames'"
+    ]
   }
 ];

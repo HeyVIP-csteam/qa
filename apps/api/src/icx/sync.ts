@@ -164,6 +164,7 @@ export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; m
       if (job && spare) await backfillStep(db, client, config, job, now, out, finalStmts, logError);
       else if (job && !job.pausedAt) finalStmts.push(saveBackfillStatement(db, { ...job, pausedAt: new Date(now).toISOString() }));
       await discover(db, client, config, now, out, finalStmts, logError);
+      await playerIdScanStep(db, client, config, now, logError);
     }
     // Chats read before team IDs were stored get theirs, a couple per run, while the queue is short.
     if ((pending?.n ?? 0) < config.sessionsPerRun) await queueMissingTeams(db, 2);
@@ -804,6 +805,60 @@ async function backfillStep(
   else ws.offset += LIST_PAGE_SIZE;
   finalStmts.push(saveBackfillStatement(db, job.workspaces.length ? job : null));
   void now;
+}
+
+const PLAYER_SCAN_KEY = 'player_id_scan';
+/**
+ * Player IDs of stored chats are corrected from the ICX chat list (each list item carries
+ * customer.metadata.user_id, the DI User ID): one request covers 100 chats and only changed rows are written,
+ * so all chats of the last 31 days are corrected within hours, without reading any chat again.
+ */
+async function playerIdScanStep(db: D1Database, client: IcxClient, config: ReaderConfig, now: number, logError: LogError) {
+  const r = await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(PLAYER_SCAN_KEY).first<{ value: string }>();
+  if (!r) return;
+  let job: { workspaces: { id: string; key: string; offset: number }[]; untilMs: number; fixed: number };
+  try {
+    job = JSON.parse(r.value);
+  } catch {
+    job = { workspaces: [], untilMs: 0, fixed: 0 };
+  }
+  if (!job.workspaces) {
+    job = { workspaces: config.workspaces.filter((w) => w.enabled).map((w) => ({ id: w.id, key: w.key, offset: 0 })), untilMs: now - 31 * 86_400_000, fixed: 0 };
+  }
+  for (let hop = 0; hop < 6 && job.workspaces.length; hop++) {
+    const ws = job.workspaces[0]!;
+    let page: unknown[];
+    try {
+      page = await client.listSessions(ws.id, ws.offset, config.statuses);
+    } catch (e) {
+      if (e instanceof IcxError && e.kind === 'budget') break;
+      logError(e instanceof IcxError ? e.kind : 'list', (e as Error).message, null, ws.key);
+      break;
+    }
+    const stmts: D1PreparedStatement[] = [];
+    let oldest = Infinity;
+    for (const s of page) {
+      const id = isObject(s) ? String(s.id ?? '') : '';
+      const name = customerNameOf(s);
+      const act = activityMs(s);
+      if (act) oldest = Math.min(oldest, act);
+      if (!id || !name) continue;
+      stmts.push(
+        db
+          .prepare(`UPDATE chat_sessions SET customer_username = ?2 WHERE source = 'icx' AND external_chat_id = ?1 AND customer_username IS NOT ?2`)
+          .bind(id, name),
+      );
+    }
+    if (stmts.length) {
+      const res = await db.batch(stmts);
+      job.fixed += res.reduce((k, x) => k + (x.meta.changes ? 1 : 0), 0);
+    }
+    if (page.length < LIST_PAGE_SIZE || oldest < job.untilMs || ws.offset / LIST_PAGE_SIZE + 1 >= 2500) job.workspaces.shift();
+    else ws.offset += LIST_PAGE_SIZE;
+  }
+  if (job.workspaces.length)
+    await db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES (?1, ?2)`).bind(PLAYER_SCAN_KEY, JSON.stringify(job)).run();
+  else await db.prepare(`DELETE FROM icx_state WHERE key = ?1`).bind(PLAYER_SCAN_KEY).run();
 }
 
 /** A chat with messages stored as system messages that hold real text (an agent ICX did not name). */
