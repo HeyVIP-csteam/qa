@@ -470,12 +470,19 @@ function DefinitionForm({ type, def, onChange }: { type: RuleType; def: Def; onC
               ['duplicate', 'Spam: the same message repeated'],
               ['too_long', 'Too long'],
               ['same_language', 'Reply in the customer\'s language (English / Hindi / Urdu)'],
+              ['early_close', 'Premature closing: closed soon after "anything else?" / "are you still connected?" with no reply'],
+              ['wrong_brand', 'Wrong brand: another brand\'s name or link shared'],
             ] as const
           ).map(([k, l]) => (
             <label key={k} className="flex items-center gap-2 text-sm">
               <input type="checkbox" className="size-4 accent-brand-600" checked={checks.includes(k)} onChange={() => toggle(k)} /> {l}
             </label>
           ))}
+          {checks.includes('early_close') && (
+            <Field label="Wait at least … minutes for the player's reply">
+              <Input type="number" min={0.5} max={30} step={0.5} value={Number(def.minCloseMinutes ?? 2)} onChange={(e) => set('minCloseMinutes')(Number(e.target.value))} />
+            </Field>
+          )}
           {checks.includes('duplicate') && (
             <Field label="Spam when the same message is sent … times">
               <Input type="number" min={2} max={10} value={Number(def.duplicateTimes ?? 3)} onChange={(e) => set('duplicateTimes')(Number(e.target.value))} />

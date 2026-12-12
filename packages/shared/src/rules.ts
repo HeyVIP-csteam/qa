@@ -89,10 +89,19 @@ export const RULE_DEFINITION_SCHEMAS = {
   }),
   message_hygiene: z.object({
     ...note,
-    checks: z.array(z.enum(['all_caps', 'empty', 'duplicate', 'too_long', 'same_language'])).min(1),
+    checks: z.array(z.enum(['all_caps', 'empty', 'duplicate', 'too_long', 'same_language', 'early_close', 'wrong_brand'])).min(1),
     maxLength: z.number().int().min(50).max(5000).default(1000),
     /** "duplicate": the same agent message sent this many times in one chat is spam. */
     duplicateTimes: z.number().int().min(2).max(10).default(3),
+    /** "early_close": closing questions ("anything else?", "are you still connected?") that need a reply or a wait. */
+    closeAskPhrases: z.array(z.string().min(1).max(200)).max(200).default([]),
+    /** "early_close": the chat may close this many minutes after the question when the player does not reply. */
+    minCloseMinutes: z.number().min(0.5).max(30).default(2),
+    /** "wrong_brand": each brand with its names and its link code (e.g. Crickex: crickex, link code cx). */
+    brands: z
+      .array(z.object({ name: z.string().min(1).max(60), aliases: z.array(z.string().min(2).max(60)).max(30), code: z.string().max(10).default('') }))
+      .max(40)
+      .default([]),
   }),
 } as const satisfies Record<RuleType, z.ZodType>;
 
@@ -253,6 +262,8 @@ const quote = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 export interface ChatContext {
   /** ICX workspace (INR, PKR …): romanised Hindi / Urdu is read as Hindi in INR and as Urdu in PKR. */
   workspace?: string | null;
+  /** Brand of the chat as ICX names it (e.g. "Crickex India"). */
+  brand?: string | null;
   /** ICX channel (telegram, livechat …). */
   channel?: string | null;
 }
@@ -473,10 +484,92 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
         }
       }
       if (d.checks.includes('same_language')) hits.push(...languageMismatches(messages, WORKSPACE_HINDI_URDU[(ctx.workspace ?? '').toUpperCase()]));
+      if (d.checks.includes('early_close')) {
+        const hit = earlyClose(messages, d.closeAskPhrases?.length ? d.closeAskPhrases : CLOSE_ASK_HINTS, d.minCloseMinutes ?? 2);
+        if (hit) hits.push(hit);
+      }
+      if (d.checks.includes('wrong_brand')) hits.push(...wrongBrand(agent, ctx.brand ?? '', d.brands?.length ? d.brands : DEFAULT_BRANDS));
       break;
     }
   }
   return hits;
+}
+
+/** Closing questions that need the player's answer (or a wait) before the chat is closed. */
+export const CLOSE_ASK_HINTS = [
+  'anything else', 'any other', 'anything further', 'further assist', 'help you with anything', 'something else',
+  'still connected', 'are you there', 'are you still there', 'still with us', 'still online',
+  'kuch aur', 'koi aur', 'aur madad', 'kya aap abhi', 'connected hain', 'کچھ اور', 'مزید مدد', 'کوئی اور', 'और कुछ', 'कोई और',
+];
+
+/**
+ * Premature closing: after the agent's last closing question ("anything else?", "are you still connected?"),
+ * the player did not reply and the chat closed (its last message) less than `minMinutes` later.
+ * A reply from the player (ok / no / thanks …) lets the agent close at once.
+ */
+function earlyClose(messages: readonly ChatMessage[], phrases: readonly string[], minMinutes: number): RuleHit | null {
+  let at = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]!.sender === 'agent' && findAny(messages[i]!.content, phrases)) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) return null;
+  const after = messages.slice(at + 1);
+  if (after.some((m) => m.sender === 'customer' && m.content.trim())) return null;
+  if (after.length === 0) return null; // when the chat closed is unknown
+  const ask = messages[at]!;
+  const gapMs = Date.parse(after[after.length - 1]!.sentAt) - Date.parse(ask.sentAt);
+  if (!Number.isFinite(gapMs) || gapMs >= minMinutes * 60_000) return null;
+  const secs = Math.max(0, Math.round(gapMs / 1000));
+  return {
+    messageSeq: ask.seq,
+    matchedText: quote(ask.content, 60),
+    reason: `The chat was closed ${Math.floor(secs / 60)} min ${secs % 60} s after this question with no reply from the player (wait at least ${minMinutes} min).`,
+    findingType: 'potential',
+    confidence: 0.8,
+  };
+}
+
+/** Brands with their names and link codes (links look like ingo1.com/cxinte for Crickex). */
+export const DEFAULT_BRANDS: { name: string; aliases: string[]; code: string }[] = [
+  { name: 'Crickex', aliases: ['crickex'], code: 'cx' },
+  { name: 'Mostplay', aliases: ['mostplay', 'most play'], code: 'mp' },
+  { name: 'BetJili', aliases: ['betjili', 'bet jili'], code: 'bj' },
+  { name: 'Heybaji', aliases: ['heybaji', 'hey baji'], code: 'hb' },
+  { name: 'Darazplay', aliases: ['darazplay', 'daraz play'], code: 'dp' },
+];
+
+/** Wrong brand: an agent message names another brand, or shares another brand's link (its link code). */
+function wrongBrand(agent: readonly ChatMessage[], chatBrand: string, brands: readonly { name: string; aliases: string[]; code: string }[]): RuleHit[] {
+  const b = chatBrand.toLowerCase().replace(/\s+/g, '');
+  const own = brands.find((x) => [x.name, ...x.aliases].some((a) => b.includes(a.toLowerCase().replace(/\s+/g, ''))));
+  if (!own) return []; // brand of the chat unknown: nothing to compare
+  const out: RuleHit[] = [];
+  for (const m of agent) {
+    for (const other of brands) {
+      if (other === own) continue;
+      let found = findAny(m.content, [other.name, ...other.aliases]);
+      if (!found && other.code) {
+        // A link whose first path part starts with the other brand's code, e.g. ingo1.com/mpinte.
+        const re = new RegExp(`https?://[^\\s/]+/(${other.code}[a-z0-9]{1,10})\\b`, 'i');
+        const mm = re.exec(m.content);
+        if (mm && !(own.code && mm[1]!.toLowerCase().startsWith(own.code.toLowerCase()))) found = mm[0];
+      }
+      if (found) {
+        out.push({
+          messageSeq: m.seq,
+          matchedText: found,
+          reason: `This is a ${own.name} chat, but the agent shared ${other.name} information (“${found}”).`,
+          findingType: 'potential',
+          confidence: 0.85,
+        });
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 /**

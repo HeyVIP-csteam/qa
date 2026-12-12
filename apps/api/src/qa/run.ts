@@ -35,6 +35,7 @@ interface ChatRow {
   messages_json: string;
   workspace: string | null;
   channel?: string | null;
+  brand?: string | null;
   /** 'bot' agents are kept out of QA scores (daily_stats). */
   kind?: string;
 }
@@ -185,7 +186,7 @@ export async function runEngine(env: Env, opts: { now?: number; limit?: number }
       getQaThresholds(db),
       db
         .prepare(
-          `SELECT s.id, s.agent_id, COALESCE(s.team_id, a.team_id) AS team_id, a.kind, s.conversation_date, s.messages_json, s.workspace, s.channel
+          `SELECT s.id, s.agent_id, COALESCE(s.team_id, a.team_id) AS team_id, a.kind, s.conversation_date, s.messages_json, s.workspace, s.channel, s.brand
              FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
             WHERE s.qa_status = 'pending' AND s.messages_json IS NOT NULL
             ORDER BY s.conversation_date, s.ended_at LIMIT ?1`,
@@ -203,7 +204,7 @@ export async function runEngine(env: Env, opts: { now?: number; limit?: number }
       } catch {
         continue;
       }
-      const result = evaluateChat(rs.rules, messages, thresholds, { workspace: chat.workspace, channel: chat.channel ?? null });
+      const result = evaluateChat(rs.rules, messages, thresholds, { workspace: chat.workspace, channel: chat.channel ?? null, brand: chat.brand ?? null });
       stmts.push(...resultStatements(db, chat, rs, result, thresholds.passSampleRate, iso));
       out.checked++;
       out[result.status]++;
@@ -227,7 +228,7 @@ export async function recheckChat(env: Env, chatId: string): Promise<{ status: s
   if (!rs || rs.rules.length === 0) throw new HttpError(409, 'NO_RULES_IN_EFFECT');
   const chat = await db
     .prepare(
-      `SELECT s.id, s.agent_id, COALESCE(s.team_id, a.team_id) AS team_id, a.kind, s.conversation_date, s.messages_json, s.workspace, s.channel, s.qa_status, s.qa_score
+      `SELECT s.id, s.agent_id, COALESCE(s.team_id, a.team_id) AS team_id, a.kind, s.conversation_date, s.messages_json, s.workspace, s.channel, s.brand, s.qa_status, s.qa_score
          FROM chat_sessions s JOIN agents a ON a.id = s.agent_id WHERE s.id = ?1`,
     )
     .bind(chatId)
@@ -250,7 +251,7 @@ export async function recheckChat(env: Env, chatId: string): Promise<{ status: s
     stmts.push(db.prepare(`DELETE FROM qa_findings WHERE session_id = ?1`).bind(chatId));
   }
   const thresholds = await getQaThresholds(db);
-  const result = evaluateChat(rs.rules, JSON.parse(chat.messages_json) as ChatMessage[], thresholds, { workspace: chat.workspace, channel: chat.channel ?? null });
+  const result = evaluateChat(rs.rules, JSON.parse(chat.messages_json) as ChatMessage[], thresholds, { workspace: chat.workspace, channel: chat.channel ?? null, brand: chat.brand ?? null });
   stmts.push(...resultStatements(db, chat, rs, result, thresholds.passSampleRate, new Date().toISOString()));
   await db.batch(stmts);
   return { status: result.status, score: result.score, findings: result.findings.length, ruleSetVersion: rs.version };

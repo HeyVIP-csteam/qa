@@ -176,6 +176,13 @@ export function ruleFromHint(h: RuleHint): RuleFromHint {
   } else if (/template/.test(check)) {
     out.ruleType = 'template_similarity';
     out.definition = { triggers: w1, template: (h.words2 ?? '').trim(), minSimilarity: (Number(String(h.setting ?? '').replace('%', '')) || 60) / 100 };
+  } else if (/early close|premature|closed too (fast|early)|close too (fast|early)/.test(check)) {
+    out.ruleType = 'message_hygiene';
+    const words = [...w1, ...w2];
+    out.definition = { checks: ['early_close'], minCloseMinutes: Number(String(h.setting ?? '').replace(/[^\d.]/g, '')) || 2, maxLength: 1000, ...(words.length ? { closeAskPhrases: words } : {}) };
+  } else if (/wrong brand|brand/.test(check)) {
+    out.ruleType = 'message_hygiene';
+    out.definition = { checks: ['wrong_brand'], maxLength: 1000 };
   } else if (/spam|duplicate|repeat/.test(check)) {
     out.ruleType = 'message_hygiene';
     out.definition = { checks: ['duplicate'], duplicateTimes: Number(h.setting) || 3, maxLength: 1000 };

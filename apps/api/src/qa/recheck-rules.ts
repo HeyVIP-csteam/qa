@@ -98,3 +98,38 @@ export async function recheckLivechatGreetingIfPending(db: D1Database): Promise<
     await db.batch(results.map((r) => db.prepare(`UPDATE chat_sessions SET recheck_done_at = ?2 WHERE id = ?1`).bind(r.id, now)));
   }
 }
+
+/**
+ * After new rules are added: every unreviewed chat of the last 31 days checked before then is checked again,
+ * newest first, ~8 s a run, within the free write allowance (stops above 80%).
+ */
+export async function recheckAllIfPending(db: D1Database): Promise<void> {
+  const flag = await db.prepare(`SELECT value FROM icx_state WHERE key = 'recheck_all_before'`).first<{ value: string }>();
+  if (!flag?.value) return;
+  const started = Date.now();
+  const guard = new UsageGuard(db);
+  const limits = await guard.limits();
+  const roomFor = Math.ceil((limits.d1_rows_written.pause ?? 90_000) * 0.2);
+  while (Date.now() - started < 8_000) {
+    if (!(await guard.canUse('d1_rows_written', roomFor))) return;
+    const { results } = await db
+      .prepare(
+        `SELECT id FROM chat_sessions
+          WHERE reviewed_at IS NULL AND human_status IS NULL AND messages_json IS NOT NULL
+            AND (evaluated_at IS NULL OR evaluated_at < ?1)
+            AND conversation_date >= date('now', '-31 days')
+          ORDER BY conversation_date DESC LIMIT ${BATCH}`,
+      )
+      .bind(flag.value)
+      .all<{ id: string }>();
+    if (results.length === 0) {
+      await db.prepare(`DELETE FROM icx_state WHERE key = 'recheck_all_before'`).run();
+      return;
+    }
+    for (let i = 0; i < results.length; i += PARALLEL) {
+      await Promise.all(results.slice(i, i + PARALLEL).map((r) => recheckChat({ DB: db } as Env, r.id).catch(() => undefined)));
+    }
+    // A chat that cannot be checked keeps its old time: mark it so the loop moves on.
+    await db.batch(results.map((r) => db.prepare(`UPDATE chat_sessions SET evaluated_at = ?2 WHERE id = ?1 AND (evaluated_at IS NULL OR evaluated_at < ?2)`).bind(r.id, flag.value)));
+  }
+}

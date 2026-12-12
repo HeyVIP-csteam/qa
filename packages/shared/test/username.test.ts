@@ -278,3 +278,24 @@ describe('rude words after three warnings', () => {
     expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(0);
   });
 });
+
+describe('premature closing and wrong brand', () => {
+  const m = (seq: number, sender: string, content: string, min: number, sec = 0) => ({ seq, sender, senderName: sender, content, sentAt: new Date(Date.UTC(2026, 11, 12, 3, min, sec)).toISOString() });
+  it('flags closing within 2 minutes with no reply, not after a reply', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const rule = { id: 'ec', ruleCode: 'SOP-F1-030', title: 'Do not close the chat too early', sopDefined: true, category: 'missing_closing', severity: 'minor', ruleType: 'message_hygiene', definition: { checks: ['early_close'], minCloseMinutes: 2 }, recommendedReply: null };
+    const run = (msgs: ReturnType<typeof m>[]) => evaluateChat([rule] as never, msgs as never, DEFAULT_QA_THRESHOLDS).findings.length;
+    expect(run([m(1, 'customer', 'deposit', 0), m(2, 'agent', 'Can I help you with anything else?', 1), m(3, 'system', '[system_notification]', 1, 40)])).toBe(1);
+    expect(run([m(1, 'customer', 'deposit', 0), m(2, 'agent', 'Are you still connected with us?', 1), m(3, 'system', '[system_notification]', 4)])).toBe(0);
+    expect(run([m(1, 'customer', 'deposit', 0), m(2, 'agent', 'Anything else?', 1), m(3, 'customer', 'no thanks', 1, 20), m(4, 'system', '[system_notification]', 1, 30)])).toBe(0);
+  });
+  it('flags another brand in a Crickex chat', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const rule = { id: 'wb', ruleCode: 'SOP-F1-031', title: 'Share only the chat\'s own brand', sopDefined: true, category: 'wrong_information', severity: 'major', ruleType: 'message_hygiene', definition: { checks: ['wrong_brand'] }, recommendedReply: null };
+    const run = (t: string) => evaluateChat([rule] as never, [m(1, 'customer', 'deposit', 0), m(2, 'agent', t, 1)] as never, DEFAULT_QA_THRESHOLDS, { brand: 'Crickex India' }).findings.length;
+    expect(run('Please click on this link - https://ingo1.com/cxinte')).toBe(0);
+    expect(run('Please click on this link - https://ingo1.com/mpinte')).toBe(1);
+    expect(run('Welcome to Mostplay support!')).toBe(1);
+    expect(run('Thank you for choosing Crickex')).toBe(0);
+  });
+});
