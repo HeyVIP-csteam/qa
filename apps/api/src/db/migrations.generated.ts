@@ -527,5 +527,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- DI User ID is also read from the \"DI ID\" (\"<site>_<user id>\"): the re-read of the last 31 days starts again.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_missing_usernames', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
     ]
+  },
+  {
+    "name": "0064_reread_after_missing.sql",
+    "queries": [
+      "-- Re-reads (player ID, unnamed agents, media) wait behind missing chats of past days: priority 2.\nUPDATE icx_queue SET low_priority = 2 WHERE status = 'pending' AND reread = 1 AND low_priority = 1;"
+    ]
   }
 ];

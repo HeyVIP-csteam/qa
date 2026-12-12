@@ -153,9 +153,10 @@ export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; m
   try {
     // New chats only: a long "Read missing chats" backlog never stops new chats from being found.
     const pending = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending' AND low_priority = 0`).first<{ n: number }>();
-    // Missing chats of past days use only spare capacity: while today's D1 writes stay under 60% of the limit.
+    // Missing chats of past days (then re-reads) use only spare capacity: while today's D1 writes stay under 75%
+    // of the limit, so reading today's chats always keeps a quarter of the allowance.
     const limits = await guard.limits();
-    const spare = await guard.canUse('d1_rows_written', Math.ceil((limits.d1_rows_written.pause ?? 90_000) * 0.4));
+    const spare = await guard.canUse('d1_rows_written', Math.ceil((limits.d1_rows_written.pause ?? 90_000) * 0.25));
     // Discovery every run while the queue is short; when there is a backlog, read first.
     if ((pending?.n ?? 0) < config.sessionsPerRun * 10) {
       const job = await getBackfill(db);
@@ -304,7 +305,7 @@ async function readQueued(
   logError: LogError,
   spare = true,
 ) {
-  // New chats first (oldest of them first); missing chats of past days after them, with spare capacity only.
+  // New chats first (oldest of them first); missing chats of past days after them, then re-reads, with spare capacity only.
   const { results: rows } = await db
     .prepare(
       `SELECT session_id, workspace_key, meta_json, attempts, reread FROM icx_queue
@@ -674,7 +675,7 @@ export async function queueReread(db: D1Database, count: number, where = '1 = 1'
          ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, reread = 1, low_priority = ?4,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
       )
-      .bind(r.id, r.ws || 'INR', r.act || Date.now(), lowPriority ? 1 : 0),
+      .bind(r.id, r.ws || 'INR', r.act || Date.now(), lowPriority ? 2 : 0),
   );
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
   return results.length;
@@ -780,7 +781,9 @@ async function backfillStep(
       db
         .prepare(
           `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, low_priority) VALUES (?1, ?2, ?3, ?4, 1)
-           ON CONFLICT(session_id) DO NOTHING`,
+           ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, low_priority = 1,
+             meta_json = excluded.meta_json, activity_ms = excluded.activity_ms, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE icx_queue.status = 'failed' OR (icx_queue.status = 'pending' AND icx_queue.low_priority = 2)`,
         )
         .bind(id, ws.key, act, JSON.stringify(meta)),
     );
@@ -824,7 +827,7 @@ export async function rereadNow(db: D1Database, externalChatId: string, workspac
       `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, reread, low_priority) VALUES (?1, ?2, 0, '{}', 1, 0)
        ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, reread = 1, low_priority = 0,
          activity_ms = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE (icx_queue.status <> 'pending' OR icx_queue.low_priority = 1)
+       WHERE (icx_queue.status <> 'pending' OR icx_queue.low_priority >= 1)
          AND icx_queue.updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')`,
     )
     .bind(externalChatId, workspace || 'INR')
@@ -850,7 +853,7 @@ export async function rereadUnknownSendersIfPending(db: D1Database): Promise<voi
 export async function rereadMissingUsernamesIfPending(db: D1Database): Promise<void> {
   const flag = await db.prepare(`SELECT value FROM icx_state WHERE key = 'reread_missing_usernames'`).first<{ value: string }>();
   if (!flag?.value) return;
-  const waiting = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending' AND low_priority = 1`).first<{ n: number }>();
+  const waiting = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending' AND low_priority = 2`).first<{ n: number }>();
   if ((waiting?.n ?? 0) >= 300) return;
   const queued = await queueReread(
     db,
