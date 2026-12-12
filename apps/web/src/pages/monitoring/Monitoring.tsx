@@ -4,6 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { DATE_PRESETS } from '../../components/DateRangePicker';
 import { api, errorMessage } from '../../lib/api';
 import { ChatList, type Filters } from './ChatList';
+import type { ChatListItem } from './shared';
 import { ChatRoom } from './ChatRoom';
 import { QaPanel } from './QaPanel';
 import type { ChatDetail } from './shared';
@@ -23,6 +24,8 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
   const [detail, setDetail] = useState<ChatDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  /** The reviewed chat's card, updated in the list at once (no reload, the list keeps its place). */
+  const [patch, setPatch] = useState<Partial<ChatListItem> & { id: string } | null>(null);
   const seqParam = params.get('seq');
   const selectedSeq = seqParam ? Number(seqParam) : null;
 
@@ -41,6 +44,7 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
       if (no !== requestNo.current) return;
       setDetail(d);
       setError(null);
+      return d;
     } catch (e) {
       if (no !== requestNo.current) return;
       setDetail(null);
@@ -70,8 +74,22 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
       onSelectSeq={setSeq}
       onJump={jumpTo}
       onChanged={async () => {
-        await load();
-        setReloadKey((k) => k + 1);
+        const d = await load();
+        if (d) {
+          setPatch({
+            id: d.chat.id,
+            reviewedAt: d.human.reviewedAt,
+            humanStatus: d.human.status,
+            confirmedCount: d.findings.filter((f) => f.human.decision === 'confirmed').length,
+            rejectedCount: d.findings.filter((f) => f.human.decision === 'rejected').length,
+            rejectReasons:
+              d.findings
+                .filter((f) => f.human.decision === 'rejected')
+                .map((f) => [...f.reviews].reverse().find((r) => r.decision === 'rejected')?.comment)
+                .filter(Boolean)
+                .join(' | ') || null,
+          });
+        } else setReloadKey((k) => k + 1);
       }}
     />
   );
@@ -84,6 +102,7 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
         selectedId={chatId ?? null}
         onSelect={(id) => navigate(`${base}/${id}`)}
         reloadKey={reloadKey}
+        patch={patch}
         onDeleted={(ids) => {
           if (chatId && ids.includes(chatId)) navigate(base);
           setReloadKey((k) => k + 1);

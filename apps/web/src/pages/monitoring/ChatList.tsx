@@ -48,6 +48,7 @@ export function ChatList({
   selectedId,
   onSelect,
   reloadKey,
+  patch,
   onDeleted,
 }: {
   filters: Filters;
@@ -55,6 +56,8 @@ export function ChatList({
   selectedId: string | null;
   onSelect: (id: string) => void;
   reloadKey: number;
+  /** A reviewed chat's new review state: merged into its card at once. */
+  patch?: (Partial<ChatListItem> & { id: string }) | null;
   /** Called with the ids that were deleted. */
   onDeleted: (ids: string[]) => void;
 }) {
@@ -124,6 +127,9 @@ export function ChatList({
   useEffect(() => {
     void load(false);
   }, [filters, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (patch) setChats((cs) => cs.map((c) => (c.id === patch.id ? { ...c, ...patch } : c)));
+  }, [patch]);
 
   const set = (k: keyof Filters) => (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => onFilters({ ...filters, [k]: e.target.value });
 
