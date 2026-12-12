@@ -2,7 +2,7 @@ import { Bot, CheckCircle2, Sparkles, BookOpen, ChevronDown, MessageSquarePlus, 
 import { useState, type FormEvent, type ReactNode, useRef } from 'react';
 import { SEVERITY_LABELS, type Severity } from '@icx/shared';
 import { Alert, Button, Field, Modal, Select } from '../../components/ui';
-import { api, errorMessage } from '../../lib/api';
+import { api, errorMessage, ApiError } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { categoryLabel, counts, effectiveSeverity, SEVERITY_ORDER, SeverityTag, StatusBadge, type ChatDetail, type Finding, type QaStatus, type ReviewEntry } from './shared';
 
@@ -40,7 +40,12 @@ export function QaPanel({
       await onChanged();
       return true;
     } catch (e) {
-      setError(errorMessage(e));
+      if (e instanceof ApiError && e.code === 'FINDING_NOT_FOUND') {
+        // The chat was checked again meanwhile and this finding is gone: show the current findings.
+        setAction(null);
+        await onChanged();
+        setError('This chat was just checked again and its findings were updated. Please look at them again.');
+      } else setError(errorMessage(e));
       return false;
     } finally {
       setBusy(null);
@@ -181,7 +186,7 @@ export function QaPanel({
               setJumpedId(f.id);
               onJump(f.messageSeq);
             }}
-            onConfirm={() => void post(`/findings/${f.id}/reviews`, { decision: 'confirmed' }, `confirm-${f.id}`)}
+            onConfirm={() => void post(`/findings/${f.id}/reviews`, { decision: 'confirmed', ruleCode: f.ruleCode, messageSeq: f.messageSeq }, `confirm-${f.id}`)}
             onAction={(kind) => setAction({ kind, finding: f })}
           />
         ))}
@@ -473,9 +478,10 @@ function ActionModal({
   function submit(e: FormEvent) {
     e.preventDefault();
     const f = 'finding' in action ? `/findings/${action.finding.id}/reviews` : '/reviews';
-    if (action.kind === 'reject') onSubmit(f, { decision: 'rejected', comment: text });
-    if (action.kind === 'severity') onSubmit(f, { decision: 'severity_changed', newSeverity: severity, comment: text || undefined });
-    if (action.kind === 'comment') onSubmit(f, { decision: 'commented', comment: text });
+    const ref = 'finding' in action ? { ruleCode: action.finding.ruleCode, messageSeq: action.finding.messageSeq } : {};
+    if (action.kind === 'reject') onSubmit(f, { decision: 'rejected', comment: text, ...ref });
+    if (action.kind === 'severity') onSubmit(f, { decision: 'severity_changed', newSeverity: severity, comment: text || undefined, ...ref });
+    if (action.kind === 'comment') onSubmit(f, { decision: 'commented', comment: text, ...ref });
     if (action.kind === 'override') onSubmit(f, { decision: 'overridden', newStatus: status, overrideReason: text });
     if (action.kind === 'chat_comment') onSubmit(f, { decision: 'commented', comment: text });
   }

@@ -421,6 +421,9 @@ const findingReview = z
     decision: z.enum(['confirmed', 'rejected', 'severity_changed', 'commented']),
     newSeverity: z.enum(SEVERITIES).optional(),
     comment: z.string().trim().max(2000).optional(),
+    /** The finding as the page showed it: used when the chat was checked again meanwhile (the finding got a new ID). */
+    ruleCode: z.string().max(60).optional(),
+    messageSeq: z.number().int().optional(),
   })
   .refine((v) => v.decision !== 'severity_changed' || !!v.newSeverity, { message: 'newSeverity is required', path: ['newSeverity'] })
   .refine((v) => v.decision !== 'commented' || !!v.comment, { message: 'comment is required', path: ['comment'] })
@@ -430,9 +433,17 @@ chatRoutes.post('/:id/findings/:findingId/reviews', requirePermission('qa.review
   const user = mustUser(c.get('user'));
   const s = await loadSession(c.env.DB, user, c.req.param('id'));
   const input = await body(c, findingReview);
-  const f = await c.env.DB.prepare(`SELECT id, severity FROM qa_findings WHERE id = ?1 AND session_id = ?2`)
+  let f = await c.env.DB.prepare(`SELECT id, severity FROM qa_findings WHERE id = ?1 AND session_id = ?2`)
     .bind(c.req.param('findingId'), s.id)
     .first<{ id: string; severity: Severity }>();
+  // The chat was checked or read again while the page was open: the same finding (rule and message) now has
+  // a new ID, so the review goes to it.
+  if (!f && input.ruleCode)
+    f = await c.env.DB.prepare(
+      `SELECT id, severity FROM qa_findings WHERE session_id = ?1 AND rule_code = ?2 ORDER BY (message_seq = ?3) DESC, abs(message_seq - ?3) LIMIT 1`,
+    )
+      .bind(s.id, input.ruleCode, input.messageSeq ?? 0)
+      .first<{ id: string; severity: Severity }>();
   if (!f) throw new HttpError(404, 'FINDING_NOT_FOUND');
   const id = crypto.randomUUID();
   const now = nowIso();

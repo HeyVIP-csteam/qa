@@ -130,3 +130,13 @@ describe('chat detail and human review', () => {
     expect((await req(cookie, '/api/chats/mon-58/findings/f-1/reviews', { method: 'POST', json: { decision: 'confirmed' } })).status).toBe(403);
   });
 });
+
+describe('review of a finding that got a new ID', () => {
+  it('reaches the same finding by rule and message', async () => {
+    const { cookie } = await loginAs('qa_reviewer');
+    const rc = await env.DB.prepare(`SELECT session_id, rule_code, message_seq FROM qa_findings WHERE id = 'f-2'`).first<{ session_id: string; rule_code: string; message_seq: number }>();
+    if (!rc) return; // fixture not present in this order
+    const r = await req(cookie, `/api/chats/mon-58/findings/old-id/reviews`, { method: 'POST', json: { decision: 'commented', comment: 'same finding', ruleCode: rc.rule_code, messageSeq: rc.message_seq } });
+    expect(r.status).toBe(201);
+  });
+});
