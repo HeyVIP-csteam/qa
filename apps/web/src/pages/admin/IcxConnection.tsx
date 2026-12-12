@@ -98,6 +98,7 @@ interface ProbeResult {
     };
     sessionSummary?: Record<string, string>;
     detailSummary?: Record<string, string>;
+    playerFields?: Record<string, string>;
   }[];
 }
 
@@ -707,6 +708,22 @@ function ProbeView({ probe, statuses, onClose }: { probe: ProbeResult; statuses:
                           <p className="mt-2 font-semibold text-slate-700">Chat field values (no message text)</p>
                           <p className="font-mono text-[11px] leading-relaxed text-slate-600">{fmtFields(w.sessionSummary)}</p>
                         </>
+                      )}
+                      {w.playerFields && (
+                        <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2">
+                          <p className="font-semibold text-slate-700">Player fields (find the DI User ID here)</p>
+                          {Object.keys(w.playerFields).length ? (
+                            <ul className="mt-1 space-y-0.5 font-mono text-[11px] text-slate-700">
+                              {Object.entries(w.playerFields).map(([k, v]) => (
+                                <li key={k}>
+                                  {k}: <b>{v}</b>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-[11px] text-slate-600">ICX sent no player fields with this chat.</p>
+                          )}
+                        </div>
                       )}
                       {w.detailSummary && (
                         <>

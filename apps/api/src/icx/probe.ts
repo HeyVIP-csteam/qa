@@ -6,7 +6,7 @@
 import type { Env } from '../env';
 import { IcxClient, type FetchFn } from './client';
 import { getReaderConfig } from './config';
-import { keysOf, sessionStatus, summarizeFields } from './extract';
+import { keysOf, sessionStatus, summarizeFields, playerFieldsOf, sessionFromDetail } from './extract';
 import { metaFromSession, readOne } from './sync';
 
 export interface ProbeWorkspace {
@@ -21,6 +21,8 @@ export interface ProbeWorkspace {
   /** Field values of the sample chat (content-free summary), to find brand / channel fields. */
   sessionSummary?: Record<string, string>;
   detailSummary?: Record<string, string>;
+  /** Player fields with values (to find where ICX keeps the DI User ID). */
+  playerFields?: Record<string, string>;
   sample?: {
     sessionId: string;
     channel: string;
@@ -82,6 +84,14 @@ export async function probeConnection(env: Env, opts: { fetch?: FetchFn } = {}):
         const learned = new Map<string, string>();
         const built = await readOne(client, id, meta, new Map(), learned);
         if (built.detailSummary) pw.detailSummary = built.detailSummary;
+        const pf: Record<string, string> = { ...playerFieldsOf(first, 'list.'), ...built.playerFields };
+        try {
+          const d = sessionFromDetail(await client.sessionDetail(id));
+          if (d) playerFieldsOf(d, 'detail.', pf);
+        } catch {
+          /* the detail is optional here */
+        }
+        pw.playerFields = pf;
         const senders: Record<string, number> = {};
         for (const m of built.raw.messages) senders[m.sender] = (senders[m.sender] ?? 0) + 1;
         pw.sample = {

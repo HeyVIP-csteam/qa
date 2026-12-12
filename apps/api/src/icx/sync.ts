@@ -57,6 +57,7 @@ import {
   sessionStartMs,
   sessionStatus,
   customerNameOf,
+  playerFieldsOf,
 } from './extract';
 import { STATE_KEYS } from './secrets';
 
@@ -438,6 +439,8 @@ export interface BuiltChat {
   detailSummary: Record<string, string> | null;
   /** Field summaries of the last 10 messages (connection test only). */
   lastFieldSummaries: Record<string, string>[];
+  /** Player fields with values from the chat, its detail and the customer's messages (connection test only). */
+  playerFields: Record<string, string>;
 }
 
 /** Chats that never reached an agent are stored under this pseudo-agent, so they are easy to tell apart. */
@@ -642,6 +645,13 @@ export async function readOne(
     lastFieldSummaries: typed.slice(-10).map((x) => summarizeFields(x.m)),
     meta,
     detailSummary,
+    playerFields: (() => {
+      const pf: Record<string, string> = {};
+      playerFieldsOf(session, 'chat.', pf);
+      const cm = msgs.find((m) => isObject(m) && isObject((m as Record<string, unknown>).customer));
+      if (cm) playerFieldsOf(cm, 'message.', pf);
+      return pf;
+    })(),
   };
 }
 

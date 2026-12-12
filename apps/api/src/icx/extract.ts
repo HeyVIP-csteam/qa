@@ -357,6 +357,37 @@ export function customerNameOf(s: unknown): string {
   return n.slice(0, 60);
 }
 
+/**
+ * For the connection test: every short field about the player (customer object, its metadata, and fields named
+ * like user / customer / player / member / external / di), with their values, so the DI User ID can be found.
+ * Message text is never included.
+ */
+export function playerFieldsOf(o: unknown, prefix: string, out: Record<string, string> = {}): Record<string, string> {
+  if (!isObj(o)) return out;
+  const show = (path: string, v: unknown) => {
+    if (v == null || typeof v === 'object') return;
+    const t = String(v);
+    if (t.length > 80) return;
+    if (!(path in out)) out[path] = t;
+  };
+  for (const [k, v] of Object.entries(o)) {
+    if (/content|text|body|message|html|caption|password|token|secret/i.test(k)) continue;
+    if (k === 'customer' || k === 'contact' || k === 'visitor' || k === 'player' || k === 'end_user') {
+      if (isObj(v)) {
+        for (const [k2, v2] of Object.entries(v)) {
+          if (/password|token|secret|avatar|photo/i.test(k2)) continue;
+          if (isObj(v2)) for (const [k3, v3] of Object.entries(v2)) show(`${prefix}${k}.${k2}.${k3}`, v3);
+          else show(`${prefix}${k}.${k2}`, v2);
+        }
+      } else show(`${prefix}${k}`, v);
+    } else if (/user|customer|player|member|external|^di|_di|login|account/i.test(k)) {
+      if (isObj(v)) for (const [k2, v2] of Object.entries(v)) show(`${prefix}${k}.${k2}`, v2);
+      else show(`${prefix}${k}`, v);
+    }
+  }
+  return out;
+}
+
 export function channelOf(s: unknown): string {
   if (!isObj(s)) return '';
   const raw = s.source ?? s.channel ?? s.platform ?? '';
