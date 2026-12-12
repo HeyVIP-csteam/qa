@@ -153,11 +153,16 @@ export async function storeSessions(
     if (prev === undefined) toInsert.push(s);
     else if (prev === s.hash) {
       results.push({ index: s.index, chatId: s.chatId, status: 'duplicate' });
-      const name = customerUsernameFrom(s.messages) ?? s.customerName ?? null;
-      if (name)
-        fill.push(
-          db.prepare(`UPDATE chat_sessions SET customer_username = ?3 WHERE source = ?1 AND external_chat_id = ?2 AND customer_username IS NULL`).bind(source, s.chatId, name),
-        );
+      // ICX's DI User ID replaces a name guessed from the messages; a guessed name only fills an empty one.
+      if (s.customerName)
+        fill.push(db.prepare(`UPDATE chat_sessions SET customer_username = ?3 WHERE source = ?1 AND external_chat_id = ?2`).bind(source, s.chatId, s.customerName));
+      else {
+        const guess = customerUsernameFrom(s.messages);
+        if (guess)
+          fill.push(
+            db.prepare(`UPDATE chat_sessions SET customer_username = ?3 WHERE source = ?1 AND external_chat_id = ?2 AND customer_username IS NULL`).bind(source, s.chatId, guess),
+          );
+      }
     }
     else results.push({ index: s.index, chatId: s.chatId, status: 'conflict', reason: 'a different version of this chat is already stored; the original was kept' });
   }
@@ -203,7 +208,7 @@ export async function storeSessions(
           s.brand ?? null,
           s.channel ?? null,
           s.icxTeamId ?? null,
-          customerUsernameFrom(s.messages) ?? s.customerName ?? null,
+          s.customerName || customerUsernameFrom(s.messages) || null,
         ),
     );
   }

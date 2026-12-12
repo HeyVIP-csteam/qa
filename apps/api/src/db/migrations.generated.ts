@@ -515,5 +515,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Every stored ICX chat without a player name is read again (newest first, spare capacity only) to get the name\n-- ICX shows (customer.metadata user_name, or the customer's name).\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_missing_usernames', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
     ]
+  },
+  {
+    "name": "0062_di_user_id.sql",
+    "queries": [
+      "-- Player ID = ICX's \"DI User ID\" (customer.metadata.user_id). Every chat of the last 31 days is read again\n-- (newest first, spare capacity only) so it shows that ID instead of a name guessed from the messages.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_missing_usernames', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
+    ]
   }
 ];

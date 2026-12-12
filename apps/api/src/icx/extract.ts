@@ -323,8 +323,15 @@ export function customerNameOf(s: unknown): string {
   if (!isObj(s)) return '';
   const pick = (o: unknown): unknown =>
     isObj(o) ? o.username ?? o.user_name ?? o.name ?? o.display_name ?? o.displayName ?? o.full_name ?? o.nickname ?? ([o.first_name, o.last_name].filter(Boolean).join(' ') || undefined) : undefined;
-  // ICX keeps the player's login on customer.metadata (user_name / username), then the customer's own name.
-  const meta = (o: unknown): unknown => (isObj(o) && isObj(o.metadata) ? pick(o.metadata) : undefined);
+  // ICX keeps the player's "DI User ID" on customer.metadata.user_id (e.g. "qateam020"); that is the ID the
+  // team uses. Then the DI username (metadata.user_name), then the customer's own name.
+  const diId = (o: unknown): unknown => {
+    if (!isObj(o) || !isObj(o.metadata)) return undefined;
+    const md = o.metadata;
+    const v = md.di_user_id ?? md.diUserId ?? md.user_id ?? md.userId;
+    return v != null && String(v).trim() && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(v)) ? v : undefined;
+  };
+  const meta = (o: unknown): unknown => diId(o) ?? (isObj(o) && isObj(o.metadata) ? pick(o.metadata) : undefined);
   const v =
     s.customer_username ?? s.customerUsername ?? meta(s.customer) ?? s.customer_name ?? s.customerName ?? s.visitor_name ?? s.contact_name ??
     pick(s.customer) ?? meta(s.contact) ?? pick(s.contact) ?? pick(s.visitor) ?? pick(s.end_user) ?? pick(s.player) ?? '';

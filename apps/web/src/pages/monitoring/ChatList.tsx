@@ -289,7 +289,7 @@ export function ChatList({
               className={cn('block min-w-0 flex-1 px-3 py-2.5 text-left hover:bg-slate-50', c.id === selectedId && 'bg-brand-50 hover:bg-brand-50')}
             >
               <div className="flex items-baseline justify-between gap-2">
-                <span className={cn('truncate text-sm font-semibold', c.customerUsername ? 'text-slate-900' : 'text-slate-400 italic font-medium')} title="Player username">
+                <span className={cn('truncate text-sm font-semibold', c.customerUsername ? 'text-slate-900' : 'text-slate-400 italic font-medium')} title="Player ID (DI User ID)">
                   {c.customerUsername ?? 'Anonymous'}
                 </span>
                 <span className="shrink-0 text-[11px] text-slate-500 tabular-nums" title="Ended (GMT+8); newest first">

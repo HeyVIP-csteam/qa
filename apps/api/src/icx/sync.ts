@@ -448,6 +448,10 @@ export const WORKFLOW_BOT_NAME = 'Workflow bot (no agent)';
 export class SkipChat extends Error {}
 
 /** Read one chat's history and turn it into the stored shape. */
+function isObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
 /** True when the message was sent by an ICX bot (bot ID, or a sender marked as a bot). */
 function sentByBot(m: unknown): boolean {
   if (!m || typeof m !== 'object') return false;
@@ -520,6 +524,27 @@ export async function readOne(
     if (!keep) filteredOut++;
     return keep;
   });
+
+  // The player's DI User ID: on the chat (list / detail), else on the customer object the messages carry,
+  // else from the chat detail (one more request, only when it was not read above).
+  if (!meta.customerName) {
+    for (const m of msgs) {
+      const n = isObject(m) ? customerNameOf({ customer: (m as Record<string, unknown>).customer, customer_name: (m as Record<string, unknown>).customer_name }) : '';
+      if (n) {
+        meta = { ...meta, customerName: n };
+        break;
+      }
+    }
+  }
+  if (!meta.customerName && !detailSummary) {
+    try {
+      const detail = sessionFromDetail(await client.sessionDetail(sessionId));
+      const n = detail ? customerNameOf(detail) : '';
+      if (n) meta = { ...meta, customerName: n };
+    } catch (e) {
+      if (e instanceof IcxError && e.kind === 'budget') throw e;
+    }
+  }
 
   // Who is the agent: the assignee; else the most frequent agent sender.
   // The assignee and every other ICX agent we know (a chat handed to a second agent has messages from both;
@@ -814,7 +839,7 @@ export async function rereadMissingUsernamesIfPending(db: D1Database): Promise<v
   const queued = await queueReread(
     db,
     500,
-    `customer_username IS NULL AND messages_json IS NOT NULL
+    `messages_json IS NOT NULL AND ended_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 days')
      AND external_chat_id NOT IN (SELECT session_id FROM icx_queue WHERE updated_at >= ?1)`,
     [flag.value],
     true,

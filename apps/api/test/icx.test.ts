@@ -441,7 +441,8 @@ describe('media links', () => {
 describe('player name from the ICX chat', () => {
   it('reads customer.metadata, then the customer name; ignores placeholders', async () => {
     const { customerNameOf } = await import('../src/icx/extract');
-    expect(customerNameOf({ customer: { id: 'c1', metadata: { user_id: 'P1', user_name: 'rahul_77' }, name: '7330934687' } })).toBe('rahul_77');
+    expect(customerNameOf({ customer: { id: 'c1', metadata: { user_id: 'qateam020', user_name: 'qatest' }, name: 'x' } })).toBe('qateam020');
+    expect(customerNameOf({ customer: { id: 'c1', metadata: { user_name: 'rahul_77' }, name: '7330934687' } })).toBe('rahul_77');
     expect(customerNameOf({ customer: { id: 'c1', name: '7330934687' } })).toBe('7330934687');
     expect(customerNameOf({ customer: { id: 'c1', name: 'Guest 123' } })).toBe('');
     expect(customerNameOf({})).toBe('');

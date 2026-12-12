@@ -111,7 +111,7 @@ export function ChatRoom({
       <header className="border-b border-slate-200 bg-white px-5 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {/* Title: the player. Who handled the chat is under Details (Agent). */}
-          <h2 className={cn('text-base font-semibold', !chat.customerUsername && 'italic text-slate-500')} title="Player username">
+          <h2 className={cn('text-base font-semibold', !chat.customerUsername && 'italic text-slate-500')} title="Player ID (DI User ID)">
             {chat.customerUsername ?? 'Anonymous'}
           </h2>
           <span className="flex items-center gap-2">
@@ -183,7 +183,7 @@ export function ChatRoom({
           <InfoItem label="Duration">{duration(chat.startedAt, chat.endedAt)}</InfoItem>
           <InfoItem label="Messages">{chat.messageCount}</InfoItem>
           <InfoItem label="Language">{chat.language ? LANGUAGE_NAMES[chat.language] ?? chat.language : '—'}</InfoItem>
-          <InfoItem label="Player username">{chat.customerUsername ?? '—'}</InfoItem>
+          <InfoItem label="Player ID (DI User ID)">{chat.customerUsername ?? '—'}</InfoItem>
           <InfoItem label="Customer">{chat.customerRef ? `#${chat.customerRef}` : '—'}</InfoItem>
           <InfoItem label="ICX chat ID">
             <CopyId id={chat.externalChatId} />
