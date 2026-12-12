@@ -1,3 +1,4 @@
+import { countBotChats } from '../qa/delete-bot-chats';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
@@ -91,6 +92,23 @@ admin.delete('/account', async (c) => {
     auditStatement(c, 'icx.account_removed', 'setting', 'icx_account'),
   ]);
   return c.json({ ok: true });
+});
+
+/** Bot-only chats stored, and whether "Delete all bot-only chats" is running (with how many are done). */
+admin.get('/bot-chats', async (c) => {
+  const db = c.env.DB;
+  const [count, job] = await Promise.all([countBotChats(db), db.prepare(`SELECT value FROM icx_state WHERE key = 'delete_bot_chats'`).first<{ value: string }>()]);
+  return c.json({ count, deleting: !!job, deleted: job ? Number(job.value) || 0 : 0 });
+});
+
+admin.post('/bot-chats/delete', async (c) => {
+  const db = c.env.DB;
+  const count = await countBotChats(db);
+  await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO icx_state (key, value) VALUES ('delete_bot_chats', '0')`),
+    auditStatement(c, 'chat.bot_only_deleted', 'chat_session', 'bot-only', { count }),
+  ]);
+  return c.json({ count, deleting: true });
 });
 
 admin.post('/test', async (c) => {

@@ -522,6 +522,7 @@ function SettingsCard({ config, onSaved }: { config: ReaderConfig; onSaved: () =
             </span>
           </span>
         </label>
+        <BotChatsCleanup />
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
         <Button variant="primary" type="submit" loading={busy}>
           Save settings
@@ -886,5 +887,64 @@ function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onCh
     >
       <span className={cn('inline-block size-4 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-4.5' : 'translate-x-0.5')} />
     </button>
+  );
+}
+
+/** Stored bot-only chats and a one-click, background delete of all of them. */
+function BotChatsCleanup() {
+  const [info, setInfo] = useState<{ count: number; deleting: boolean; deleted: number } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api<{ count: number; deleting: boolean; deleted: number }>('/icx/bot-chats').then(setInfo, (e) => setErr(errorMessage(e))), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    if (!info?.deleting) return;
+    const t = window.setInterval(() => void load(), 15_000);
+    return () => window.clearInterval(t);
+  }, [info?.deleting, load]);
+  if (!info) return err ? <Alert>{err}</Alert> : null;
+  return (
+    <div className="ml-7 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
+      <p className="text-slate-700">
+        Bot-only chats stored now: <b>{info.count.toLocaleString()}</b>
+        {info.deleting && <span className="text-amber-700"> · deleting in the background ({info.deleted.toLocaleString()} deleted so far)</span>}
+      </p>
+      <p className="mt-1 text-xs text-slate-500">
+        Deleting frees database space. Chats with agents and chats a person reviewed are never touched. It runs in the background, a little each minute, while the daily
+        free allowance has room. Untick "Read bot-only chats" and save first, or new ones keep coming in.
+      </p>
+      {err && <Alert>{err}</Alert>}
+      <Button
+        className="mt-2"
+        variant="danger"
+        type="button"
+        loading={busy}
+        disabled={info.deleting || info.count === 0}
+        onClick={async () => {
+          if (
+            !(await confirmDialog({
+              title: `Delete ${info.count.toLocaleString()} bot-only chats?`,
+              message: 'This cannot be undone. Only chats that never reached an agent are deleted; they stay in ICX Genie and can be read again by turning "Read bot-only chats" on.',
+              danger: true,
+            }))
+          )
+            return;
+          setBusy(true);
+          setErr(null);
+          try {
+            await api('/icx/bot-chats/delete', { method: 'POST' });
+            await load();
+          } catch (e) {
+            setErr(errorMessage(e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {info.deleting ? 'Deleting…' : 'Delete all bot-only chats'}
+      </Button>
+    </div>
   );
 }
