@@ -35,6 +35,9 @@ export interface ChatListItem {
   reviewedAt: string | null;
   /** Findings a reviewer confirmed. */
   confirmedCount?: number;
+  /** Findings a reviewer rejected, and the reasons given. */
+  rejectedCount?: number;
+  rejectReasons?: string | null;
   sampled: boolean;
   agentId: string;
   agentName: string;

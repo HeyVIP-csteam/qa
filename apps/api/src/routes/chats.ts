@@ -26,7 +26,7 @@ const PAGE = 50;
 
 const listQuery = z.object({
   q: z.string().trim().max(100).optional(),
-  status: z.enum(['pending', 'pass', 'fail', 'review', 'needs_review', 'reviewed', 'overridden', 'critical', 'ai_not_mistake', 'ai_mistake']).optional(),
+  status: z.enum(['pending', 'pass', 'fail', 'review', 'needs_review', 'reviewed', 'overridden', 'critical', 'ai_not_mistake', 'ai_mistake', 'confirmed', 'rejected']).optional(),
   workspace: z.string().trim().max(16).optional(),
   /** Only chats with at least one finding of this severity. */
   severity: z.enum(['critical', 'major', 'minor', 'opportunity_for_improvement']).optional(),
@@ -82,6 +82,12 @@ chatRoutes.get('/', async (c) => {
     case 'overridden':
       where.push(`s.human_status IS NOT NULL`);
       break;
+    case 'confirmed':
+      where.push(`EXISTS (SELECT 1 FROM qa_reviews r WHERE r.session_id = s.id AND r.decision = 'confirmed')`);
+      break;
+    case 'rejected':
+      where.push(`EXISTS (SELECT 1 FROM qa_reviews r WHERE r.session_id = s.id AND r.decision = 'rejected')`);
+      break;
     case 'critical':
       where.push(`s.critical_count > 0`);
       break;
@@ -107,7 +113,13 @@ chatRoutes.get('/', async (c) => {
             (SELECT COUNT(*) FROM qa_findings f WHERE f.session_id = s.id AND f.severity = 'minor') AS minorCount,
             (SELECT COUNT(*) FROM qa_findings f WHERE f.session_id = s.id AND f.severity = 'opportunity_for_improvement') AS ofiCount,
             s.reviewed_at AS reviewedAt, s.sampled_for_review AS sampled,
-            (SELECT COUNT(DISTINCT r.finding_id) FROM qa_reviews r WHERE r.session_id = s.id AND r.decision = 'confirmed') AS confirmedCount,
+            (SELECT COUNT(*) FROM (SELECT r.finding_id, r.decision FROM qa_reviews r WHERE r.session_id = s.id AND r.decision IN ('confirmed', 'rejected')
+               AND r.created_at = (SELECT MAX(r2.created_at) FROM qa_reviews r2 WHERE r2.finding_id = r.finding_id AND r2.decision IN ('confirmed', 'rejected')))
+              WHERE decision = 'confirmed') AS confirmedCount,
+            (SELECT COUNT(*) FROM (SELECT r.finding_id, r.decision FROM qa_reviews r WHERE r.session_id = s.id AND r.decision IN ('confirmed', 'rejected')
+               AND r.created_at = (SELECT MAX(r2.created_at) FROM qa_reviews r2 WHERE r2.finding_id = r.finding_id AND r2.decision IN ('confirmed', 'rejected')))
+              WHERE decision = 'rejected') AS rejectedCount,
+            (SELECT group_concat(r.comment, ' | ') FROM qa_reviews r WHERE r.session_id = s.id AND r.decision = 'rejected' AND r.comment IS NOT NULL) AS rejectReasons,
             a.id AS agentId, a.name AS agentName, a.agent_code AS agentCode, a.kind AS agentKind, s.customer_username AS customerUsername,
             substr(json_extract(s.messages_json, '$[#-1].content'), 1, 100) AS preview
        FROM chat_sessions s INDEXED BY idx_chat_sessions_ended

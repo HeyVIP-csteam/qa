@@ -317,6 +317,14 @@ function FindingCard({
           {rejected ? 'Rejected by reviewer: does not count' : 'Confirmed by reviewer'}
         </p>
       )}
+      {rejected && (() => {
+        const last = [...f.reviews].reverse().find((r) => r.decision === 'rejected');
+        return last?.comment ? (
+          <p className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800">
+            <span className="font-semibold">Why rejected{last.reviewer ? ` (${last.reviewer})` : ''}:</span> {last.comment}
+          </p>
+        ) : null;
+      })()}
 
       {canReview && (
         <div className="flex flex-wrap gap-1.5 pt-1">

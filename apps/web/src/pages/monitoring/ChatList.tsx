@@ -1,5 +1,5 @@
 import { confirmDialog } from '../../components/Feedback';
-import { AlertTriangle, CheckSquare, MoreHorizontal, Search, Trash2, UserCheck, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, CheckSquare, MoreHorizontal, Search, Trash2, UserCheck, CheckCircle2, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { DateRangeButton } from '../../components/DateRangePicker';
@@ -36,6 +36,8 @@ const STATUS_OPTIONS: [string, string][] = [
   ['pending', 'Not checked yet'],
   ['reviewed', 'Reviewed by a person'],
   ['overridden', 'Result overridden'],
+  ['confirmed', 'Has confirmed findings'],
+  ['rejected', 'Has rejected findings'],
 ];
 
 const selectCls = 'h-9 min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-700 focus:border-brand-500 focus:outline-none';
@@ -306,7 +308,7 @@ export function ChatList({
                 </span>
               </div>
               <p className="mt-0.5 truncate text-xs text-slate-500">{c.preview || '—'}</p>
-              <div className="mt-1.5 flex flex-nowrap items-center gap-1.5 overflow-hidden">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <StatusBadge status={c.humanStatus ?? c.qaStatus} human={!!c.humanStatus} size="sm" />
                 <SeverityCounts c={c} />
                 {(c.reviewedAt || c.humanStatus) && (
@@ -317,6 +319,14 @@ export function ChatList({
                 {(c.confirmedCount ?? 0) > 0 && (
                   <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700" title="Findings a reviewer confirmed">
                     <CheckCircle2 className="size-3" aria-hidden /> {c.confirmedCount} confirmed
+                  </span>
+                )}
+                {(c.rejectedCount ?? 0) > 0 && (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700"
+                    title={c.rejectReasons ? `Rejected because: ${c.rejectReasons}` : 'Findings a reviewer rejected'}
+                  >
+                    <XCircle className="size-3" aria-hidden /> {c.rejectedCount} rejected
                   </span>
                 )}
               </div>
