@@ -499,7 +499,7 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
 export const CLOSE_ASK_HINTS = [
   'anything else', 'any other', 'anything further', 'further assist', 'help you with anything', 'something else',
   'still connected', 'are you there', 'are you still there', 'still with us', 'still online',
-  'kuch aur', 'koi aur', 'aur madad', 'kya aap abhi', 'connected hain', 'کچھ اور', 'مزید مدد', 'کوئی اور', 'और कुछ', 'कोई और',
+  'kuch aur', 'koi aur', 'kisi aur', 'aur madad', 'aur kuch', 'aur koi', 'kya aap abhi', 'connected hain', 'کچھ اور', 'مزید مدد', 'کوئی اور', 'और कुछ', 'कोई और',
 ];
 
 /**
@@ -508,9 +508,13 @@ export const CLOSE_ASK_HINTS = [
  * A reply from the player (ok / no / thanks …) lets the agent close at once.
  */
 function earlyClose(messages: readonly ChatMessage[], phrases: readonly string[], minMinutes: number): RuleHit | null {
+  // The agent's closing notice ("I see you have been away, so I am closing the chat …") is not the question:
+  // it is the close itself, sent after waiting.
+  const isNotice = (m: ChatMessage) => m.sender === 'agent' && !!findAny(m.content, CLOSE_NOTICE_HINTS);
   let at = -1;
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]!.sender === 'agent' && findAny(messages[i]!.content, phrases)) {
+    const m = messages[i]!;
+    if (m.sender === 'agent' && !isNotice(m) && findAny(m.content, phrases)) {
       at = i;
       break;
     }
@@ -519,8 +523,10 @@ function earlyClose(messages: readonly ChatMessage[], phrases: readonly string[]
   const after = messages.slice(at + 1);
   if (after.some((m) => m.sender === 'customer' && m.content.trim())) return null;
   if (after.length === 0) return null; // when the chat closed is unknown
+  // The wait ends at the agent's closing notice, or else at the chat's last message (the close).
+  const closeMsg = after.find(isNotice) ?? after[after.length - 1]!;
   const ask = messages[at]!;
-  const gapMs = Date.parse(after[after.length - 1]!.sentAt) - Date.parse(ask.sentAt);
+  const gapMs = Date.parse(closeMsg.sentAt) - Date.parse(ask.sentAt);
   if (!Number.isFinite(gapMs) || gapMs >= minMinutes * 60_000) return null;
   const secs = Math.max(0, Math.round(gapMs / 1000));
   return {
@@ -531,6 +537,14 @@ function earlyClose(messages: readonly ChatMessage[], phrases: readonly string[]
     confidence: 0.8,
   };
 }
+
+/** The agent's closing notice when the player stopped replying. */
+const CLOSE_NOTICE_HINTS = [
+  'closing this chat', 'close this chat', 'closing the chat', 'close the chat', 'end this chat', 'ending this chat', 'end the chat', 'ending the chat',
+  'chat session', 'close our chat', 'closing our chat', 'been away', 'no longer responding', 'not responding', 'no response', 'no reply',
+  'close kar', 'band kar', 'close kr', 'session close', 'away hain', 'away ho', 'jawab nahi', 'jawab nhi', 'reply nahi', 'reply nhi',
+  'چیٹ بند', 'بند کر', 'चैट बंद', 'बंद कर',
+];
 
 /** Brands with their names and link codes (links look like ingo1.com/cxinte for Crickex). */
 export const DEFAULT_BRANDS: { name: string; aliases: string[]; code: string }[] = [

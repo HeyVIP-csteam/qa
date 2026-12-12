@@ -299,3 +299,16 @@ describe('premature closing and wrong brand', () => {
     expect(run('Thank you for choosing Crickex')).toBe(0);
   });
 });
+
+describe('premature closing with a closing notice', () => {
+  const m = (seq: number, sender: string, content: string, min: number, sec = 0) => ({ seq, sender, senderName: sender, content, sentAt: new Date(Date.UTC(2026, 11, 12, 0, min, sec)).toISOString() });
+  it('measures from the question to the closing notice', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const rule = { id: 'ec', ruleCode: 'SOP-F1-020', title: 'Do not close the chat too early', sopDefined: true, category: 'missing_closing', severity: 'minor', ruleType: 'message_hygiene', definition: { checks: ['early_close'], minCloseMinutes: 1 }, recommendedReply: null };
+    const run = (msgs: ReturnType<typeof m>[]) => evaluateChat([rule] as never, msgs as never, DEFAULT_QA_THRESHOLDS).findings.length;
+    const ask = 'Kya main aapki kisi aur tarah se madad kar sakta hoon?';
+    const notice = 'Main dekh sakta hoon ki aap kaafi samay se away hain, isliye main ab hamara chat session close kar raha hoon. Lekin agar aapke koi aur sawaal hain, toh mere colleagues aur main aapki madad ke liye yahan maujood hain.';
+    expect(run([m(1, 'customer', 'withdrawal', 20), m(2, 'agent', ask, 29), m(3, 'agent', notice, 31), m(4, 'system', '[system_notification]', 31, 5)])).toBe(0);
+    expect(run([m(1, 'customer', 'withdrawal', 20), m(2, 'agent', ask, 29), m(3, 'agent', notice, 29, 30), m(4, 'system', '[system_notification]', 29, 35)])).toBe(1);
+  });
+});
