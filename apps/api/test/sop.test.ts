@@ -219,3 +219,12 @@ describe('Add single SOP', () => {
     expect((await req(owner, '/api/sop/single', { method: 'POST', json })).status).toBe(409);
   });
 });
+
+describe('sentence follows changed numbers', () => {
+  it('changes "3 times" to "5 times" and "2 minutes" to "1 minute"', async () => {
+    const { syncNumbers } = await import('../src/routes/sop');
+    expect(syncNumbers('the same text message must not be sent 3 times.', { duplicateTimes: 3 }, { duplicateTimes: 5 })).toBe('the same text message must not be sent 5 times.');
+    expect(syncNumbers('wait at least 2 minutes for the reply. Closing within 2 minutes', { minCloseMinutes: 2 }, { minCloseMinutes: 1 })).toBe('wait at least 1 minute for the reply. Closing within 1 minute');
+    expect(syncNumbers('within 3 agent replies, 12 times', { withinAgentMessages: 3 }, { withinAgentMessages: 2 })).toBe('within 2 agent replies, 12 times');
+  });
+});

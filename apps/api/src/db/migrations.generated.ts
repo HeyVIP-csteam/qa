@@ -556,5 +556,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "INSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules WHERE status != 'retired' AND title = 'Do not close the chat too early'\nHAVING COUNT(*) > 0",
       "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
     ]
+  },
+  {
+    "name": "0068_spam_sentence_count.sql",
+    "queries": [
+      "-- Spam rule: its sentence shows the count actually checked (e.g. \"sent 5 times\" after the setting was changed).\nUPDATE sop_rules\n   SET sop_excerpt = replace(sop_excerpt, 'sent 3 times', 'sent ' || json_extract(definition_json, '$.duplicateTimes') || ' times')\n WHERE status != 'retired' AND rule_type = 'message_hygiene' AND sop_excerpt LIKE '%sent 3 times%'\n   AND json_extract(definition_json, '$.duplicateTimes') IS NOT NULL AND json_extract(definition_json, '$.duplicateTimes') != 3;"
+    ]
   }
 ];

@@ -635,6 +635,18 @@ sopRoutes.post('/single', requirePermission('sop.manage_rules'), async (c) => {
   return c.json({ id: ruleId, ruleCode, status, ruleSet }, 201);
 });
 
+/** Numbers that changed in a rule's settings, changed in its sentence as well ("3 times" → "5 times"). */
+export function syncNumbers(text: string, before: Record<string, unknown>, after: Record<string, unknown>): string {
+  let out = text;
+  for (const [k, v] of Object.entries(after)) {
+    const old = before[k];
+    if (typeof v !== 'number' || typeof old !== 'number' || v === old) continue;
+    const re = new RegExp(`(^|[^\\d.])${String(old).replace('.', '\\.')}(\\s*(?:times?|x\\b|minutes?|mins?\\b|min\\b|seconds?|secs?\\b|replies|messages|agent replies|hours?|%))`, 'gi');
+    out = out.replace(re, (_m, pre: string, unit: string) => `${pre}${v}${v === 1 ? unit.replace(/^(\s*)(minute|time|second|hour|reply|message)s\b/i, '$1$2').replace(/^(\s*)replies\b/i, '$1reply') : unit}`);
+  }
+  return out;
+}
+
 async function getRule(db: D1Database, id: string) {
   const r = await db.prepare(`SELECT id, rule_code, sop_defined, status FROM sop_rules WHERE id = ?1`).bind(id).first<{ id: string; rule_code: string; sop_defined: number; status: string }>();
   if (!r) throw new HttpError(404, 'RULE_NOT_FOUND');
@@ -651,13 +663,17 @@ sopRoutes.put('/rules/:id', requirePermission('sop.manage_rules'), async (c) => 
   const def = checkDefinition(input);
   if (!r.sop_defined && !def.json) throw new HttpError(422, 'RULE_DEFINITION_INVALID', { reason: 'a type is required' });
   const status = def.json ? 'draft' : 'candidate';
+  // A changed number in the settings (e.g. spam "3 times" → 5, wait "2 minutes" → 1) is changed in the rule's
+  // SOP sentence too, so the description shown in the list matches what is checked.
+  const prev = await db.prepare(`SELECT sop_excerpt, definition_json FROM sop_rules WHERE id = ?1`).bind(r.id).first<{ sop_excerpt: string | null; definition_json: string | null }>();
+  const excerpt = prev?.sop_excerpt && prev.definition_json && def.json ? syncNumbers(prev.sop_excerpt, JSON.parse(prev.definition_json), JSON.parse(def.json)) : prev?.sop_excerpt ?? null;
   await db.batch([
     db
       .prepare(
         `UPDATE sop_rules SET title = ?2, category = ?3, default_severity = ?4, rule_type = ?5, definition_json = ?6, recommended_reply = ?7,
-           status = ?8, approved_by = NULL, approved_at = NULL, updated_by = ?9, updated_at = ?10 WHERE id = ?1`,
+           status = ?8, approved_by = NULL, approved_at = NULL, updated_by = ?9, updated_at = ?10, sop_excerpt = COALESCE(?11, sop_excerpt) WHERE id = ?1`,
       )
-      .bind(r.id, input.title, input.category, input.severity, def.type, def.json, input.recommendedReply || null, status, user.id, nowIso()),
+      .bind(r.id, input.title, input.category, input.severity, def.type, def.json, input.recommendedReply || null, status, user.id, nowIso(), excerpt),
     auditStatement(c, 'sop.rule_updated', 'sop_rule', r.id, { ruleCode: r.rule_code, previousStatus: r.status }),
   ]);
   const rs = r.status === 'approved' ? await publishRuleSet(db, user.id) : null;
