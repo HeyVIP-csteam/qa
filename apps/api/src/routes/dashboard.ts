@@ -166,9 +166,19 @@ dashboardRoutes.get('/', requirePermission('dashboard.view', 'dashboard.view_sum
     };
   });
 
+  // "Needs review": Review chats nobody has reviewed yet (a reviewed one no longer waits for a reviewer).
+  const sw = w.replace(/\bdate BETWEEN/, 's.conversation_date BETWEEN').replace(/\bteam_id\b/g, 'COALESCE(s.team_id, a.team_id)').replace(/\bagent_id\b/g, 's.agent_id');
+  const pending = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
+        WHERE ${sw} AND s.qa_status = 'review' AND s.reviewed_at IS NULL AND s.human_status IS NULL`,
+    )
+    .bind(q.from, q.to, ...extra)
+    .first<{ n: number }>();
+
   return c.json({
     range: { from: q.from, to: q.to, previousFrom: prevFrom, previousTo: prevTo },
-    totals: shapeTotals(cur!.results[0] as TotalsRow),
+    totals: { ...shapeTotals(cur!.results[0] as TotalsRow), pendingReview: pending?.n ?? 0 },
     previous: shapeTotals(prev!.results[0] as TotalsRow),
     trend,
     categories: catRes!.results,

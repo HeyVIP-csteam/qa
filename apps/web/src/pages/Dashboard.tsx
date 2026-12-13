@@ -18,6 +18,8 @@ interface Totals {
   pass: number;
   fail: number;
   review: number;
+  /** Review chats nobody has reviewed yet. */
+  pendingReview?: number;
   passRate: number | null;
   failRate: number | null;
   findings: number;
@@ -296,7 +298,7 @@ export function Dashboard() {
             <StatTile icon={XCircle} tone="red" label="QA fail rate" value={fmtPct(t.failRate)} sub={`${fmtInt(t.fail)} failed`} delta={<Delta now={t.failRate} before={p.failRate} goodWhenUp={false} kind="rate" vs={vs} />} />
             <StatTile icon={Gauge} tone="brand" label="Average QA score" value={fmtScore(t.avgScore)} sub="out of 100" />
             <StatTile icon={ShieldCheck} tone="green" label="SOP compliance" value={fmtPct(t.sopCompliance)} sub="chats without SOP violation" delta={<Delta now={t.sopCompliance} before={p.sopCompliance} goodWhenUp kind="rate" vs={vs} />} />
-            <StatTile icon={UserCheck} tone="amber" label="Needs review" value={fmtInt(t.review)} sub="waiting for a reviewer" />
+            <StatTile icon={UserCheck} tone="amber" label="Pending review" value={fmtInt(t.pendingReview ?? t.review)} sub={`waiting for a reviewer · ${fmtInt(Math.max(0, t.review - (t.pendingReview ?? t.review)))} already reviewed`} />
           </div>
 
           {can('chats.view') && can('reports.view') && <ReadingCard workspace={workspace} />}
