@@ -255,7 +255,21 @@ reportRoutes.get('/findings', requirePermission('chats.view'), async (c) => {
   const q = query.parse(c.req.query());
   checkRange(q);
   const r = await findings(c.env.DB, user, q);
-  return c.json({ columns: FINDING_COLUMNS, rows: r.rows.map(findingRow), truncated: r.truncated });
+  // With a chat filter (Reviewed, Pending review, Failed …): how many chats match, findings or not, so the
+  // pop-up matches the number that was clicked (a reviewed chat can have no findings left).
+  let chatCount: number | null = null;
+  if (q.reviewState || q.result) {
+    const sw = findingsWhere(user, { ...q, ruleCode: undefined, category: undefined, severity: undefined, review: undefined });
+    chatCount =
+      (
+        await c.env.DB.prepare(
+          `SELECT COUNT(*) AS n FROM chat_sessions s JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = COALESCE(s.team_id, a.team_id) WHERE ${sw.where}`,
+        )
+          .bind(...sw.args)
+          .first<{ n: number }>()
+      )?.n ?? null;
+  }
+  return c.json({ columns: FINDING_COLUMNS, rows: r.rows.map(findingRow), truncated: r.truncated, chatCount });
 });
 
 /** Choices for the report filters: SOP rules, mistake categories and currencies. */

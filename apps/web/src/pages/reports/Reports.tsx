@@ -440,7 +440,7 @@ const DRILL_VIEWS: { key: string; label: string; help: string }[] = [
 ];
 
 function DrillModal({ title, filters, onClose }: { title: string; filters: Record<string, string>; onClose: () => void }) {
-  const [data, setData] = useState<{ columns: Column[]; rows: Row[]; truncated: boolean } | null>(null);
+  const [data, setData] = useState<{ columns: Column[]; rows: Row[]; truncated: boolean; chatCount?: number | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState(filters.result ?? '');
   // The chat opened in the review pop-up (from a link, or by itself when the list holds one chat).
@@ -468,7 +468,7 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
     const f: Record<string, string> = { ...filters };
     delete f.result;
     if (view) f.result = view;
-    api<{ columns: Column[]; rows: Row[]; truncated: boolean }>(`/reports/findings?${new URLSearchParams(f).toString()}`).then(
+    api<{ columns: Column[]; rows: Row[]; truncated: boolean; chatCount?: number | null }>(`/reports/findings?${new URLSearchParams(f).toString()}`).then(
       (d) => live && setData(d),
       (e) => live && setError(errorMessage(e)),
     );
@@ -514,8 +514,19 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
       {data && (
         <div className="space-y-2">
           <p className="text-sm text-slate-600">
-            <span className="font-semibold text-slate-900">{data.rows.length}</span> finding{data.rows.length === 1 ? '' : 's'}
-            {data.truncated ? ' (first 500)' : ''} in <span className="font-semibold text-slate-900">{chats.length}</span> chat{chats.length === 1 ? '' : 's'}. Click a chat to review it here.
+            {data.chatCount != null ? (
+              <>
+                <span className="font-semibold text-slate-900">{data.chatCount}</span> chat{data.chatCount === 1 ? '' : 's'}, with{' '}
+                <span className="font-semibold text-slate-900">{data.rows.length}</span> finding{data.rows.length === 1 ? '' : 's'}
+                {data.truncated ? ' (first 500)' : ''} (a chat can have several findings
+                {data.chatCount > chats.length ? `; ${data.chatCount - chats.length} of the chats have no findings left` : ''}). Click a chat to review it here.
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-slate-900">{data.rows.length}</span> finding{data.rows.length === 1 ? '' : 's'}
+                {data.truncated ? ' (first 500)' : ''} in <span className="font-semibold text-slate-900">{chats.length}</span> chat{chats.length === 1 ? '' : 's'}. Click a chat to review it here.
+              </>
+            )}
           </p>
           <div className="max-h-[62vh] overflow-auto rounded-lg border border-slate-300">
             <table className="sheet w-full min-w-[820px] border-collapse text-sm">
