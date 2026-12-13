@@ -1,3 +1,4 @@
+import { BUSINESS_UTC_OFFSET_HOURS } from '@icx/shared';
 import { businessDay } from '@icx/shared';
 /**
  * The ICX reader. Each run (every minute from the trigger Worker, or "Sync now") does a small,
@@ -784,7 +785,10 @@ async function backfillStep(
           `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, low_priority) VALUES (?1, ?2, ?3, ?4, 1)
            ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, low_priority = 1,
              meta_json = excluded.meta_json, activity_ms = excluded.activity_ms, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE icx_queue.status = 'failed' OR (icx_queue.status = 'pending' AND icx_queue.low_priority = 2)`,
+           WHERE icx_queue.status = 'failed' OR (icx_queue.status = 'pending' AND icx_queue.low_priority = 2)
+              -- Passed over before (e.g. no agent yet when first seen) but an agent handled it and it is not stored.
+              OR (icx_queue.status = 'done' AND COALESCE(json_extract(excluded.meta_json, '$.assignee'), '') <> ''
+                  AND NOT EXISTS (SELECT 1 FROM chat_sessions cs WHERE cs.source = 'icx' AND cs.external_chat_id = icx_queue.session_id))`,
         )
         .bind(id, ws.key, act, JSON.stringify(meta)),
     );
@@ -805,6 +809,44 @@ async function backfillStep(
   else ws.offset += LIST_PAGE_SIZE;
   finalStmts.push(saveBackfillStatement(db, job.workspaces.length ? job : null));
   void now;
+}
+
+/**
+ * Missing chats are read again without anyone pressing a button: every 3 hours the last 7 finished days are
+ * compared with ICX's own counts (agent-handled chats), and when chats are missing and no "read missing chats"
+ * job is running, one is started for those days.
+ */
+export async function autoBackfillIfDue(db: D1Database, now = Date.now()): Promise<void> {
+  const last = await db.prepare(`SELECT value FROM icx_state WHERE key = 'auto_backfill_at'`).first<{ value: string }>();
+  if (last && now - Number(last.value) < 3 * 3_600_000) return;
+  await db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('auto_backfill_at', ?1)`).bind(String(now)).run();
+  if (await getBackfill(db)) return; // one is running
+  const off = BUSINESS_UTC_OFFSET_HOURS * 3_600_000;
+  const today = new Date(now + off).toISOString().slice(0, 10);
+  const from = new Date(now + off - 7 * 86_400_000).toISOString().slice(0, 10);
+  const { results } = await db
+    .prepare(
+      `SELECT c.date, SUM(c.agent) AS icx,
+              (SELECT COUNT(*) FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
+                WHERE s.source = 'icx' AND s.conversation_date = c.date AND a.kind <> 'bot') AS stored
+         FROM icx_daily_counts c WHERE c.date >= ?1 AND c.date < ?2 GROUP BY c.date ORDER BY c.date`,
+    )
+    .bind(from, today)
+    .all<{ date: string; icx: number; stored: number }>();
+  const started = await db.prepare(`SELECT MIN(conversation_date) AS d FROM chat_sessions WHERE source = 'icx'`).first<{ d: string | null }>();
+  const missing = results.filter((r) => (!started?.d || r.date >= started.d) && r.icx - r.stored > Math.max(5, r.icx * 0.01)).map((r) => r.date);
+  if (!missing.length) return;
+  const config = await getReaderConfig(db);
+  const fromMs = Date.parse(`${missing[0]}T00:00:00Z`) - off;
+  const toMs = Date.parse(`${missing[missing.length - 1]}T23:59:59.999Z`) - off;
+  const job: BackfillJob = {
+    workspaces: config.workspaces.filter((w) => w.enabled).map((w) => ({ id: w.id, key: w.key, offset: 0 })),
+    fromMs,
+    toMs,
+    queued: 0,
+    startedAt: new Date(now).toISOString(),
+  };
+  await saveBackfillStatement(db, job).run();
 }
 
 const PLAYER_SCAN_KEY = 'player_id_scan';
