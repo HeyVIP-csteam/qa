@@ -325,7 +325,7 @@ export function Reports() {
               canDrill
                 ? (row, cell) => {
                     const label = String(row.name ?? row.label ?? row.ruleCode ?? row.period ?? row.agent ?? '');
-                    const extra: Record<string, string> = cell === 'pendingReview' ? { result: 'review', reviewState: 'pending' } : cell === 'reviewedReview' ? { result: 'review', reviewState: 'done' } : cell === 'fail' || cell === 'review' ? { result: cell } : cell === 'critical' || cell === 'major' || cell === 'minor' ? { severity: cell } : {};
+                    const extra: Record<string, string> = cell === 'pendingReview' ? { result: 'review', reviewState: 'pending' } : cell === 'reviewedReview' ? { reviewState: 'done' } : cell === 'fail' || cell === 'review' ? { result: cell } : cell === 'critical' || cell === 'major' || cell === 'minor' ? { severity: cell } : {};
                     const what = cell === 'fail' ? ' · Failed' : cell === 'review' ? ' · Review' : cell === 'pendingReview' ? ' · Pending review' : cell === 'reviewedReview' ? ' · Reviewed' : cell && cell !== 'findings' ? ` · ${cell[0]!.toUpperCase()}${cell.slice(1)}` : '';
                     setDrill({ title: `${data.title}: ${label}${what}`, filters: { ...activeFilters, ...row.drill, ...extra } });
                   }
@@ -347,7 +347,7 @@ const CLICK_CELLS: Record<string, string> = {
   fail: 'Show the failed chats',
   review: 'Show the chats to review',
   pendingReview: 'Show the chats nobody has reviewed yet',
-  reviewedReview: 'Show the chats a person has reviewed',
+  reviewedReview: 'Show every chat a person has reviewed',
   findings: 'Show every finding',
   critical: 'Show the Critical findings',
   major: 'Show the Major findings',

@@ -170,15 +170,17 @@ dashboardRoutes.get('/', requirePermission('dashboard.view', 'dashboard.view_sum
   const sw = w.replace(/\bdate BETWEEN/, 's.conversation_date BETWEEN').replace(/\bteam_id\b/g, 'COALESCE(s.team_id, a.team_id)').replace(/\bagent_id\b/g, 's.agent_id');
   const pending = await db
     .prepare(
-      `SELECT COUNT(*) AS n FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
-        WHERE ${sw} AND s.qa_status = 'review' AND s.reviewed_at IS NULL AND s.human_status IS NULL`,
+      `SELECT SUM(CASE WHEN s.qa_status = 'review' AND s.reviewed_at IS NULL AND s.human_status IS NULL THEN 1 ELSE 0 END) AS n,
+              SUM(CASE WHEN s.reviewed_at IS NOT NULL OR s.human_status IS NOT NULL THEN 1 ELSE 0 END) AS reviewed
+         FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
+        WHERE ${sw} AND (s.qa_status = 'review' OR s.reviewed_at IS NOT NULL OR s.human_status IS NOT NULL)`,
     )
     .bind(q.from, q.to, ...extra)
-    .first<{ n: number }>();
+    .first<{ n: number | null; reviewed: number | null }>();
 
   return c.json({
     range: { from: q.from, to: q.to, previousFrom: prevFrom, previousTo: prevTo },
-    totals: { ...shapeTotals(cur!.results[0] as TotalsRow), pendingReview: pending?.n ?? 0 },
+    totals: { ...shapeTotals(cur!.results[0] as TotalsRow), pendingReview: pending?.n ?? 0, reviewedChats: pending?.reviewed ?? 0 },
     previous: shapeTotals(prev!.results[0] as TotalsRow),
     trend,
     categories: catRes!.results,

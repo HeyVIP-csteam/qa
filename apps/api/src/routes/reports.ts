@@ -291,7 +291,8 @@ reportRoutes.get('/:type', async (c) => {
 
   const totalRow = async () => derive((await db.prepare(`SELECT ${SUMS} FROM daily_stats d WHERE ${where}`).bind(...args).first<Sums>())!);
   /**
-   * "Review" chats split by whether a person has reviewed them: Pending review (nobody yet) and Reviewed.
+   * Pending review: Review chats nobody has reviewed yet. Reviewed: every chat a person reviewed (any result,
+   * Minor-only chats included).
    * Counted from the chats themselves, grouped like the report rows.
    */
   const reviewSplit = async (groupBy: string) => {
@@ -299,10 +300,10 @@ reportRoutes.get('/:type', async (c) => {
     const { results } = await db
       .prepare(
         `SELECT ${groupBy} AS k,
-                SUM(CASE WHEN s.reviewed_at IS NULL AND s.human_status IS NULL THEN 1 ELSE 0 END) AS pending,
+                SUM(CASE WHEN s.qa_status = 'review' AND s.reviewed_at IS NULL AND s.human_status IS NULL THEN 1 ELSE 0 END) AS pending,
                 SUM(CASE WHEN s.reviewed_at IS NOT NULL OR s.human_status IS NOT NULL THEN 1 ELSE 0 END) AS done
            FROM chat_sessions s JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = COALESCE(s.team_id, a.team_id)
-          WHERE ${sw.where} AND s.qa_status = 'review' GROUP BY 1`,
+          WHERE ${sw.where} AND (s.qa_status = 'review' OR s.reviewed_at IS NOT NULL OR s.human_status IS NOT NULL) GROUP BY 1`,
       )
       .bind(...sw.args)
       .all<{ k: string | null; pending: number; done: number }>();
