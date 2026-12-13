@@ -34,6 +34,11 @@ export interface ReportData {
   note: string | null;
   truncated: boolean;
   generatedAt: string;
+  /** Reading check: the search for missing chats running now, and what the last one found. */
+  search?: {
+    running: { fromMs: number; toMs: number; queued: number; alreadyHad?: number; reachedMs?: number; pausedAt?: string | null; workspaces: { key: string; offset: number }[] } | null;
+    last: { fromMs: number; toMs: number; queued: number; alreadyHad: number; finishedAt: string; done: { workspace: string; pages: number; why: string }[] } | null;
+  } | null;
 }
 
 const DESCRIPTIONS: Record<string, string> = {
@@ -627,6 +632,9 @@ const SERIES = [
   { key: 'Missing', color: '#dc3c3d' },
 ];
 
+const dayText = (ms: number) => new Date(ms + 8 * 3_600_000).toISOString().slice(5, 10);
+const timeText = (ms: number) => new Date(ms + 8 * 3_600_000).toISOString().slice(5, 16).replace('T', ' ');
+
 function ReadingOverview({ data }: { data: ReportData }) {
   const [hoverDay, setHoverDay] = useState<number | null>(null);
   const { can } = useAuth();
@@ -696,6 +704,28 @@ function ReadingOverview({ data }: { data: ReportData }) {
               Read missing chats
             </Button>
           )}
+        </div>
+      )}
+      {data.search && (data.search.running || data.search.last) && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+          <p className="font-semibold text-slate-800">Search for missing chats</p>
+          {data.search.running ? (
+            <p>
+              Running now ({dayText(data.search.running.fromMs)} – {dayText(data.search.running.toMs)}): at {data.search.running.workspaces[0]?.key ?? '—'}, page{' '}
+              {Math.round((data.search.running.workspaces[0]?.offset ?? 0) / 100) + 1}
+              {data.search.running.reachedMs ? `, now at chats of ${timeText(data.search.running.reachedMs)}` : ''} · {data.search.running.queued} missing chats added to
+              the reading queue · {data.search.running.alreadyHad ?? 0} already read
+              {data.search.running.pausedAt ? ' · paused: no spare capacity right now' : ''}
+            </p>
+          ) : null}
+          {data.search.last && (
+            <p>
+              Last search ({dayText(data.search.last.fromMs)} – {dayText(data.search.last.toMs)}), finished {timeText(Date.parse(data.search.last.finishedAt))}:{' '}
+              {data.search.last.queued} missing chats added, {data.search.last.alreadyHad} already read.{' '}
+              {data.search.last.done.map((d) => `${d.workspace}: ${d.pages} pages, stopped at ${d.why}`).join(' · ')}
+            </p>
+          )}
+          <p className="text-slate-500">The search starts by itself every 3 hours when chats are missing; "Read missing chats" starts it now.</p>
         </div>
       )}
       <div className="rounded-xl border border-slate-200 bg-white p-4">

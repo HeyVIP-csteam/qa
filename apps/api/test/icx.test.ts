@@ -463,4 +463,17 @@ describe('numeric DI User ID', () => {
     expect(customerNameOf({ customer: { id: 'c1', name: '', metadata: { user_id: '7330934687', user_name: 'Kaaja' } } })).toBe('7330934687');
     expect(customerNameOf({ customer: { id: 'c1', metadata: { user_id: 7330934687 } } })).toBe('7330934687');
   });
+
+  it('does not stop the past-period search at one older chat out of order', async () => {
+    await configure();
+    const day = Date.parse('2026-12-04T00:00:00Z');
+    const page1 = Array.from({ length: 99 }, (_, i) => chat(`N${i}`, INR, 'CLOSED', day + 40 * 3_600_000 + i * 1000));
+    // A chat that ended long ago shows up among the newest (it was touched again).
+    page1.splice(10, 0, chat('OLD', INR, 'CLOSED', day - 10 * 86_400_000));
+    const icx = fakeIcx([...page1, chat('P2-in', INR, 'CLOSED', day + 3_600_000)]);
+    await env.DB.batch([saveBackfillStatement(env.DB, { workspaces: [{ id: INR, key: 'INR', offset: 0 }], fromMs: day, toMs: day + 86_400_000 - 1, queued: 0, startedAt: '' })]);
+    for (let i = 0; i < 4; i++) await runSync(env, { fetch: icx.fetch, now: NOW + i * 60_000, manual: true });
+    const q = await env.DB.prepare(`SELECT 1 FROM icx_queue WHERE session_id = 'P2-in'`).first();
+    expect(q).not.toBeNull();
+  });
 });

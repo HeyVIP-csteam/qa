@@ -302,6 +302,7 @@ reportRoutes.get('/:type', async (c) => {
   let totals: Record<string, unknown> | null = null;
   let note: string | null = null;
   let truncated = false;
+  let search: unknown = null;
 
   const totalRow = async () => derive((await db.prepare(`SELECT ${SUMS} FROM daily_stats d WHERE ${where}`).bind(...args).first<Sums>())!);
   /**
@@ -479,9 +480,10 @@ reportRoutes.get('/:type', async (c) => {
     rows = r.rows;
     totals = r.totals;
     note = r.note;
+    search = r.search;
   }
 
-  return c.json({ type, title: TITLES[type], range: { from: q.from, to: q.to }, columns, rows, totals, note, truncated, generatedAt: new Date().toISOString() });
+  return c.json({ type, title: TITLES[type], range: { from: q.from, to: q.to }, columns, rows, totals, note, truncated, search, generatedAt: new Date().toISOString() });
 });
 
 /** Exports are made in the browser; this records who exported what (reports.export) for the audit trail. */
@@ -665,7 +667,25 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
     started ? `Reading started on ${started}; earlier days are not counted as missing.` : '',
     'ICX counts a chat on its own day; a few chats near midnight can appear on the next day.',
   ];
-  return { columns, rows, totals: { date: 'Total', ...sum, currencies: keys, result: sum.missing ? `${fmt(sum.missing)} missing` : '' }, note: parts.filter(Boolean).join(' ') };
+  // The search for missing chats: running now, and what the last one found (so it is clear whether it works).
+  const [runningRow, lastRow] = await Promise.all([
+    db.prepare(`SELECT value FROM icx_state WHERE key = 'backfill_job'`).first<{ value: string }>(),
+    db.prepare(`SELECT value FROM icx_state WHERE key = 'backfill_last'`).first<{ value: string }>(),
+  ]);
+  const parse = (v?: string) => {
+    try {
+      return v ? (JSON.parse(v) as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    columns,
+    rows,
+    totals: { date: 'Total', ...sum, currencies: keys, result: sum.missing ? `${fmt(sum.missing)} missing` : '' },
+    note: parts.filter(Boolean).join(' '),
+    search: { running: parse(runningRow?.value), last: parse(lastRow?.value) },
+  };
 }
 
 const fmt = (n: number) => n.toLocaleString('en-US');

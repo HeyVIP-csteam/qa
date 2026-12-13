@@ -706,6 +706,8 @@ export interface BackfillJob {
   alreadyHad?: number;
   /** Set when the last run could not search because today's free allowance has no room to spare. */
   pausedAt?: string | null;
+  /** Currencies finished: pages looked through and why the search stopped. */
+  done?: { workspace: string; pages: number; why: string }[];
 }
 const BACKFILL_KEY = 'backfill_job';
 
@@ -766,17 +768,17 @@ async function backfillStep(
   }
   const wanted = new Set(config.statuses);
   const stmts: D1PreparedStatement[] = [];
-  let older = page.length < LIST_PAGE_SIZE;
+  // The list is not strictly in time order (a chat closed long ago moves up when it is touched again), so
+  // one older chat does not end the search: only a page that is older than the period as a whole does.
+  const pageTimes = page.map((x) => activityMs(x)).filter((t): t is number => !!t);
+  const endOfList = page.length < LIST_PAGE_SIZE;
+  const older = endOfList || (pageTimes.length > 0 && Math.max(...pageTimes) < job.fromMs);
   for (const s of page) {
     const id = s && typeof s === 'object' && 'id' in s ? String((s as { id: unknown }).id ?? '') : '';
     if (!id) continue;
     out.listed++;
     const act = activityMs(s);
-    if (!act || act > job.toMs) continue;
-    if (act < job.fromMs) {
-      older = true;
-      continue;
-    }
+    if (!act || act > job.toMs || act < job.fromMs) continue;
     const meta = metaFromSession(s);
     if (meta.status && !wanted.has(meta.status)) continue;
     stmts.push(
@@ -803,10 +805,19 @@ async function backfillStep(
   // Done with this workspace when the list is older than the period (or very deep); else next page.
   // A past day sits behind every newer chat in the list (newest first), so this goes much deeper.
   if (older || ws.offset / LIST_PAGE_SIZE + 1 >= BACKFILL_MAX_PAGES) {
+    const why = endOfList ? 'end of the ICX list' : older ? 'reached chats older than the period' : 'searched as deep as allowed';
+    job.done = [...(job.done ?? []), { workspace: ws.key, pages: ws.offset / LIST_PAGE_SIZE + 1, why }];
     job.workspaces.shift();
     job.reachedMs = undefined; // the next currency starts from its newest chats
+  } else ws.offset += LIST_PAGE_SIZE;
+  if (!job.workspaces.length) {
+    // Kept for the reading check: what the last search found and why it stopped.
+    finalStmts.push(
+      db
+        .prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('backfill_last', ?1)`)
+        .bind(JSON.stringify({ fromMs: job.fromMs, toMs: job.toMs, queued: job.queued, alreadyHad: job.alreadyHad ?? 0, done: job.done ?? [], finishedAt: new Date(now).toISOString() })),
+    );
   }
-  else ws.offset += LIST_PAGE_SIZE;
   finalStmts.push(saveBackfillStatement(db, job.workspaces.length ? job : null));
   void now;
 }
