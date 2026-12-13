@@ -68,6 +68,8 @@ const query = z.object({
   review: z.enum(REVIEW_FILTERS).optional(),
   ruleCode: z.string().max(60).optional(),
   result: z.enum(['fail', 'review', 'pass']).optional(),
+  /** With result=review: "pending" = nobody reviewed the chat yet, "done" = a person reviewed it. */
+  reviewState: z.enum(['pending', 'done']).optional(),
 });
 type Q = z.infer<typeof query>;
 
@@ -128,7 +130,8 @@ const METRIC_COLUMNS: Column[] = [
   { key: 'chats', label: 'Chats checked', kind: 'int' },
   { key: 'passRate', label: 'Pass rate', kind: 'pct' },
   { key: 'fail', label: 'Failed', kind: 'int' },
-  { key: 'review', label: 'Review', kind: 'int' },
+  { key: 'pendingReview', label: 'Pending review', kind: 'int' },
+  { key: 'reviewedReview', label: 'Reviewed', kind: 'int' },
   { key: 'avgScore', label: 'Avg score', kind: 'score' },
   { key: 'findings', label: 'Mistakes', kind: 'int' },
   { key: 'critical', label: 'Critical', kind: 'int' },
@@ -194,6 +197,9 @@ function findingsWhere(user: AuthUser, q: Q & Drill) {
   if (q.severity) add('f.severity = ?', q.severity);
   const result = (q as { result?: string }).result;
   if (result) add('s.qa_status = ?', result);
+  const rs = (q as { reviewState?: string }).reviewState;
+  if (rs === 'pending') where.push(`s.reviewed_at IS NULL AND s.human_status IS NULL`);
+  else if (rs === 'done') where.push(`(s.reviewed_at IS NOT NULL OR s.human_status IS NOT NULL)`);
   const review = (q as { review?: string }).review;
   if (review === 'not_reviewed') where.push(`${LATEST_DECISION} IS NULL`);
   else if (review) add(`${LATEST_DECISION} = ?`, review);
@@ -284,11 +290,40 @@ reportRoutes.get('/:type', async (c) => {
   let truncated = false;
 
   const totalRow = async () => derive((await db.prepare(`SELECT ${SUMS} FROM daily_stats d WHERE ${where}`).bind(...args).first<Sums>())!);
+  /**
+   * "Review" chats split by whether a person has reviewed them: Pending review (nobody yet) and Reviewed.
+   * Counted from the chats themselves, grouped like the report rows.
+   */
+  const reviewSplit = async (groupBy: string) => {
+    const sw = findingsWhere(user, { ...q, ruleCode: undefined, category: undefined, severity: undefined, review: undefined, result: undefined, reviewState: undefined } as never);
+    const { results } = await db
+      .prepare(
+        `SELECT ${groupBy} AS k,
+                SUM(CASE WHEN s.reviewed_at IS NULL AND s.human_status IS NULL THEN 1 ELSE 0 END) AS pending,
+                SUM(CASE WHEN s.reviewed_at IS NOT NULL OR s.human_status IS NOT NULL THEN 1 ELSE 0 END) AS done
+           FROM chat_sessions s JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = COALESCE(s.team_id, a.team_id)
+          WHERE ${sw.where} AND s.qa_status = 'review' GROUP BY 1`,
+      )
+      .bind(...sw.args)
+      .all<{ k: string | null; pending: number; done: number }>();
+    const m = new Map<string, { pendingReview: number; reviewedReview: number }>();
+    let pending = 0;
+    let done = 0;
+    for (const r of results) {
+      m.set(String(r.k), { pendingReview: r.pending, reviewedReview: r.done });
+      pending += r.pending;
+      done += r.done;
+    }
+    return { get: (k: unknown) => m.get(String(k)) ?? { pendingReview: 0, reviewedReview: 0 }, total: { pendingReview: pending, reviewedReview: done } };
+  };
 
   if (type === 'daily' || type === 'weekly' || type === 'monthly') {
     const period = type === 'daily' ? 'd.date' : type === 'weekly' ? `date(d.date, '-6 days', 'weekday 1')` : 'substr(d.date, 1, 7)';
     const { results } = await db.prepare(`SELECT ${period} AS period, ${SUMS} FROM daily_stats d WHERE ${where} GROUP BY 1 ORDER BY 1 DESC`).bind(...args).all<Sums & { period: string }>();
     columns = [{ key: 'period', label: type === 'daily' ? 'Date' : type === 'weekly' ? 'Week of (Mon)' : 'Month', kind: 'text' }, ...METRIC_COLUMNS];
+    const split = await reviewSplit(
+      type === 'daily' ? 's.conversation_date' : type === 'weekly' ? `date(s.conversation_date, '-6 days', 'weekday 1')` : 'substr(s.conversation_date, 1, 7)',
+    );
     rows = results.map((r) => {
       const range =
         type === 'daily'
@@ -296,9 +331,9 @@ reportRoutes.get('/:type', async (c) => {
           : type === 'weekly'
             ? { from: r.period, to: new Date(Date.parse(r.period) + 6 * 86_400_000).toISOString().slice(0, 10) }
             : { from: `${r.period}-01`, to: new Date(Date.UTC(Number(r.period.slice(0, 4)), Number(r.period.slice(5, 7)), 0)).toISOString().slice(0, 10) };
-      return { period: r.period, ...derive(r), drill: { from: range.from < q.from ? q.from : range.from, to: range.to > q.to ? q.to : range.to } };
+      return { period: r.period, ...derive(r), ...split.get(r.period), drill: { from: range.from < q.from ? q.from : range.from, to: range.to > q.to ? q.to : range.to } };
     });
-    totals = { period: 'Total', ...(await totalRow()) };
+    totals = { period: 'Total', ...(await totalRow()), ...split.total };
   } else if (type === 'agent' || type === 'team') {
     const sql =
       type === 'agent'
@@ -311,15 +346,17 @@ reportRoutes.get('/:type', async (c) => {
       type === 'agent'
         ? [{ key: 'name', label: 'Agent', kind: 'text' }, { key: 'code', label: 'Agent ID', kind: 'text' }, { key: 'team', label: 'Team', kind: 'text' }, ...METRIC_COLUMNS]
         : [{ key: 'name', label: 'Team', kind: 'text' }, { key: 'agents', label: 'Agents', kind: 'int' }, ...METRIC_COLUMNS];
+    const split = await reviewSplit(type === 'agent' ? 's.agent_id' : 'COALESCE(s.team_id, a.team_id)');
     rows = results.map((r) => ({
       name: r.name,
       code: r.code,
       team: r.team ?? '—',
       agents: r.agents,
       ...derive(r),
+      ...split.get(r.id),
       drill: type === 'agent' ? { agentId: r.id } : r.id ? { teamId: r.id } : undefined,
     }));
-    totals = { name: 'Total', ...(await totalRow()) };
+    totals = { name: 'Total', ...(await totalRow()), ...split.total };
   } else if (type === 'category') {
     // With finding filters (severity, review, rule) the counts come from the findings themselves.
     const fw = findingsWhere(user, q);

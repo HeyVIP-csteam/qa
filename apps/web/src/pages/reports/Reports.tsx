@@ -316,7 +316,7 @@ export function Reports() {
         {error && <Alert>{error}</Alert>}
         {data?.type === 'reading' && data.rows.length > 0 && <ReadingOverview data={data} />}
         {data?.note && <p className="text-sm text-slate-600">{data.note}</p>}
-        {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see its findings, or click a number (Failed, Review, Mistakes, Critical, Major, Minor) to see only those. One chat opens straight away for review.</p>}
+        {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see its findings, or click a number (Failed, Pending review, Reviewed, Mistakes, Critical, Major, Minor) to see only those. One chat opens straight away for review.</p>}
         {data && (
           <ReportTable
             data={data}
@@ -325,8 +325,8 @@ export function Reports() {
               canDrill
                 ? (row, cell) => {
                     const label = String(row.name ?? row.label ?? row.ruleCode ?? row.period ?? row.agent ?? '');
-                    const extra: Record<string, string> = cell === 'fail' || cell === 'review' ? { result: cell } : cell === 'critical' || cell === 'major' || cell === 'minor' ? { severity: cell } : {};
-                    const what = cell === 'fail' ? ' · Failed' : cell === 'review' ? ' · Review' : cell && cell !== 'findings' ? ` · ${cell[0]!.toUpperCase()}${cell.slice(1)}` : '';
+                    const extra: Record<string, string> = cell === 'pendingReview' ? { result: 'review', reviewState: 'pending' } : cell === 'reviewedReview' ? { result: 'review', reviewState: 'done' } : cell === 'fail' || cell === 'review' ? { result: cell } : cell === 'critical' || cell === 'major' || cell === 'minor' ? { severity: cell } : {};
+                    const what = cell === 'fail' ? ' · Failed' : cell === 'review' ? ' · Review' : cell === 'pendingReview' ? ' · Pending review' : cell === 'reviewedReview' ? ' · Reviewed' : cell && cell !== 'findings' ? ` · ${cell[0]!.toUpperCase()}${cell.slice(1)}` : '';
                     setDrill({ title: `${data.title}: ${label}${what}`, filters: { ...activeFilters, ...row.drill, ...extra } });
                   }
                 : undefined
@@ -346,6 +346,8 @@ export function Reports() {
 const CLICK_CELLS: Record<string, string> = {
   fail: 'Show the failed chats',
   review: 'Show the chats to review',
+  pendingReview: 'Show the chats nobody has reviewed yet',
+  reviewedReview: 'Show the chats a person has reviewed',
   findings: 'Show every finding',
   critical: 'Show the Critical findings',
   major: 'Show the Major findings',
