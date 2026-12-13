@@ -162,7 +162,8 @@ export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; m
     if ((pending?.n ?? 0) < config.sessionsPerRun * 10) {
       const job = await getBackfill(db);
       // New chats keep being found while a past period is read: both run, one list page each.
-      if (job && spare) await backfillStep(db, client, config, job, now, out, finalStmts, logError);
+      // Up to 5 list pages inside the period a minute (about 500 chats), so a week is searched in a few hours.
+      if (job && spare) for (let k = 0; k < 5 && job.workspaces.length; k++) await backfillStep(db, client, config, job, now, out, finalStmts, logError);
       else if (job && !job.pausedAt) finalStmts.push(saveBackfillStatement(db, { ...job, pausedAt: new Date(now).toISOString() }));
       await discover(db, client, config, now, out, finalStmts, logError);
       await playerIdScanStep(db, client, config, now, logError);
