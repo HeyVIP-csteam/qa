@@ -76,7 +76,11 @@ export function Usage() {
                   <span className="tabular-nums">
                     {fmt(m, total)} of {fmt(m, limit)} {m.pause === null ? '(free allowance)' : 'limit'}
                   </span>
-                  <span>Cloudflare free allowance: {fmt(m, m.freeAllowance)}</span>
+                  <span>
+                    {m.metric === 'd1_rows_written' || m.metric === 'd1_rows_read'
+                      ? `Workers Paid plan: included in the monthly fee (free plan: ${fmt(m, m.freeAllowance)} a day)`
+                      : `Cloudflare free allowance: ${fmt(m, m.freeAllowance)}`}
+                  </span>
                 </div>
               </div>
               <div className="flex items-center gap-3 md:justify-end">

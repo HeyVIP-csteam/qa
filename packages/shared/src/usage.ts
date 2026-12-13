@@ -20,6 +20,11 @@ export interface UsageMetricDefinition {
   defaultPause: number | null;
   /** True when exceeding the free allowance is billed (not merely an error). */
   billedWhenExceeded: boolean;
+  /**
+   * On the Workers Paid plan: the amount included in the monthly fee, per day (monthly included ÷ 31).
+   * Limits may go up to this on that plan and still cost nothing extra.
+   */
+  includedPerDayOnPaid?: number;
 }
 
 export const USAGE_METRICS = [
@@ -54,6 +59,8 @@ export const USAGE_DEFINITIONS: Record<UsageMetric, UsageMetricDefinition> = {
     defaultWarn: 70_000,
     defaultPause: 90_000,
     billedWhenExceeded: false,
+    // Workers Paid: first 50 million rows written a month included.
+    includedPerDayOnPaid: 1_600_000,
   },
   d1_rows_read: {
     key: 'd1_rows_read',
@@ -64,6 +71,8 @@ export const USAGE_DEFINITIONS: Record<UsageMetric, UsageMetricDefinition> = {
     defaultWarn: 3_500_000,
     defaultPause: 4_500_000,
     billedWhenExceeded: false,
+    // Workers Paid: first 25 billion rows read a month included.
+    includedPerDayOnPaid: 800_000_000,
   },
   worker_requests: {
     key: 'worker_requests',
@@ -118,16 +127,22 @@ export function defaultUsageLimits(): Record<UsageMetric, UsageLimitSetting> {
 }
 
 /** Returns an error message when the setting is not allowed, otherwise null. */
-export function validateUsageLimit(metric: UsageMetric, setting: UsageLimitSetting): string | null {
+/** The Cloudflare plan of the account, as the owner set it (the system never changes the plan). */
+export type CloudflarePlan = 'free' | 'paid';
+
+export function validateUsageLimit(metric: UsageMetric, setting: UsageLimitSetting, plan: CloudflarePlan = 'free'): string | null {
   const def = USAGE_DEFINITIONS[metric];
+  const ceiling = plan === 'paid' && def.includedPerDayOnPaid ? def.includedPerDayOnPaid : def.freeAllowance;
   if (!Number.isFinite(setting.warn) || setting.warn < 0) return 'Warning threshold must be a positive number.';
   if (setting.pause === null) {
     if (def.defaultPause !== null) return 'This metric must keep a pause threshold.';
     return null;
   }
   if (!Number.isFinite(setting.pause) || setting.pause <= 0) return 'Pause threshold must be a positive number.';
-  if (setting.pause > def.freeAllowance) {
-    return `Pause threshold cannot exceed the free allowance (${def.freeAllowance} ${def.unit}).`;
+  if (setting.pause > ceiling) {
+    return plan === 'paid' && def.includedPerDayOnPaid
+      ? `Pause threshold cannot exceed what the Workers Paid plan includes (${ceiling} ${def.unit} a day).`
+      : `Pause threshold cannot exceed the free allowance (${def.freeAllowance} ${def.unit}).`;
   }
   if (setting.warn > setting.pause) return 'Warning threshold must not be higher than the pause threshold.';
   return null;

@@ -93,8 +93,10 @@ settingsRoutes.put('/usage-limits', requirePermission('settings.usage_limits'), 
   const current = await guard.limits();
   const next: Record<UsageMetric, UsageLimitSetting> = { ...current };
   const errors: { metric: string; message: string }[] = [];
+  const planRow = await c.env.DB.prepare(`SELECT value_json FROM app_settings WHERE key = 'cloudflare_plan'`).first<{ value_json: string }>();
+  const plan = planRow?.value_json === '"paid"' ? 'paid' : 'free';
   for (const [metric, setting] of Object.entries(input) as [UsageMetric, UsageLimitSetting][]) {
-    const problem = validateUsageLimit(metric, setting);
+    const problem = validateUsageLimit(metric, setting, plan);
     if (problem) errors.push({ metric, message: problem });
     else next[metric] = setting;
   }

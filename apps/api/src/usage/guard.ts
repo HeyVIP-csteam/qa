@@ -72,15 +72,17 @@ export class UsageGuard {
   async limits(): Promise<Record<UsageMetric, UsageLimitSetting>> {
     if (this.limitsCache) return this.limitsCache;
     const limits = defaultUsageLimits();
-    const row = await this.db
-      .prepare(`SELECT value_json FROM app_settings WHERE key = 'usage_limits'`)
-      .first<{ value_json: string }>();
+    const [row, planRow] = await Promise.all([
+      this.db.prepare(`SELECT value_json FROM app_settings WHERE key = 'usage_limits'`).first<{ value_json: string }>(),
+      this.db.prepare(`SELECT value_json FROM app_settings WHERE key = 'cloudflare_plan'`).first<{ value_json: string }>(),
+    ]);
+    const plan = planRow?.value_json === '"paid"' ? 'paid' : 'free';
     if (row) {
       try {
         const stored = JSON.parse(row.value_json) as Partial<Record<UsageMetric, UsageLimitSetting>>;
         for (const m of USAGE_METRICS) {
           const s = stored[m];
-          if (s && validateUsageLimit(m, s) === null) limits[m] = s;
+          if (s && validateUsageLimit(m, s, plan) === null) limits[m] = s;
         }
       } catch {
         // Corrupt setting: keep defaults (always within the free allowance).
