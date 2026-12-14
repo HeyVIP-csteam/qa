@@ -6,7 +6,7 @@
 import type { Env } from '../env';
 import { IcxClient, type FetchFn } from './client';
 import { getReaderConfig } from './config';
-import { keysOf, sessionStatus, summarizeFields, playerFieldsOf, sessionFromDetail } from './extract';
+import { keysOf, sessionStatus, summarizeFields, playerFieldsOf, sessionFromDetail, messageSessionId, extractTime } from './extract';
 import { metaFromSession, readOne } from './sync';
 
 export interface ProbeWorkspace {
@@ -92,6 +92,40 @@ export async function probeConnection(env: Env, opts: { fetch?: FetchFn } = {}):
           /* the detail is optional here */
         }
         pw.playerFields = pf;
+        // The player's history: does it hold their other chats, and how are messages tied to a chat?
+        try {
+          const custId = meta.customerId || String((first as Record<string, unknown>).customer_id ?? '');
+          const hist: unknown[] = [];
+          for (let p = 0; p < 4; p++) {
+            const b = await client.historyPage(id, custId, p * 50);
+            hist.push(...b);
+            if (b.length < 50) break;
+          }
+          const ids = new Map<string, number>();
+          let withId = 0;
+          const keyHits: Record<string, number> = {};
+          for (const m of hist) {
+            const sid = messageSessionId(m);
+            if (sid) {
+              withId++;
+              ids.set(sid, (ids.get(sid) ?? 0) + 1);
+            }
+            if (m && typeof m === 'object') for (const k of Object.keys(m)) if (/session|conversation|chat_id|ticket/i.test(k)) keyHits[k] = (keyHits[k] ?? 0) + 1;
+          }
+          const times = hist.map((m) => extractTime(m) ?? 0).filter(Boolean);
+          pf['history: messages read (4 pages max)'] = String(hist.length);
+          pf['history: messages with a chat id'] = String(withId);
+          pf['history: different chat ids'] = `${ids.size} (${[...ids.entries()].map(([k, n]) => `${k.slice(0, 8)}…${k === id ? ' (this chat)' : ''}: ${n}`).join(', ')})`;
+          pf['history: chat-like field names'] = Object.entries(keyHits).map(([k, n]) => `${k} (${n})`).join(', ') || '(none)';
+          if (times.length) pf['history: time span'] = `${new Date(Math.min(...times)).toISOString().slice(0, 16)} → ${new Date(Math.max(...times)).toISOString().slice(0, 16)}`;
+          // The list item for the same player: their number of chats ICX shows elsewhere, if any.
+          for (const k of ['total_sessions', 'session_count', 'sessions_count', 'conversation_count', 'total_conversations']) {
+            const v = (first as Record<string, unknown>)[k];
+            if (v != null) pf[`list.${k}`] = String(v);
+          }
+        } catch (e) {
+          pf['history: error'] = (e as Error).message.slice(0, 200);
+        }
         const senders: Record<string, number> = {};
         for (const m of built.raw.messages) senders[m.sender] = (senders[m.sender] ?? 0) + 1;
         pw.sample = {
