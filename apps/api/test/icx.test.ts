@@ -69,6 +69,14 @@ function fakeIcx(sessions: FakeSession[], opts: { password?: string; users?: Rec
       return Response.json({ data: { data: list } });
     }
     if (path.startsWith('/messages/conversation/customer')) {
+      if (!u.searchParams.get('session_id')) {
+        // The player's whole history: every chat of that player, newest first.
+        const cid = u.searchParams.get('customer_id');
+        const all = sessions.filter((x) => x.customer === cid).flatMap((x) => x.msgs);
+        all.sort((a, b) => Date.parse(String(b.created_at)) - Date.parse(String(a.created_at)));
+        const off = Number(u.searchParams.get('offset'));
+        return Response.json({ data: all.slice(off, off + Number(u.searchParams.get('limit'))) });
+      }
       const s = sessions.find((x) => x.id === u.searchParams.get('session_id'))!;
       const offset = Number(u.searchParams.get('offset'));
       const limit = Number(u.searchParams.get('limit'));
@@ -318,7 +326,7 @@ describe('sync', () => {
     }
     const stored = await env.DB.prepare(`SELECT COUNT(*) AS n FROM chat_sessions WHERE source = 'icx'`).first<{ n: number }>();
     expect(stored!.n).toBe(230);
-    expect(maxRequests).toBeLessThanOrEqual(30);
+    expect(maxRequests).toBeLessThanOrEqual(45) // one more per chat: the player's whole history (earlier chats);
     const day = await env.DB.prepare(`SELECT SUM(stored) AS s FROM icx_sync_daily`).first<{ s: number }>();
     expect(day!.s).toBe(230);
   });
@@ -490,8 +498,6 @@ describe('numeric DI User ID', () => {
     const tag = (s: FakeSession) => s.msgs.map((m) => ({ ...m, session_id: s.id, customer_id: 'cust-same', ...(String(m.sender_id ?? '').startsWith('cust-') ? { sender_id: 'cust-same' } : {}) }));
     early.msgs = tag(early);
     late.msgs = tag(late);
-    late.history = early.msgs;
-    early.history = late.msgs;
     const icx = fakeIcx([early, late]);
     for (let i = 0; i < 3; i++) await runSync(env, { fetch: icx.fetch, now: NOW + i * 60_000, manual: true });
     const ids = (await env.DB.prepare(`SELECT external_chat_id AS id FROM chat_sessions WHERE external_chat_id IN ('E1', 'L1')`).all<{ id: string }>()).results.map((x) => x.id).sort();

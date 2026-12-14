@@ -553,10 +553,17 @@ export async function readOne(
   }
 
   // ICX's chat list shows one row per player (their latest chat), so a player's earlier chats are never listed.
-  // Their messages come with this player's history: those chats (last 8 days) are noted, to be read too.
+  // The player's whole history (one request, newest 50 messages) shows them: those of the last 8 days are
+  // noted, to be read too.
   if (opts.siblings && customerId) {
     const since = (opts.now ?? Date.now()) - 8 * 86_400_000;
-    for (const m of all) {
+    let hist: unknown[] = [];
+    try {
+      hist = await client.customerHistoryPage(customerId, 0);
+    } catch (e) {
+      if (e instanceof IcxError && e.kind === 'budget') throw e;
+    }
+    for (const m of [...all, ...hist]) {
       const sid = messageSessionId(m);
       if (!sid || sid === sessionId) continue;
       const t = extractTime(m) ?? 0;
@@ -944,7 +951,7 @@ async function earlierChatsScanStep(db: D1Database, client: IcxClient, now: numb
     const found = new Map<string, number>();
     try {
       for (let page = 0; page < 6; page++) {
-        const batch = await client.historyPage(p.sid, p.cid, page * HISTORY_PAGE_SIZE);
+        const batch = await client.customerHistoryPage(p.cid, page * HISTORY_PAGE_SIZE);
         let oldest = Infinity;
         for (const m of batch) {
           const t = extractTime(m) ?? 0;

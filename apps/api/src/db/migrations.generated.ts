@@ -584,5 +584,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- ICX's chat list shows only each player's latest chat, so a player's earlier chats were never read (most of the\n-- \"missing\" agent chats). One pass over the players of the last 8 days finds them in their history and queues them.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('earlier_chats_scan', '{}');"
     ]
+  },
+  {
+    "name": "0072_earlier_chats_scan_again.sql",
+    "queries": [
+      "-- The players' earlier chats are found in their whole history (asked without a chat id); the scan starts again.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('earlier_chats_scan', '{}')"
+    ]
   }
 ];

@@ -150,6 +150,15 @@ export class IcxClient {
     return extractArray(await this.get(`/messages/conversation/customer?${q}`, 'history'), ['data', 'messages']);
   }
 
+  /**
+   * A player's whole history, every chat (newest first). Without a chat id ICX returns all of the player's
+   * chats; with one (historyPage) only that chat's messages.
+   */
+  async customerHistoryPage(customerId: string, offset: number): Promise<unknown[]> {
+    const q = [`limit=${HISTORY_PAGE_SIZE}`, `offset=${offset}`, `customer_id=${encodeURIComponent(customerId)}`, 'order=desc'].join('&');
+    return extractArray(await this.get(`/messages/conversation/customer?${q}`, 'history'), ['data', 'messages']);
+  }
+
   /** The active teams of a workspace, each with its members (Team settings page in ICX). */
   async teams(workspaceId: string): Promise<unknown[]> {
     const q = ['limit=100', 'offset=0', `workspace_id=${encodeURIComponent(workspaceId)}`, 'activate_state=active', 'sort_by=name', 'sort_order=asc'].join('&');
