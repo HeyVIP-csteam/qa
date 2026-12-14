@@ -38,6 +38,7 @@ export interface ReportData {
   search?: {
     running: { fromMs: number; toMs: number; queued: number; alreadyHad?: number; reachedMs?: number; pausedAt?: string | null; workspaces: { key: string; offset: number }[] } | null;
     last: { fromMs: number; toMs: number; queued: number; alreadyHad: number; finishedAt: string; done: { workspace: string; pages: number; why: string }[] } | null;
+    earlier?: { players?: number; found?: number } | null;
   } | null;
 }
 
@@ -706,7 +707,7 @@ function ReadingOverview({ data }: { data: ReportData }) {
           )}
         </div>
       )}
-      {data.search && (data.search.running || data.search.last) && (
+      {data.search && (data.search.running || data.search.last || data.search.earlier) && (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
           <p className="font-semibold text-slate-800">Search for missing chats</p>
           {data.search.running ? (
@@ -723,6 +724,12 @@ function ReadingOverview({ data }: { data: ReportData }) {
               Last search ({dayText(data.search.last.fromMs)} – {dayText(data.search.last.toMs)}), finished {timeText(Date.parse(data.search.last.finishedAt))}:{' '}
               {data.search.last.queued} missing chats added, {data.search.last.alreadyHad} already read.{' '}
               {data.search.last.done.map((d) => `${d.workspace}: ${d.pages} pages, stopped at ${d.why}`).join(' · ')}
+            </p>
+          )}
+          {data.search.earlier && (
+            <p>
+              Players' earlier chats (ICX lists only each player's latest chat): {data.search.earlier.players ?? 0} players checked so far,{' '}
+              {data.search.earlier.found ?? 0} earlier chats found and added to the reading queue.
             </p>
           )}
           <p className="text-slate-500">The search starts by itself every 3 hours when chats are missing; "Read missing chats" starts it now.</p>

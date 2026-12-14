@@ -396,6 +396,25 @@ export function channelOf(s: unknown): string {
 }
 
 /** "This conversation has been assigned to Nagis." / "... assigned to BDT MON 2 by BDT MON 2." */
+/** The agent a chat was assigned to, from an assignment notice ("action: assign, target: { id }"). */
+export function assignNoticeTarget(m: unknown): { id: string; name: string } | null {
+  if (!isObj(m)) return null;
+  let nd: unknown = m.notification_data ?? m.notificationData ?? null;
+  if (typeof nd === 'string') {
+    try {
+      nd = JSON.parse(nd);
+    } catch {
+      nd = null;
+    }
+  }
+  if (!isObj(nd)) return null;
+  const kind = [nd.action, nd.type, nd.event, nd.key].map((v) => String(v ?? '')).join(' ');
+  const target = nd.target ?? nd.assignee ?? nd.new_assignee;
+  if (!/assign/i.test(kind) || !isObj(target)) return null;
+  const id = String(target.id ?? target._id ?? target.user_id ?? '');
+  return id ? { id, name: String(target.name ?? '').trim() } : null;
+}
+
 export function assignNoticeName(m: unknown, assigneeId: string): string {
   if (!isObj(m)) return '';
   let nd: unknown = m.notification_data ?? m.notificationData ?? null;

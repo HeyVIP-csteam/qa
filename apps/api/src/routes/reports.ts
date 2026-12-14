@@ -668,9 +668,10 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
     'ICX counts a chat on its own day; a few chats near midnight can appear on the next day.',
   ];
   // The search for missing chats: running now, and what the last one found (so it is clear whether it works).
-  const [runningRow, lastRow] = await Promise.all([
+  const [runningRow, lastRow, earlierRow] = await Promise.all([
     db.prepare(`SELECT value FROM icx_state WHERE key = 'backfill_job'`).first<{ value: string }>(),
     db.prepare(`SELECT value FROM icx_state WHERE key = 'backfill_last'`).first<{ value: string }>(),
+    db.prepare(`SELECT value FROM icx_state WHERE key = 'earlier_chats_scan'`).first<{ value: string }>(),
   ]);
   const parse = (v?: string) => {
     try {
@@ -684,7 +685,7 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
     rows,
     totals: { date: 'Total', ...sum, currencies: keys, result: sum.missing ? `${fmt(sum.missing)} missing` : '' },
     note: parts.filter(Boolean).join(' '),
-    search: { running: parse(runningRow?.value), last: parse(lastRow?.value) },
+    search: { running: parse(runningRow?.value), last: parse(lastRow?.value), earlier: parse(earlierRow?.value) },
   };
 }
 

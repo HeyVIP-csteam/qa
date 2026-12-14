@@ -578,5 +578,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "INSERT OR IGNORE INTO app_settings (key, value_json) VALUES ('usage_limits', '{}')",
       "UPDATE app_settings\n   SET value_json = json_set(value_json,\n         '$.d1_rows_written', json('{\"warn\":800000,\"pause\":1000000}'),\n         '$.d1_rows_read', json('{\"warn\":300000000,\"pause\":400000000}')),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE key = 'usage_limits'"
     ]
+  },
+  {
+    "name": "0071_earlier_chats_scan.sql",
+    "queries": [
+      "-- ICX's chat list shows only each player's latest chat, so a player's earlier chats were never read (most of the\n-- \"missing\" agent chats). One pass over the players of the last 8 days finds them in their history and queues them.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('earlier_chats_scan', '{}');"
+    ]
   }
 ];

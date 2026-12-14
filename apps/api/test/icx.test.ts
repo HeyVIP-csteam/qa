@@ -21,6 +21,10 @@ interface FakeSession {
   assignee: string;
   last: number;
   msgs: Record<string, unknown>[];
+  /** Not in the chat list (ICX lists only each player's latest chat). */
+  hidden?: boolean;
+  /** Messages of the player's other chats that come with this chat's history. */
+  history?: Record<string, unknown>[];
 }
 
 /** A small fake of the Genie backend, shaped like the responses the busy-message script handles. */
@@ -49,7 +53,7 @@ function fakeIcx(sessions: FakeSession[], opts: { password?: string; users?: Rec
       const limit = Number(u.searchParams.get('limit'));
       const offset = Number(u.searchParams.get('offset'));
       const list = sessions
-        .filter((s) => s.ws === ws && (st.length === 0 || st.includes(s.status)))
+        .filter((s) => !s.hidden && s.ws === ws && (st.length === 0 || st.includes(s.status)))
         .sort((a, b) => b.last - a.last)
         .slice(offset, offset + limit)
         .map((s) => ({
@@ -68,7 +72,7 @@ function fakeIcx(sessions: FakeSession[], opts: { password?: string; users?: Rec
       const s = sessions.find((x) => x.id === u.searchParams.get('session_id'))!;
       const offset = Number(u.searchParams.get('offset'));
       const limit = Number(u.searchParams.get('limit'));
-      const desc = s.msgs.slice().reverse();
+      const desc = [...(s.history ?? []), ...s.msgs].sort((a, b) => Date.parse(String(b.created_at)) - Date.parse(String(a.created_at)));
       return Response.json({ data: desc.slice(offset, offset + limit) });
     }
     if (path.startsWith('/users/')) {
@@ -475,5 +479,22 @@ describe('numeric DI User ID', () => {
     for (let i = 0; i < 4; i++) await runSync(env, { fetch: icx.fetch, now: NOW + i * 60_000, manual: true });
     const q = await env.DB.prepare(`SELECT 1 FROM icx_queue WHERE session_id = 'P2-in'`).first();
     expect(q).not.toBeNull();
+  });
+
+  it("reads a player's earlier chat that ICX does not list (only the latest chat per player is listed)", async () => {
+    await configure();
+    const early = chat('E1', INR, 'CLOSED', T0 + 100_000);
+    const late = chat('L1', INR, 'CLOSED', T0 + 3_000_000);
+    early.customer = late.customer = 'cust-same';
+    early.hidden = true;
+    const tag = (s: FakeSession) => s.msgs.map((m) => ({ ...m, session_id: s.id, customer_id: 'cust-same', ...(String(m.sender_id ?? '').startsWith('cust-') ? { sender_id: 'cust-same' } : {}) }));
+    early.msgs = tag(early);
+    late.msgs = tag(late);
+    late.history = early.msgs;
+    early.history = late.msgs;
+    const icx = fakeIcx([early, late]);
+    for (let i = 0; i < 3; i++) await runSync(env, { fetch: icx.fetch, now: NOW + i * 60_000, manual: true });
+    const ids = (await env.DB.prepare(`SELECT external_chat_id AS id FROM chat_sessions WHERE external_chat_id IN ('E1', 'L1')`).all<{ id: string }>()).results.map((x) => x.id).sort();
+    expect(ids).toEqual(['E1', 'L1']);
   });
 });

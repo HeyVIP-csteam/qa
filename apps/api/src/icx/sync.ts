@@ -59,6 +59,7 @@ import {
   sessionStatus,
   customerNameOf,
   playerFieldsOf,
+  assignNoticeTarget,
 } from './extract';
 import { STATE_KEYS } from './secrets';
 
@@ -75,6 +76,8 @@ export interface QueueMeta {
   team?: string;
   /** The player's name as ICX shows it (used when no username is found in the messages). */
   customerName?: string;
+  /** An earlier chat of a player, found in their history (not in ICX's list): its agent comes from its messages. */
+  sibling?: boolean;
 }
 
 export interface RunResult {
@@ -167,6 +170,7 @@ export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; m
       else if (job && !job.pausedAt) finalStmts.push(saveBackfillStatement(db, { ...job, pausedAt: new Date(now).toISOString() }));
       await discover(db, client, config, now, out, finalStmts, logError);
       await playerIdScanStep(db, client, config, now, logError);
+      await earlierChatsScanStep(db, client, now, logError);
     }
     // Chats read before team IDs were stored get theirs, a couple per run, while the queue is short.
     if ((pending?.n ?? 0) < config.sessionsPerRun) await queueMissingTeams(db, 2);
@@ -323,6 +327,13 @@ async function readQueued(
   let worked = 0;
 
   const metas = rows.map((r) => JSON.parse(r.meta_json) as QueueMeta);
+  // Earlier chats of the players read in this run (ICX lists only each player's latest chat), per currency.
+  const siblings = new Map<string, Map<string, { act: number; customerId: string }>>();
+  const siblingMap = (ws: string) => {
+    let m = siblings.get(ws);
+    if (!m) siblings.set(ws, (m = new Map()));
+    return m;
+  };
   // Every human ICX agent we know (from "Sync teams from ICX" and earlier chats), with names.
   const { results: known } = await db
     .prepare(`SELECT agent_code AS code, name FROM agents WHERE kind <> 'bot' AND status = 'active' AND length(agent_code) >= 8`)
@@ -345,7 +356,7 @@ async function readQueued(
     const row = rows[i]!;
     if (worked >= config.sessionsPerRun) break;
     try {
-      const built = await readOne(client, row.session_id, metas[i]!, names, learned, { skipUnassigned: !config.readBotOnly, knownAgents });
+      const built = await readOne(client, row.session_id, metas[i]!, names, learned, { skipUnassigned: !config.readBotOnly, knownAgents, siblings: siblingMap(row.workspace_key), now });
       worked++;
       out.unresolvedSenders += built.unresolved;
       const p = await prepareSession(built.raw, i);
@@ -385,6 +396,22 @@ async function readQueued(
       // Agents created earlier with a placeholder name get the real one.
       db.prepare(`UPDATE agents SET name = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code = ?1 AND name LIKE 'Agent %'`).bind(id, name),
     );
+  }
+  // The players' earlier chats found in their history: queued as missing chats (read after new chats), unless
+  // already known. Their messages were already seen, so ICX gives them at once.
+  for (const [ws, m] of siblings) {
+    for (const [sid, v] of m) {
+      finalStmts.push(
+        db
+          .prepare(
+            `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, low_priority)
+             SELECT ?1, ?2, ?3, ?4, 1 WHERE NOT EXISTS (SELECT 1 FROM chat_sessions WHERE source = 'icx' AND external_chat_id = ?1)
+             ON CONFLICT(session_id) DO NOTHING`,
+          )
+          .bind(sid, ws, v.act, JSON.stringify({ customerId: v.customerId, sibling: true })),
+      );
+      out.queued++;
+    }
   }
   if (prepared.length === 0) return;
 
@@ -483,7 +510,7 @@ export async function readOne(
   meta: QueueMeta,
   names: Map<string, string>,
   learned: Map<string, string>,
-  opts: { skipUnassigned?: boolean; knownAgents?: Set<string> } = {},
+  opts: { skipUnassigned?: boolean; knownAgents?: Set<string>; siblings?: Map<string, { act: number; customerId: string }>; now?: number } = {},
 ): Promise<BuiltChat> {
   let customerId = meta.customerId;
   let session: unknown = { id: sessionId, customer_id: customerId };
@@ -506,7 +533,7 @@ export async function readOne(
       meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, team: meta.team || m2.team, customerName: meta.customerName || m2.customerName, startMs: meta.startMs ?? m2.startMs };
     }
   }
-  if (opts.skipUnassigned && !meta.assignee) throw new SkipChat('bot-only chat (never assigned to an agent)');
+  if (opts.skipUnassigned && !meta.assignee && !meta.sibling) throw new SkipChat('bot-only chat (never assigned to an agent)');
   if (!customerId) throw new IcxError('history', 'customer ID not found for this chat');
   session = { ...(session as object), customer_id: customerId };
 
@@ -525,6 +552,20 @@ export async function readOne(
     if (p === HISTORY_MAX_PAGES - 1) truncated = true;
   }
 
+  // ICX's chat list shows one row per player (their latest chat), so a player's earlier chats are never listed.
+  // Their messages come with this player's history: those chats (last 8 days) are noted, to be read too.
+  if (opts.siblings && customerId) {
+    const since = (opts.now ?? Date.now()) - 8 * 86_400_000;
+    for (const m of all) {
+      const sid = messageSessionId(m);
+      if (!sid || sid === sessionId) continue;
+      const t = extractTime(m) ?? 0;
+      if (t < since) continue;
+      const prev = opts.siblings.get(sid);
+      if (!prev || t > prev.act) opts.siblings.set(sid, { act: t, customerId });
+    }
+  }
+
   // Keep only this chat's messages: by session id when messages carry one, else by start time.
   const seen = new Set<string>();
   let filteredOut = 0;
@@ -537,6 +578,14 @@ export async function readOne(
     if (!keep) filteredOut++;
     return keep;
   });
+
+  // An earlier chat found in the player's history: its agent is the last one it was assigned to.
+  if (meta.sibling && !meta.assignee) {
+    for (const m of msgs) {
+      const t = assignNoticeTarget(m);
+      if (t) meta = { ...meta, assignee: t.id, assigneeName: t.name || meta.assigneeName };
+    }
+  }
 
   // The player's DI User ID: on the chat (list / detail), else on the customer object the messages carry,
   // else from the chat detail (one more request, only when it was not read above).
@@ -587,6 +636,7 @@ export async function readOne(
     for (const x of typed) if (x.sender === 'agent') for (const id of actorIds(x.m).slice(0, 1)) counts.set(id, (counts.get(id) ?? 0) + 1);
     agentId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
   }
+  if (!agentId && meta.sibling && opts.skipUnassigned) throw new SkipChat('bot-only chat (never assigned to an agent)');
 
   // Agent name: cache, session, assignment notice, a message by the agent, then /users/{id}.
   let agentName = agentId ? names.get(agentId) ?? learned.get(agentId) ?? '' : WORKFLOW_BOT_NAME;
@@ -859,6 +909,74 @@ export async function autoBackfillIfDue(db: D1Database, now = Date.now()): Promi
     startedAt: new Date(now).toISOString(),
   };
   await saveBackfillStatement(db, job).run();
+}
+
+const EARLIER_SCAN_KEY = 'earlier_chats_scan';
+/**
+ * One pass over the players of the last 8 days: ICX lists only each player's latest chat, so their earlier
+ * chats were never read. Each player's history (newest first, back 8 days) shows those chats; any not stored
+ * is queued as a missing chat. ~15 players a minute (1–3 requests each), within the request budget.
+ */
+async function earlierChatsScanStep(db: D1Database, client: IcxClient, now: number, logError: LogError) {
+  const r = await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(EARLIER_SCAN_KEY).first<{ value: string }>();
+  if (!r) return;
+  let st: { cursor: string; since: number; found: number; players: number };
+  try {
+    st = JSON.parse(r.value);
+  } catch {
+    st = { cursor: '', since: 0, found: 0, players: 0 };
+  }
+  if (!st.since) st = { cursor: '', since: now - 8 * 86_400_000, found: 0, players: 0 };
+  const { results } = await db
+    .prepare(
+      `SELECT json_extract(meta_json, '$.customerId') AS cid, session_id AS sid, workspace_key AS ws, MAX(activity_ms) AS act
+         FROM icx_queue WHERE activity_ms >= ?1 AND COALESCE(json_extract(meta_json, '$.customerId'), '') > ?2
+        GROUP BY cid ORDER BY cid LIMIT 15`,
+    )
+    .bind(st.since, st.cursor)
+    .all<{ cid: string; sid: string; ws: string; act: number }>();
+  if (results.length === 0) {
+    await db.prepare(`DELETE FROM icx_state WHERE key = ?1`).bind(EARLIER_SCAN_KEY).run();
+    return;
+  }
+  const stmts: D1PreparedStatement[] = [];
+  for (const p of results) {
+    const found = new Map<string, number>();
+    try {
+      for (let page = 0; page < 6; page++) {
+        const batch = await client.historyPage(p.sid, p.cid, page * HISTORY_PAGE_SIZE);
+        let oldest = Infinity;
+        for (const m of batch) {
+          const t = extractTime(m) ?? 0;
+          oldest = Math.min(oldest, t);
+          const sid = messageSessionId(m);
+          if (sid && sid !== p.sid && t >= st.since && t > (found.get(sid) ?? 0)) found.set(sid, t);
+        }
+        if (batch.length < HISTORY_PAGE_SIZE || oldest < st.since) break;
+      }
+    } catch (e) {
+      if (e instanceof IcxError && e.kind === 'budget') break; // next minute
+      logError(e instanceof IcxError ? e.kind : 'history', (e as Error).message, p.sid, p.ws);
+    }
+    st.cursor = p.cid;
+    st.players++;
+    for (const [sid, act] of found) {
+      stmts.push(
+        db
+          .prepare(
+            `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, low_priority)
+             SELECT ?1, ?2, ?3, ?4, 1 WHERE NOT EXISTS (SELECT 1 FROM chat_sessions WHERE source = 'icx' AND external_chat_id = ?1)
+             ON CONFLICT(session_id) DO NOTHING`,
+          )
+          .bind(sid, p.ws, act, JSON.stringify({ customerId: p.cid, sibling: true })),
+      );
+    }
+  }
+  if (stmts.length) {
+    const res = await db.batch(stmts);
+    st.found += res.reduce((k, x) => k + (x.meta.changes ? 1 : 0), 0);
+  }
+  await db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES (?1, ?2)`).bind(EARLIER_SCAN_KEY, JSON.stringify(st)).run();
 }
 
 const PLAYER_SCAN_KEY = 'player_id_scan';
