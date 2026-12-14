@@ -118,6 +118,35 @@ export async function probeConnection(env: Env, opts: { fetch?: FetchFn } = {}):
           pf['history: different chat ids'] = `${ids.size} (${[...ids.entries()].map(([k, n]) => `${k.slice(0, 8)}…${k === id ? ' (this chat)' : ''}: ${n}`).join(', ')})`;
           pf['history: chat-like field names'] = Object.entries(keyHits).map(([k, n]) => `${k} (${n})`).join(', ') || '(none)';
           if (times.length) pf['history: time span'] = `${new Date(Math.min(...times)).toISOString().slice(0, 16)} → ${new Date(Math.max(...times)).toISOString().slice(0, 16)}`;
+          // Other ways to reach a player's earlier chats (ICX lists only "is_last_session" chats).
+          const tryList = async (label: string, extra: string) => {
+            try {
+              const out = await client.get(
+                `/chat-sessions/list?limit=50&offset=0&workspace_id=${encodeURIComponent(ws.id)}&sort_name=last_message_at&sort_by=DESC${extra}`,
+                'list',
+              );
+              const arr = (Array.isArray((out as { data?: { data?: unknown[] } })?.data?.data) ? (out as { data: { data: unknown[] } }).data.data : []) as Record<string, unknown>[];
+              const last = arr.filter((x) => x.is_last_session === true).length;
+              const notLast = arr.filter((x) => x.is_last_session === false).length;
+              const mine = arr.filter((x) => (x.customer as { id?: string } | undefined)?.id === custId || x.from_user_id === custId).length;
+              pf[`try ${label}`] = `${arr.length} chats (latest-of-player ${last}, earlier ${notLast}${custId ? `, this player ${mine}` : ''})`;
+            } catch (e) {
+              pf[`try ${label}`] = `error: ${(e as Error).message.slice(0, 120)}`;
+            }
+          };
+          await tryList('list (as now)', '&is_mentioned=false&is_banned=false');
+          await tryList('list is_last_session=false', '&is_last_session=false');
+          await tryList('list is_last_session=all', '&is_last_session=all');
+          await tryList('list of this player', `&customer_id=${encodeURIComponent(custId)}`);
+          await tryList('list of this player (from_user_id)', `&from_user_id=${encodeURIComponent(custId)}`);
+          try {
+            const out = await client.get(`/messages/conversation/customer?limit=50&offset=0&customer_id=${encodeURIComponent(custId)}&order=desc`, 'history');
+            const arr = (Array.isArray((out as { data?: unknown[] })?.data) ? (out as { data: unknown[] }).data : Array.isArray((out as { data?: { data?: unknown[] } })?.data?.data) ? (out as { data: { data: unknown[] } }).data.data : []) as unknown[];
+            const sids = new Set(arr.map((m) => messageSessionId(m)).filter(Boolean));
+            pf['try history without chat id'] = `${arr.length} messages, ${sids.size} different chats`;
+          } catch (e) {
+            pf['try history without chat id'] = `error: ${(e as Error).message.slice(0, 120)}`;
+          }
           // The list item for the same player: their number of chats ICX shows elsewhere, if any.
           for (const k of ['total_sessions', 'session_count', 'sessions_count', 'conversation_count', 'total_conversations']) {
             const v = (first as Record<string, unknown>)[k];
