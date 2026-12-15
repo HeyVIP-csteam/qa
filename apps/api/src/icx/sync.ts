@@ -556,10 +556,16 @@ export async function readOne(
   // The player's whole history (one request, newest 50 messages) shows them: those of the last 8 days are
   // noted, to be read too.
   if (opts.siblings && customerId) {
-    const since = (opts.now ?? Date.now()) - 8 * 86_400_000;
-    let hist: unknown[] = [];
+    const since = (opts.now ?? Date.now()) - EARLIER_WINDOW_DAYS * 86_400_000;
+    const hist: unknown[] = [];
     try {
-      hist = await client.customerHistoryPage(customerId, 0);
+      // Up to 3 pages (150 messages), until the history is older than the window.
+      for (let page = 0; page < 3; page++) {
+        const b = await client.customerHistoryPage(customerId, page * HISTORY_PAGE_SIZE);
+        hist.push(...b);
+        const oldest = Math.min(...b.map((m) => extractTime(m) ?? Infinity));
+        if (b.length < HISTORY_PAGE_SIZE || oldest < since) break;
+      }
     } catch (e) {
       if (e instanceof IcxError && e.kind === 'budget') throw e;
     }
@@ -892,7 +898,7 @@ export async function autoBackfillIfDue(db: D1Database, now = Date.now()): Promi
   if (await getBackfill(db)) return; // one is running
   const off = BUSINESS_UTC_OFFSET_HOURS * 3_600_000;
   const today = new Date(now + off).toISOString().slice(0, 10);
-  const from = new Date(now + off - 7 * 86_400_000).toISOString().slice(0, 10);
+  const from = new Date(now + off - 14 * 86_400_000).toISOString().slice(0, 10);
   const { results } = await db
     .prepare(
       `SELECT c.date, SUM(c.agent) AS icx,
@@ -919,6 +925,8 @@ export async function autoBackfillIfDue(db: D1Database, now = Date.now()): Promi
 }
 
 const EARLIER_SCAN_KEY = 'earlier_chats_scan';
+/** How far back a player's earlier chats are looked for while reading (days). */
+const EARLIER_WINDOW_DAYS = 14;
 /**
  * One pass over the players of the last 8 days: ICX lists only each player's latest chat, so their earlier
  * chats were never read. Each player's history (newest first, back 8 days) shows those chats; any not stored
@@ -933,12 +941,17 @@ async function earlierChatsScanStep(db: D1Database, client: IcxClient, now: numb
   } catch {
     st = { cursor: '', since: 0, found: 0, players: 0 };
   }
-  if (!st.since) st = { cursor: '', since: now - 8 * 86_400_000, found: 0, players: 0 };
+  if (!st.since) {
+    // From the first day read (or 31 days back at most): every day the reading check counts.
+    const first = await db.prepare(`SELECT MIN(conversation_date) AS d FROM chat_sessions WHERE source = 'icx'`).first<{ d: string | null }>();
+    const fromFirst = first?.d ? Date.parse(`${first.d}T00:00:00Z`) - 8 * 3_600_000 : now - EARLIER_WINDOW_DAYS * 86_400_000;
+    st = { cursor: '', since: Math.max(fromFirst, now - 31 * 86_400_000), found: 0, players: 0 };
+  }
   const { results } = await db
     .prepare(
       `SELECT json_extract(meta_json, '$.customerId') AS cid, session_id AS sid, workspace_key AS ws, MAX(activity_ms) AS act
          FROM icx_queue WHERE activity_ms >= ?1 AND COALESCE(json_extract(meta_json, '$.customerId'), '') > ?2
-        GROUP BY cid ORDER BY cid LIMIT 15`,
+        GROUP BY cid ORDER BY cid LIMIT 25`,
     )
     .bind(st.since, st.cursor)
     .all<{ cid: string; sid: string; ws: string; act: number }>();
@@ -950,7 +963,7 @@ async function earlierChatsScanStep(db: D1Database, client: IcxClient, now: numb
   for (const p of results) {
     const found = new Map<string, number>();
     try {
-      for (let page = 0; page < 6; page++) {
+      for (let page = 0; page < 10; page++) {
         const batch = await client.customerHistoryPage(p.cid, page * HISTORY_PAGE_SIZE);
         let oldest = Infinity;
         for (const m of batch) {

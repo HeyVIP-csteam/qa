@@ -590,5 +590,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- The players' earlier chats are found in their whole history (asked without a chat id); the scan starts again.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('earlier_chats_scan', '{}')"
     ]
+  },
+  {
+    "name": "0073_earlier_chats_full_window.sql",
+    "queries": [
+      "-- Earlier chats of players: looked for over every day the reading check counts (from the first day read, up to\n-- 31 days), with deeper history. The scan and the automatic missing-chat search start again now.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('earlier_chats_scan', '{}')",
+      "DELETE FROM icx_state WHERE key = 'auto_backfill_at'"
+    ]
   }
 ];
