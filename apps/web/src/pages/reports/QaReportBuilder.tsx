@@ -156,6 +156,7 @@ export function QaReportBuilder() {
 
   const opts: ReportOptions = { kind, sections, initialTeam: team, lang, origin: window.location.origin };
   const html = useMemo(() => (data ? buildHtml(data, opts) : ''), [data, kind, sections.join(), team, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const version = useMemo(() => Math.random().toString(36).slice(2), [html]);
 
   function download() {
     if (!data) return;
@@ -268,7 +269,17 @@ export function QaReportBuilder() {
         )}
         {loading && <div className="absolute right-7 top-7 z-10 rounded-md bg-white/90 px-3 py-1.5 text-xs text-slate-600 shadow">Working out the report…</div>}
         {html ? (
-          <iframe ref={frame} title="Report preview" srcDoc={html} className="h-full w-full rounded-xl border border-slate-200 bg-white" sandbox="allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox" />
+          // A fresh page for every version: the report is sent to /report-preview, whose own rules let its scripts run
+          // (the app's rules do not allow scripts written into the page).
+          <iframe
+            key={version}
+            ref={frame}
+            title="Report preview"
+            src="/report-preview"
+            onLoad={() => frame.current?.contentWindow?.postMessage({ type: 'qa-report-html', html }, '*')}
+            className="h-full w-full rounded-xl border border-slate-200 bg-white"
+            sandbox="allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox"
+          />
         ) : (
           !error && <div className="flex h-full items-center justify-center text-sm text-slate-500">Working out the report…</div>
         )}

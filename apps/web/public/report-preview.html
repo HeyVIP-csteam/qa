@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Report preview</title>
+<script>
+// Preview of the QA mistake report (QA Reports → QA mistake report). The page sends the finished report HTML;
+// it is shown here, on a page whose own rules allow the report's built-in scripts (the app itself does not).
+(function () {
+  window.addEventListener('message', function (e) {
+    if (e.source !== window.parent || !e.data || e.data.type !== 'qa-report-html' || typeof e.data.html !== 'string') return;
+    var doc = new DOMParser().parseFromString(e.data.html, 'text/html');
+    document.title = doc.title;
+    document.documentElement.lang = doc.documentElement.lang;
+    document.head.innerHTML = doc.head.innerHTML;
+    document.body.innerHTML = '';
+    for (var i = 0; i < doc.body.attributes.length; i++) document.body.setAttribute(doc.body.attributes[i].name, doc.body.attributes[i].value);
+    // Scripts parsed this way do not run: add each again, in order.
+    Array.prototype.forEach.call(doc.body.childNodes, function (n) {
+      if (n.nodeName === 'SCRIPT' && n.type !== 'application/json') {
+        var s = document.createElement('script');
+        s.textContent = n.textContent;
+        document.body.appendChild(s);
+      } else document.body.appendChild(document.importNode(n, true));
+    });
+  });
+})();
+</script>
+</head><body style="margin:0;font:13px system-ui;color:#64748b"><p style="padding:24px">Working out the report…</p></body></html>
