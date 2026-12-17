@@ -109,7 +109,7 @@ export function ReadingPopup() {
               await new Promise((ok) => setTimeout(ok, 4000)); // another run is busy: wait for it
               continue;
             }
-            setError(r.reason === 'no_account' ? 'Save the Genie account first.' : r.reason === 'usage_paused' ? 'Paused: the daily free allowance is nearly used.' : `Not read (${r.reason}).`);
+            setError(r.reason === 'no_account' ? 'Save the Genie account first.' : r.reason === 'usage_paused' ? 'Paused: the daily free allowance is nearly used.' : r.reason === 'rate_paused' ? 'Paused: ICX asked us to slow down. It resumes in a few minutes.' : `Not read (${r.reason}).`);
             break;
           }
           readInRun.current += r.stored + r.replaced;

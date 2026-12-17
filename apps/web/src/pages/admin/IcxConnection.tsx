@@ -115,6 +115,7 @@ const REASONS: Record<string, string> = {
   no_account: 'Set the Genie account first.',
   usage_paused: "Paused: today's free database write allowance is nearly used. It resumes after the daily reset (08:00 Taipei).",
   not_configured: 'The server secrets PASSWORD_PEPPER / CUSTOMER_ID_SALT are missing in Cloudflare.',
+  rate_paused: 'Paused: ICX asked us to slow down (too many requests). Reading resumes by itself in a few minutes.',
 };
 
 /** A trigger call within the last 3 minutes means the scheduled Worker is running. */

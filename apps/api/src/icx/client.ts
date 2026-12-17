@@ -23,6 +23,9 @@ export class IcxError extends Error {
 
 /** After a failed sign-in, automatic runs wait this long before trying again (protects the Genie account from lock-out). */
 export const LOGIN_BACKOFF_MS = 15 * 60_000;
+/** Pause after ICX answers 429 (too many requests) without a Retry-After header. */
+export const RATE_PAUSE_MS = 5 * 60_000;
+export const RATE_PAUSE_KEY = 'icx_rate_paused_until';
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -44,11 +47,22 @@ export class IcxClient {
   private async raw(url: string, init: RequestInit, kind: IcxError['kind']): Promise<Response> {
     if (this.requests >= (this.opts.maxRequests ?? MAX_ICX_REQUESTS_PER_RUN)) throw new IcxError('budget', 'request budget for this run used up');
     this.requests++;
+    let res: Response;
     try {
-      return await this.fetchFn(url, init);
+      res = await this.fetchFn(url, init);
     } catch (e) {
       throw new IcxError(kind === 'login' ? 'login' : 'network', `cannot reach ICX: ${(e as Error).message}`.slice(0, 300));
     }
+    if (res.status === 429) {
+      // ICX asks us to slow down: stop this run and pause all reading for a while (Retry-After, else 5 minutes).
+      const after = Number(res.headers.get('Retry-After'));
+      const ms = Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 60 * 60_000) : RATE_PAUSE_MS;
+      const until = Date.now() + ms;
+      await this.db.batch([setStateStmt(this.db, RATE_PAUSE_KEY, String(until))]);
+      this.requests = Number.MAX_SAFE_INTEGER;
+      throw new IcxError('budget', `ICX asked to slow down (HTTP 429); reading paused until ${new Date(until).toISOString()}`, 429);
+    }
+    return res;
   }
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {

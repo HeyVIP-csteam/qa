@@ -17,7 +17,7 @@ import type { Env } from '../env';
 import { prepareSession, storeSessions, MAX_MESSAGE_LENGTH, type PreparedSession } from '../ingest/core';
 import { fillDetailsStatement, replaceStoredChat } from './replace';
 import { UsageGuard } from '../usage/guard';
-import { IcxClient, IcxError, type FetchFn } from './client';
+import { IcxClient, IcxError, RATE_PAUSE_KEY, type FetchFn } from './client';
 import {
   HISTORY_MAX_PAGES,
   HISTORY_PAGE_SIZE,
@@ -29,6 +29,8 @@ import {
   getReaderConfig,
   type ReaderConfig,
   type Workspace,
+  MAX_ICX_REQUESTS_PER_RUN,
+  QUIET_ICX_REQUESTS_PER_RUN,
 } from './config';
 import {
   activityMs,
@@ -82,7 +84,7 @@ export interface QueueMeta {
 
 export interface RunResult {
   ran: boolean;
-  reason?: 'disabled' | 'locked' | 'no_account' | 'usage_paused' | 'not_configured';
+  reason?: 'disabled' | 'locked' | 'no_account' | 'usage_paused' | 'not_configured' | 'rate_paused';
   workspace?: string;
   listed: number;
   queued: number;
@@ -147,7 +149,24 @@ export async function runSync(env: Env, opts: { fetch?: FetchFn; now?: number; m
   if (!lock.meta.changes) return { ...out, reason: 'locked' };
 
   out.ran = true;
-  const client = new IcxClient(db, env.PASSWORD_PEPPER, { fetch: opts.fetch });
+  // ICX said "too many requests": wait out the pause before asking again.
+  const pausedUntil = Number((await db.prepare(`SELECT value FROM icx_state WHERE key = ?1`).bind(RATE_PAUSE_KEY).first<{ value: string }>())?.value ?? 0);
+  if (pausedUntil > now) {
+    await db.prepare(`UPDATE icx_state SET value = '0' WHERE key = ?1`).bind(STATE_KEYS.lock).run();
+    return { ...out, ran: false, reason: 'rate_paused' };
+  }
+  // Full speed only while catching up; afterwards half the requests a minute.
+  const catchUp = await db
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM icx_queue WHERE status = 'pending' AND low_priority <= 1)
+            + (SELECT COUNT(*) FROM icx_state WHERE key IN (?1, ?2, ?3)) AS n`,
+    )
+    .bind(BACKFILL_KEY, EARLIER_SCAN_KEY, PLAYER_SCAN_KEY)
+    .first<{ n: number }>();
+  const client = new IcxClient(db, env.PASSWORD_PEPPER, {
+    fetch: opts.fetch,
+    maxRequests: (catchUp?.n ?? 0) > 0 ? MAX_ICX_REQUESTS_PER_RUN : QUIET_ICX_REQUESTS_PER_RUN,
+  });
   const finalStmts: D1PreparedStatement[] = [];
   const logError = (kind: string, reason: string, sessionId: string | null = null, ws: string | null = null) => {
     out.errors.push(`${kind}: ${reason}`);
@@ -942,10 +961,10 @@ async function earlierChatsScanStep(db: D1Database, client: IcxClient, now: numb
     st = { cursor: '', since: 0, found: 0, players: 0 };
   }
   if (!st.since) {
-    // From the first day read (or 31 days back at most): every day the reading check counts.
+    // From the first day read (or 14 days back at most): every day the reading check counts.
     const first = await db.prepare(`SELECT MIN(conversation_date) AS d FROM chat_sessions WHERE source = 'icx'`).first<{ d: string | null }>();
     const fromFirst = first?.d ? Date.parse(`${first.d}T00:00:00Z`) - 8 * 3_600_000 : now - EARLIER_WINDOW_DAYS * 86_400_000;
-    st = { cursor: '', since: Math.max(fromFirst, now - 31 * 86_400_000), found: 0, players: 0 };
+    st = { cursor: '', since: Math.max(fromFirst, now - EARLIER_WINDOW_DAYS * 86_400_000), found: 0, players: 0 };
   }
   const { results } = await db
     .prepare(

@@ -9,6 +9,8 @@ export const DEFAULT_CHAT_LINK = `${ICX_WEB_ORIGIN}/workspaces/{workspaceId}/hel
 
 /** Free plan: at most 50 outbound requests per invocation. The reader stays well under that. */
 export const MAX_ICX_REQUESTS_PER_RUN = 60;
+/** Requests per run once there is nothing to catch up (no new or missing chats waiting, no backfill). */
+export const QUIET_ICX_REQUESTS_PER_RUN = 30;
 export const LIST_PAGE_SIZE = 100;
 export const HISTORY_PAGE_SIZE = 50;
 /** 20 pages x 50 = 1,000 messages; longer chats are stored up to this point and flagged. */
