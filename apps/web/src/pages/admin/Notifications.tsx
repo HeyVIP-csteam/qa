@@ -18,6 +18,7 @@ interface Target {
   tgChatId: string | null;
   sheetId: string | null;
   sheetEnabled: boolean;
+  tags: string | null;
   topics: { brand: string; threadId: string }[];
 }
 interface Data {
@@ -416,6 +417,7 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
   const [chat, setChat] = useState(t.tgChatId ?? '');
   const [sheet, setSheet] = useState(t.sheetId ? `https://docs.google.com/spreadsheets/d/${t.sheetId}` : '');
   const [sheetOn, setSheetOn] = useState(t.sheetEnabled);
+  const [tags, setTags] = useState(t.tags ?? '');
   const known = [...new Set([...brands, ...t.topics.map((x) => x.brand)])];
   const [topics, setTopics] = useState<Record<string, string>>(Object.fromEntries(t.topics.map((x) => [x.brand, x.threadId])));
   const [extra, setExtra] = useState('');
@@ -433,6 +435,7 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
         method: 'PUT',
         json: {
           tgChatId: chat.trim(),
+          tags: tags.trim(),
           sheet: sheet.trim(),
           sheetEnabled: sheetOn,
           topics: Object.entries(topics)
@@ -474,6 +477,9 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
       </div>
       <Field label="Telegram group ID" hint="Starts with -100… (Find groups and topics shows it). Leave empty if these agents have no group: its mistakes then only go to the Sheet.">
         <Input value={chat} onChange={(e) => setChat(e.target.value)} placeholder="-1001234567890" />
+      </Field>
+      <Field label="People to tag" hint="Put in the message where {tags} is (Telegram message), e.g. @ivenlim4577 @abdullahpkr202. Different for each group.">
+        <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="@name1 @name2" />
       </Field>
       <div className="space-y-1.5">
         <div className="text-sm font-medium text-slate-800">Topic of each brand</div>
@@ -549,8 +555,9 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
 /** Telegram HTML shown roughly as Telegram shows it (only its own tags; everything else as text). */
 function previewHtml(template: string, placeholders: { key: string }[]) {
   const example: Record<string, string> = {
+    tags: '@reviewer1 @reviewer2',
     severity: 'Minor',
-    date: '2026-12-17',
+    date: '17-12-2026',
     agent: 'Example Agent',
     icx_name: 'Example',
     team: 'CX',

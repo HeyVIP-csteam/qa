@@ -65,7 +65,7 @@ beforeAll(async () => {
     env.DB.prepare(
       `INSERT OR IGNORE INTO sop_rules (id, rule_code, version_id, stable_key, title, sop_defined, category, default_severity, status) VALUES ('r-nt', 'SOP-F1-008', NULL, 'r-nt', 'Later replies within 3 minutes', 0, 'other', 'minor', 'candidate')`,
     ),
-    env.DB.prepare(`UPDATE notify_targets SET tg_chat_id = '-1001234567', sheet_id = ?1, sheet_enabled = 1 WHERE id = 'INR:internal'`).bind(SHEET),
+    env.DB.prepare(`UPDATE notify_targets SET tg_chat_id = '-1001234567', sheet_id = ?1, sheet_enabled = 1, tags = '@lead1 @lead2' WHERE id = 'INR:internal'`).bind(SHEET),
     env.DB.prepare(`INSERT INTO notify_topics (target_id, brand, thread_id) VALUES ('INR:internal', 'crickex', '42')`),
     env.DB.prepare(`INSERT INTO notify_settings (key, value) VALUES ('enabled', '1')`),
     env.DB.prepare(`INSERT INTO notify_settings (key, value) VALUES ('tg_token', ?1)`).bind(await sealJson(env.PASSWORD_PEPPER, { token: '123456:ABC' })),
@@ -120,6 +120,8 @@ describe('mistake notifications', () => {
     expect(text).toContain('Real Person');
     expect(text).toContain('Late Reply');
     expect(text).toContain('https://prnt.sc/abc');
+    expect(text).toContain('@lead1 @lead2');
+    expect(text).toContain('01-12-2026');
     const put = svc.calls.find((c) => c.method === 'PUT')!;
     expect(decodeURIComponent(put.url)).toContain("'Dec'!A4:H4");
     const row = (put.body as { values: string[][] }).values[0]!;

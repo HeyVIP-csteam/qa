@@ -27,7 +27,7 @@ notifyRoutes.get('/', async (c) => {
     (await db.prepare(`SELECT key, value FROM notify_settings WHERE key IN ('tg_bot', 'google_email')`).all<{ key: string; value: string }>()).results.map((r) => [r.key, r.value]),
   );
   const [targets, topics, brands, subjects, recent] = await db.batch([
-    db.prepare(`SELECT id, workspace, team_type AS teamType, tg_chat_id AS tgChatId, sheet_id AS sheetId, sheet_enabled AS sheetEnabled FROM notify_targets ORDER BY workspace, team_type`),
+    db.prepare(`SELECT id, workspace, team_type AS teamType, tg_chat_id AS tgChatId, sheet_id AS sheetId, sheet_enabled AS sheetEnabled, tags FROM notify_targets ORDER BY workspace, team_type`),
     db.prepare(`SELECT target_id AS targetId, brand, thread_id AS threadId FROM notify_topics ORDER BY brand`),
     // Brands seen in the last 30 days, per currency (the topics to set).
     db.prepare(
@@ -168,6 +168,8 @@ const targetInput = z.object({
   tgChatId: z.string().trim().regex(/^-?\d{5,20}$/, 'a Telegram group ID looks like -1001234567890').or(z.literal('')).optional(),
   sheet: z.string().trim().max(300).optional(),
   sheetEnabled: z.boolean().optional(),
+  /** People tagged in this group's messages ({tags}), e.g. "@name1 @name2". */
+  tags: z.string().trim().max(500).optional(),
   topics: z.array(z.object({ brand: z.string().trim().min(1).max(100), threadId: z.string().trim().regex(/^\d{1,12}$/, 'a topic ID is a number') })).max(100).optional(),
 });
 
@@ -184,7 +186,7 @@ notifyRoutes.put('/targets/:id', async (c) => {
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `UPDATE notify_targets SET tg_chat_id = CASE WHEN ?2 = 1 THEN ?3 ELSE tg_chat_id END, sheet_id = CASE WHEN ?4 = 1 THEN ?5 ELSE sheet_id END,
-              sheet_enabled = COALESCE(?6, sheet_enabled), updated_at = ?7 WHERE id = ?1`,
+              sheet_enabled = COALESCE(?6, sheet_enabled), updated_at = ?7, tags = CASE WHEN ?8 = 1 THEN ?9 ELSE tags END WHERE id = ?1`,
     ).bind(
       id,
       input.tgChatId !== undefined ? 1 : 0,
@@ -193,6 +195,8 @@ notifyRoutes.put('/targets/:id', async (c) => {
       sheetId ?? null,
       input.sheetEnabled === undefined ? null : input.sheetEnabled ? 1 : 0,
       new Date().toISOString(),
+      input.tags !== undefined ? 1 : 0,
+      input.tags || null,
     ),
   ];
   if (input.topics) {
@@ -291,10 +295,10 @@ notifyRoutes.put('/template', async (c) => {
 notifyRoutes.post('/template/preview', async (c) => {
   const { template, targetId } = await body(c, z.object({ template: z.string().max(3000), targetId: z.string().max(40) }));
   const s = await loadSettings(c.env.DB, c.env.PASSWORD_PEPPER);
-  const t = await c.env.DB.prepare(`SELECT tg_chat_id FROM notify_targets WHERE id = ?1`).bind(targetId).first<{ tg_chat_id: string | null }>();
+  const t = await c.env.DB.prepare(`SELECT tg_chat_id, tags FROM notify_targets WHERE id = ?1`).bind(targetId).first<{ tg_chat_id: string | null; tags: string | null }>();
   if (!s.tgToken || !t?.tg_chat_id) throw new HttpError(422, 'TELEGRAM_NOT_SET');
   try {
-    await new Telegram(s.tgToken).sendMessage(t.tg_chat_id, null, renderMessage(template.trim() || DEFAULT_TEMPLATE, EXAMPLE));
+    await new Telegram(s.tgToken).sendMessage(t.tg_chat_id, null, renderMessage(template.trim() || DEFAULT_TEMPLATE, { ...EXAMPLE, tags: t.tags ?? '' }));
   } catch (e) {
     throw new HttpError(422, 'TELEGRAM_FAILED', (e as Error).message);
   }
@@ -302,8 +306,9 @@ notifyRoutes.post('/template/preview', async (c) => {
 });
 
 const EXAMPLE: Record<string, string> = {
+  tags: '@reviewer1 @reviewer2',
   severity: 'Minor',
-  date: '2026-12-17',
+  date: '17-12-2026',
   agent: 'Example Agent',
   icx_name: 'Example',
   team: 'CX',

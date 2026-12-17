@@ -645,5 +645,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- Internal / Outsource is set per agent (Agents & Teams → Edit), not per team: a confirmed mistake goes to the\n-- Telegram group (and Sheet) of its agent's currency and type. Every agent starts \"Not set\"; the team setting\n-- is no longer used.\nALTER TABLE agents ADD COLUMN agent_type TEXT CHECK (agent_type IN ('internal', 'outsource'))",
       "UPDATE teams SET team_type = NULL"
     ]
+  },
+  {
+    "name": "0080_notify_tags.sql",
+    "queries": [
+      "-- People to tag in each group's message ({tags}), e.g. \"@ivenlim4577 @abdullahpkr202\": different per group.\nALTER TABLE notify_targets ADD COLUMN tags TEXT;"
+    ]
   }
 ];

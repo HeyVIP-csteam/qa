@@ -108,7 +108,8 @@ export async function fieldsOf(db: D1Database, d: Detail, origin: string | null)
   const remark = [d.reason, d.confirmComment ? `Note: ${d.confirmComment}` : ''].filter(Boolean).join('\n');
   return {
     severity: SEV[d.humanSeverity ?? d.severity] ?? d.severity,
-    date: d.date,
+    date: `${d.date.slice(8, 10)}-${d.date.slice(5, 7)}-${d.date.slice(0, 4)}`,
+    date_iso: d.date,
     agent: d.realName?.trim() || d.agentName,
     icx_name: d.agentName,
     team: d.teamName ?? '—',
@@ -127,7 +128,7 @@ export async function fieldsOf(db: D1Database, d: Detail, origin: string | null)
 }
 
 export function renderMessage(template: string, v: Record<string, string>): string {
-  const html = template.replace(/\{([a-z_]+)\}/g, (m, k: string) => (k in v ? escHtml(v[k] || '—') : m));
+  const html = template.replace(/\{([a-z_]+)\}/g, (m, k: string) => (k in v ? escHtml(v[k] || (k === 'tags' ? '' : '—')) : m));
   return html.length > 4000 ? `${html.slice(0, 3990)}…` : html;
 }
 
@@ -168,7 +169,7 @@ function rowValues(cols: (Field | null)[], v: Record<string, string>): string[] 
   return cols.map((f) => {
     switch (f) {
       case 'date':
-        return v.date!;
+        return v.date_iso!;
       case 'name':
         return text(v.agent!);
       case 'subject':
@@ -270,7 +271,8 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
     const notes: string[] = [];
     if (post.tg_message_id && post.tg_chat_id && s.tgToken) {
       const tg = new Telegram(s.tgToken, opts.fetch);
-      const v = await fieldsOf(db, d, s.origin);
+      const tags = await db.prepare(`SELECT tags FROM notify_targets WHERE id = ?1`).bind(post.target_id ?? '').first<{ tags: string | null }>();
+      const v = { ...(await fieldsOf(db, d, s.origin)), tags: tags?.tags ?? '' };
       await tg.editMessage(post.tg_chat_id, post.tg_message_id, withdrawnMessage(renderMessage(s.template, v), d.decidedBy, d.decisionComment));
       notes.push('Telegram: marked WITHDRAWN');
     }
@@ -285,11 +287,11 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
   const ws = d.teamWorkspace ?? d.workspace;
   if (!d.teamType) return { state: 'skipped', note: `agent "${d.realName?.trim() || d.agentName}" has no Internal / Outsource type (Agents & Teams → Edit)` };
   const target = await db
-    .prepare(`SELECT id, tg_chat_id, sheet_id, sheet_enabled FROM notify_targets WHERE workspace = ?1 AND team_type = ?2`)
+    .prepare(`SELECT id, tg_chat_id, sheet_id, sheet_enabled, tags FROM notify_targets WHERE workspace = ?1 AND team_type = ?2`)
     .bind(ws ?? '', d.teamType)
-    .first<{ id: string; tg_chat_id: string | null; sheet_id: string | null; sheet_enabled: number }>();
+    .first<{ id: string; tg_chat_id: string | null; sheet_id: string | null; sheet_enabled: number; tags: string | null }>();
   if (!target) return { state: 'skipped', note: `no destination for ${ws ?? '?'} ${d.teamType}` };
-  const v = await fieldsOf(db, d, s.origin);
+  const v = { ...(await fieldsOf(db, d, s.origin)), tags: target.tags ?? '' };
   const notes: string[] = [];
   let did = false;
 

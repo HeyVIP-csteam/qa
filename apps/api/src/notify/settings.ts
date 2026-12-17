@@ -2,21 +2,24 @@ import { openJson, sealJson } from '../icx/secrets';
 import type { ServiceAccountKey } from './sheets';
 
 /** Default Telegram message. Values in {braces} are filled in; Telegram HTML (<b>, <i>, <s>, <a>) may be used. */
-export const DEFAULT_TEMPLATE = `<b>🚨 QA Mistake · {severity}</b>
-<b>Date:</b> {date}
-<b>Agent:</b> {agent}
-<b>Team:</b> {team} ({currency} {team_type})
-<b>Brand:</b> {brand}
-<b>Subject:</b> {subject}
-<b>Rule:</b> {rule}
-<b>Remark:</b> {remark}
-<b>Chat:</b> {chat_link}
-<b>Screenshot:</b> {screenshot}
-<b>Checked by:</b> {pic}`;
+export const DEFAULT_TEMPLATE = `Hi team please review this chat thanks
+{tags}
+
+<b>Brand :</b> {brand}
+<b>Date :</b> {date}
+<b>Agent name:</b> {agent}
+<b>Screenshot Link：</b> {screenshot}
+<b>Chat Link :</b> {chat_link}
+
+<b>Mistake :</b> {subject}
+
+<b>Remark:</b>
+{remark}`;
 
 export const PLACEHOLDERS: { key: string; text: string }[] = [
+  { key: 'tags', text: 'People to tag, set per group (Destinations)' },
   { key: 'severity', text: 'Critical / Major / Minor (the reviewer’s value when changed)' },
-  { key: 'date', text: 'Chat date (GMT+8)' },
+  { key: 'date', text: 'Chat date, DD-MM-YYYY (GMT+8)' },
   { key: 'agent', text: 'Real name (Agents & Teams), else the ICX name' },
   { key: 'icx_name', text: 'Name in ICX' },
   { key: 'team', text: 'Team' },
