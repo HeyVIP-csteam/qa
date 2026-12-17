@@ -67,11 +67,12 @@ orgRoutes.post('/teams', requirePermission('agents.manage'), async (c) => {
   if (await c.env.DB.prepare(`SELECT 1 FROM teams WHERE name = ?1`).bind(input.name).first()) throw new HttpError(409, 'TEAM_NAME_IN_USE');
   const id = crypto.randomUUID();
   await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO teams (id, name, leader_user_id, status) VALUES (?1, ?2, ?3, ?4)`).bind(
+    c.env.DB.prepare(`INSERT INTO teams (id, name, leader_user_id, status, team_type) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(
       id,
       input.name,
       input.leaderUserId ?? null,
       input.status ?? 'active',
+      input.teamType ?? null,
     ),
     auditStatement(c, 'team.created', 'team', id, input),
   ]);

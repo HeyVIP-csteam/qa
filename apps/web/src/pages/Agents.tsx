@@ -99,16 +99,6 @@ export function Agents() {
     }
   }
 
-  async function setTeamType(t: Team, teamType: Team['teamType']) {
-    setTeams((all) => all.map((x) => (x.id === t.id ? { ...x, teamType } : x)));
-    try {
-      await api(`/teams/${t.id}`, { method: 'PATCH', json: { teamType } });
-    } catch (e) {
-      setTeams((all) => all.map((x) => (x.id === t.id ? { ...x, teamType: t.teamType } : x)));
-      setError(errorMessage(e));
-    }
-  }
-
   async function deleteTeam(t: Team) {
     if (
       !(await confirmDialog({
@@ -316,19 +306,10 @@ export function Agents() {
                     </td>
                     <td className="px-3 py-2 text-slate-600">{t.brand ?? '—'}</td>
                     <td className="px-3 py-2">
-                      {manage ? (
-                        <select
-                          className="h-8 rounded-md border border-slate-300 bg-white px-1.5 text-sm"
-                          aria-label={`Internal or Outsource: ${t.name}`}
-                          value={t.teamType ?? ''}
-                          onChange={(e) => void setTeamType(t, (e.target.value || null) as Team['teamType'])}
-                        >
-                          <option value="">Not set</option>
-                          <option value="internal">Internal</option>
-                          <option value="outsource">Outsource</option>
-                        </select>
+                      {t.teamType ? (
+                        <Badge tone={t.teamType === 'internal' ? 'blue' : 'slate'}>{t.teamType === 'internal' ? 'Internal' : 'Outsource'}</Badge>
                       ) : (
-                        <span className="text-slate-600">{t.teamType === 'internal' ? 'Internal' : t.teamType === 'outsource' ? 'Outsource' : '—'}</span>
+                        <span className="text-amber-700">Not set</span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">{t.agentCount ?? t.activeAgents}</td>
@@ -405,22 +386,7 @@ export function Agents() {
                     {(() => {
                       const team = teams.find((t) => t.id === a.teamId);
                       if (!team || a.kind === 'bot') return <span className="text-slate-400">—</span>;
-                      return manage ? (
-                        <select
-                          className={cn(
-                            'h-8 rounded-md border px-1.5 text-sm',
-                            team.teamType ? 'border-slate-300 bg-white text-slate-800' : 'border-amber-300 bg-amber-50 text-amber-800',
-                          )}
-                          value={team.teamType ?? ''}
-                          onChange={(e) => void setTeamType(team, (e.target.value || null) as Team['teamType'])}
-                          aria-label={`Internal or Outsource: team ${team.name}`}
-                          title={`Set for the whole team ${team.name}`}
-                        >
-                          <option value="">Not set</option>
-                          <option value="internal">Internal</option>
-                          <option value="outsource">Outsource</option>
-                        </select>
-                      ) : team.teamType ? (
+                      return team.teamType ? (
                         <Badge tone={team.teamType === 'internal' ? 'blue' : 'slate'}>{team.teamType === 'internal' ? 'Internal' : 'Outsource'}</Badge>
                       ) : (
                         <span className="text-amber-700">Not set</span>
@@ -504,6 +470,7 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
     agentCode: agent?.agentCode ?? '',
     name: agent?.name ?? '',
     realName: agent?.realName ?? '',
+    teamType: (teams.find((t) => t.id === agent?.teamId)?.teamType ?? '') as Team['teamType'] | '',
     teamId: agent?.teamId ?? '',
     supervisorUserId: agent?.supervisorUserId ?? '',
     status: agent?.status ?? 'active',
@@ -519,6 +486,9 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
       const payload = { name: f.name, realName: f.realName.trim() || null, kind: f.kind, teamId: f.teamId || null, supervisorUserId: f.supervisorUserId || null, status: f.status };
       if (agent) await api(`/agents/${agent.id}`, { method: 'PATCH', json: payload });
       else await api('/agents', { json: { ...payload, agentCode: f.agentCode } });
+      // Internal / Outsource belongs to the team: saved on the team chosen above.
+      const team = teams.find((t) => t.id === f.teamId);
+      if (team && (team.teamType ?? '') !== f.teamType) await api(`/teams/${team.id}`, { method: 'PATCH', json: { teamType: f.teamType || null } });
       onSaved();
     } catch (err) {
       setError(errorMessage(err));
@@ -545,7 +515,7 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
           </Select>
         </Field>
         <Field label="Team" hint={agent ? 'Past results stay with the team the agent was in at the time.' : undefined}>
-          <Select value={f.teamId} onChange={(e) => setF({ ...f, teamId: e.target.value })}>
+          <Select value={f.teamId} onChange={(e) => setF({ ...f, teamId: e.target.value, teamType: teams.find((t) => t.id === e.target.value)?.teamType ?? '' })}>
             <option value="">No team</option>
             {teams.map((t) => (
               <option key={t.id} value={t.id}>
@@ -554,6 +524,15 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
             ))}
           </Select>
         </Field>
+        {f.teamId && (
+          <Field label="Internal / Outsource" hint={`Set for the whole team ${teams.find((t) => t.id === f.teamId)?.name ?? ''}: mistakes of Internal and Outsource teams go to different Telegram groups and Sheets.`}>
+            <Select value={f.teamType ?? ''} onChange={(e) => setF({ ...f, teamType: e.target.value as Team['teamType'] | '' })}>
+              <option value="">Not set</option>
+              <option value="internal">Internal</option>
+              <option value="outsource">Outsource</option>
+            </Select>
+          </Field>
+        )}
         <Field label="Supervisor">
           <Select value={f.supervisorUserId} onChange={(e) => setF({ ...f, supervisorUserId: e.target.value })}>
             <option value="">None</option>
@@ -618,7 +597,7 @@ function TeamHistory({ agentId }: { agentId: string }) {
 }
 
 function TeamForm({ team, people, onClose, onSaved }: { team: Team | null; people: Person[]; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: team?.name ?? '', leaderUserId: team?.leaderUserId ?? '', status: team?.status ?? 'active' });
+  const [f, setF] = useState({ name: team?.name ?? '', leaderUserId: team?.leaderUserId ?? '', status: team?.status ?? 'active', teamType: team?.teamType ?? '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
@@ -626,7 +605,7 @@ function TeamForm({ team, people, onClose, onSaved }: { team: Team | null; peopl
     setBusy(true);
     setError(null);
     try {
-      const payload = { name: f.name, leaderUserId: f.leaderUserId || null, status: f.status };
+      const payload = { name: f.name, leaderUserId: f.leaderUserId || null, status: f.status, teamType: f.teamType || null };
       if (team) await api(`/teams/${team.id}`, { method: 'PATCH', json: payload });
       else await api('/teams', { json: payload });
       onSaved();
@@ -650,6 +629,13 @@ function TeamForm({ team, people, onClose, onSaved }: { team: Team | null; peopl
                 {p.name}
               </option>
             ))}
+          </Select>
+        </Field>
+        <Field label="Internal / Outsource" hint="Mistakes of Internal and Outsource teams go to different Telegram groups and Sheets; QA reports can show each.">
+          <Select value={f.teamType} onChange={(e) => setF({ ...f, teamType: e.target.value as NonNullable<Team['teamType']> | '' })}>
+            <option value="">Not set</option>
+            <option value="internal">Internal</option>
+            <option value="outsource">Outsource</option>
           </Select>
         </Field>
         <Field label="Status">
