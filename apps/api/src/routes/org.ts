@@ -214,8 +214,8 @@ orgRoutes.post('/agents', requirePermission('agents.manage'), async (c) => {
   const id = crypto.randomUUID();
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO agents (id, agent_code, name, team_id, supervisor_user_id, status, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
-    ).bind(id, input.agentCode, input.name, input.teamId ?? null, input.supervisorUserId ?? null, input.status ?? 'active', input.kind ?? 'agent'),
+      `INSERT INTO agents (id, agent_code, name, team_id, supervisor_user_id, status, kind, real_name) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+    ).bind(id, input.agentCode, input.name, input.teamId ?? null, input.supervisorUserId ?? null, input.status ?? 'active', input.kind ?? 'agent', input.realName || null),
     auditStatement(c, 'agent.created', 'agent', id, input),
   ]);
   return c.json({ id }, 201);

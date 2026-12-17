@@ -126,19 +126,6 @@ export function Agents() {
     }
   }
 
-  async function setRealName(a: Agent, value: string) {
-    const realName = value.trim() || null;
-    if (realName === (a.realName || null)) return true;
-    try {
-      await api(`/agents/${a.id}`, { method: 'PATCH', json: { realName } });
-      setAgents((list) => list.map((x) => (x.id === a.id ? { ...x, realName } : x)));
-      return true;
-    } catch (e) {
-      setError(errorMessage(e));
-      return false;
-    }
-  }
-
   async function setKind(a: Agent, kind: Agent['kind']) {
     try {
       await api(`/agents/${a.id}`, { method: 'PATCH', json: { kind } });
@@ -388,11 +375,7 @@ export function Agents() {
                     {a.name}
                   </td>
                   <td className="px-4 py-2">
-                    {manage && a.kind !== 'bot' ? (
-                      <RealNameInput agent={a} onSave={(v) => setRealName(a, v)} />
-                    ) : (
-                      <span className="text-slate-600">{a.realName || '—'}</span>
-                    )}
+                    <span className={a.realName ? 'text-slate-800' : 'text-slate-400'}>{a.realName || '—'}</span>
                   </td>
                   <td className="px-4 py-2.5 text-slate-600">{a.email ?? '—'}</td>
                   <td className="px-4 py-2.5">
@@ -493,6 +476,7 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
   const [f, setF] = useState({
     agentCode: agent?.agentCode ?? '',
     name: agent?.name ?? '',
+    realName: agent?.realName ?? '',
     teamId: agent?.teamId ?? '',
     supervisorUserId: agent?.supervisorUserId ?? '',
     status: agent?.status ?? 'active',
@@ -505,7 +489,7 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
     setBusy(true);
     setError(null);
     try {
-      const payload = { name: f.name, kind: f.kind, teamId: f.teamId || null, supervisorUserId: f.supervisorUserId || null, status: f.status };
+      const payload = { name: f.name, realName: f.realName.trim() || null, kind: f.kind, teamId: f.teamId || null, supervisorUserId: f.supervisorUserId || null, status: f.status };
       if (agent) await api(`/agents/${agent.id}`, { method: 'PATCH', json: payload });
       else await api('/agents', { json: { ...payload, agentCode: f.agentCode } });
       onSaved();
@@ -523,6 +507,9 @@ function AgentForm({ agent, teams, people, onClose, onSaved }: { agent: Agent | 
         </Field>
         <Field label="Name">
           <Input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        </Field>
+        <Field label="Real name" hint="As in your own records (Google Sheet “CS Name”). Used in mistake notifications, the Sheet and QA reports; empty = the name above.">
+          <Input value={f.realName} maxLength={100} onChange={(e) => setF({ ...f, realName: e.target.value })} placeholder="e.g. Mittana Siva" />
         </Field>
         <Field label="Type" hint="Bot: kept out of QA scores and reports; its chats can still be opened.">
           <Select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as Agent['kind'] })}>
@@ -655,41 +642,5 @@ function TeamForm({ team, people, onClose, onSaved }: { team: Team | null; peopl
         </div>
       </form>
     </Modal>
-  );
-}
-
-/** Real name, edited in place: saved when the field is left or Enter is pressed. */
-function RealNameInput({ agent, onSave }: { agent: Agent; onSave: (v: string) => Promise<boolean> }) {
-  const [v, setV] = useState(agent.realName ?? '');
-  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
-  useEffect(() => setV(agent.realName ?? ''), [agent.realName]);
-  const save = async () => {
-    if (v.trim() === (agent.realName ?? '')) return;
-    setState('saving');
-    const ok = await onSave(v);
-    setState(ok ? 'saved' : 'idle');
-    if (ok) setTimeout(() => setState('idle'), 1500);
-  };
-  return (
-    <div className="flex items-center gap-1.5">
-      <input
-        value={v}
-        onChange={(e) => setV(e.target.value)}
-        onBlur={() => void save()}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          if (e.key === 'Escape') setV(agent.realName ?? '');
-        }}
-        maxLength={100}
-        placeholder="Add real name"
-        aria-label={`Real name of ${agent.name}`}
-        className={cn(
-          'h-8 w-44 rounded-md border px-2 text-sm placeholder:text-slate-400',
-          v ? 'border-slate-300 bg-white' : 'border-dashed border-slate-300 bg-slate-50',
-        )}
-      />
-      {state === 'saving' && <span className="text-xs text-slate-400">Saving…</span>}
-      {state === 'saved' && <span className="text-xs text-emerald-600">Saved</span>}
-    </div>
   );
 }
