@@ -1,25 +1,9 @@
-import {
-  Bell,
-  Check,
-  Copy,
-  FileKey2,
-  Plus,
-  RefreshCw,
-  Send,
-  Trash2,
-} from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
-import {
-  Alert,
-  Badge,
-  Button,
-  Field,
-  Input,
-  PageHeader,
-} from "../../components/ui";
-import { api, errorMessage } from "../../lib/api";
-import { cn } from "../../lib/cn";
+import { Bell, Check, Copy, FileKey2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { Alert, Badge, Button, Field, Input, PageHeader } from '../../components/ui';
+import { api, errorMessage } from '../../lib/api';
+import { cn } from '../../lib/cn';
 
 /**
  * Notifications: where a confirmed mistake is posted. Telegram (one group per currency and team type, a topic
@@ -30,7 +14,7 @@ import { cn } from "../../lib/cn";
 interface Target {
   id: string;
   workspace: string;
-  teamType: "internal" | "outsource";
+  teamType: 'internal' | 'outsource';
   tgChatId: string | null;
   sheetId: string | null;
   sheetEnabled: boolean;
@@ -69,16 +53,19 @@ interface Data {
   }[];
 }
 
-const typeLabel = (t: Target["teamType"]) =>
-  t === "internal" ? "Internal" : "Outsource";
-const card = "rounded-xl border border-slate-200 bg-white p-5 space-y-4";
+const typeLabel = (t: Target['teamType']) => (t === 'internal' ? 'Internal' : 'Outsource');
+const card = 'rounded-xl border border-slate-200 bg-white p-5 space-y-4';
+
+type SectionKey = 'switch' | 'telegram' | 'google' | 'INR:internal' | 'INR:outsource' | 'PKR:internal' | 'PKR:outsource' | 'message' | 'subjects' | 'log';
 
 export function Notifications() {
   const [d, setD] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const sel = (params.get('s') as SectionKey | null) ?? 'switch';
   const load = useCallback(async () => {
     try {
-      setD(await api<Data>("/notify"));
+      setD(await api<Data>('/notify'));
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -86,111 +73,156 @@ export function Notifications() {
   }, []);
   useEffect(() => void load(), [load]);
 
-  if (!d)
-    return (
-      <div className="p-8">
-        {error ? (
-          <Alert>{error}</Alert>
-        ) : (
-          <p className="text-sm text-slate-500">Loading…</p>
-        )}
-      </div>
-    );
+  if (!d) return <div className="p-8">{error ? <Alert>{error}</Alert> : <p className="text-sm text-slate-500">Loading…</p>}</div>;
 
   const setEnabled = async (enabled: boolean) => {
-    await api("/notify/enabled", { method: "PUT", json: { enabled } });
+    await api('/notify/enabled', { method: 'PUT', json: { enabled } });
     await load();
   };
+  const target = (id: string) => d.targets.find((t) => t.id === id);
+  const targetStatus = (t: Target | undefined) => {
+    if (!t) return { text: '—', ok: false };
+    const tg = !!t.tgChatId;
+    const sheet = !t.sheetEnabled || !!t.sheetId;
+    return { text: [tg ? 'Group set' : 'No group', t.sheetEnabled ? (t.sheetId ? 'Sheet set' : 'No Sheet') : ''].filter(Boolean).join(' · '), ok: tg && sheet };
+  };
+  const setRules = d.rules.filter((r) => r.subject).length;
+  const failed = d.recent.filter((r) => r.state === 'failed').length;
+  const items: { key: SectionKey; title: string; text: string; ok?: boolean; group?: string }[] = [
+    { key: 'switch', title: 'On / off', text: d.enabled ? 'On: sending' : 'Off: nothing is sent', ok: d.enabled },
+    { key: 'telegram', title: 'Telegram bot', text: d.telegram.set ? `@${d.telegram.bot}` : 'Not set', ok: d.telegram.set, group: 'Accounts' },
+    { key: 'google', title: 'Google Sheet access', text: d.google.set ? 'Key saved' : 'Not set', ok: d.google.set },
+    ...(['INR:internal', 'INR:outsource', 'PKR:internal', 'PKR:outsource'] as const).map((id, i) => {
+      const t = target(id);
+      const st = targetStatus(t);
+      return { key: id, title: t ? `${t.workspace} · ${typeLabel(t.teamType)}` : id, text: st.text, ok: st.ok, group: i === 0 ? 'Destinations' : undefined };
+    }),
+    { key: 'message', title: 'Telegram message', text: d.template === d.defaultTemplate ? 'Default format' : 'Own format', ok: true, group: 'Content' },
+    { key: 'subjects', title: 'Sheet subject of each rule', text: `${setRules} of ${d.rules.length} set; others suggested`, ok: true },
+    { key: 'log', title: 'Latest notifications', text: failed ? `${failed} failed` : `${d.recent.length} recent`, ok: !failed, group: 'Activity' },
+  ];
+  const current = items.find((x) => x.key === sel) ?? items[0]!;
+  const go = (key: SectionKey) => setParams({ s: key }, { replace: true });
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-8">
-      <PageHeader
-        title="Notifications"
-        description="When a reviewer confirms a mistake it is posted to the team's Telegram group (brand topic) and written to the Internal teams' Google Sheet. Reject it later and the message is marked WITHDRAWN and the row removed."
-      />
-      {error && <Alert>{error}</Alert>}
-
-      <section
-        className={cn(
-          card,
-          "flex items-center justify-between gap-4 space-y-0",
-        )}
-      >
-        <div>
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <Bell className="size-4" /> Send notifications
+    <div className="flex h-full min-h-0">
+      <nav className="w-64 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Notification settings">
+        <div className="px-2 pb-1 text-xs font-semibold text-slate-500">Notifications</div>
+        {items.map((it) => (
+          <div key={it.key}>
+            {it.group && <div className="px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{it.group}</div>}
+            <button
+              type="button"
+              onClick={() => go(it.key)}
+              aria-current={it.key === current.key ? 'page' : undefined}
+              className={cn(
+                'block w-full rounded-lg border px-3 py-2 text-left transition-colors',
+                it.key === current.key
+                  ? 'border-brand-500 bg-brand-50 text-brand-700'
+                  : 'border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50',
+              )}
+            >
+              <div className="flex items-center justify-between gap-2 text-sm font-medium">
+                {it.title}
+                <span className={cn('size-2 shrink-0 rounded-full', it.ok ? 'bg-emerald-500' : 'bg-amber-400')} aria-hidden />
+              </div>
+              <div className="text-xs text-slate-500">{it.text}</div>
+            </button>
           </div>
-          <p className="text-xs text-slate-500">
-            {d.enabled
-              ? "On: every Confirm, Reject and severity change is sent."
-              : "Off: nothing is sent. Set everything below, send a test, then switch on."}
-          </p>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={d.enabled}
-          aria-label="Send notifications"
-          onClick={() =>
-            void setEnabled(!d.enabled).catch((e) => setError(errorMessage(e)))
-          }
-          className={cn(
-            "relative h-7 w-12 shrink-0 rounded-full transition-colors",
-            d.enabled ? "bg-emerald-500" : "bg-slate-300",
+        ))}
+      </nav>
+
+      <div className="min-w-0 flex-1 overflow-y-auto p-8">
+        <div className="max-w-3xl space-y-5">
+          <PageHeader title={current.title} description={DESCRIPTIONS[current.key]} />
+          {error && <Alert>{error}</Alert>}
+          {current.key === 'switch' && (
+            <section className={cn(card, 'space-y-4')}>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    <Bell className="size-4" /> Send notifications
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    {d.enabled
+                      ? 'On: every Confirm, Reject and severity change is sent.'
+                      : 'Off: nothing is sent. Set the items on the left, send a test, then switch on.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={d.enabled}
+                  aria-label="Send notifications"
+                  onClick={() => void setEnabled(!d.enabled).catch((e) => setError(errorMessage(e)))}
+                  className={cn('relative h-7 w-12 shrink-0 rounded-full transition-colors', d.enabled ? 'bg-emerald-500' : 'bg-slate-300')}
+                >
+                  <span className={cn('absolute top-0.5 size-6 rounded-full bg-white shadow transition-all', d.enabled ? 'left-[22px]' : 'left-0.5')} />
+                </button>
+              </div>
+              <ol className="space-y-1.5 text-sm">
+                {items.slice(1, 7).map((it, i) => (
+                  <li key={it.key} className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        'flex size-5 items-center justify-center rounded-full text-[11px] font-semibold',
+                        it.ok ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700',
+                      )}
+                    >
+                      {it.ok ? <Check className="size-3" /> : i + 1}
+                    </span>
+                    <button type="button" className="text-brand-700 hover:underline" onClick={() => go(it.key)}>
+                      {it.title}
+                    </button>
+                    <span className="text-xs text-slate-500">{it.text}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="text-xs text-slate-500">
+                Each team&apos;s Internal / Outsource type and each agent&apos;s real name are set in{' '}
+                <Link className="text-brand-700 hover:underline" to="/agents">
+                  Agents &amp; Teams
+                </Link>
+                .
+              </p>
+            </section>
           )}
-        >
-          <span
-            className={cn(
-              "absolute top-0.5 size-6 rounded-full bg-white shadow transition-all",
-              d.enabled ? "left-[22px]" : "left-0.5",
-            )}
-          />
-        </button>
-      </section>
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <TelegramCard d={d} onChanged={load} />
-        <GoogleCard d={d} onChanged={load} />
-      </div>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900">Destinations</h2>
-        <p className="text-xs text-slate-500">
-          A mistake goes to the destination of its agent&apos;s currency and
-          team type (set each team&apos;s type in{" "}
-          <Link className="text-brand-700 hover:underline" to="/agents">
-            Agents &amp; Teams
-          </Link>
-          ). A brand without a topic goes to the group&apos;s General.
-        </p>
-        <div className="grid gap-6 md:grid-cols-2">
-          {d.targets.map((t) => (
+          {current.key === 'telegram' && <TelegramCard d={d} onChanged={load} />}
+          {current.key === 'google' && <GoogleCard d={d} onChanged={load} />}
+          {target(current.key) && (
             <TargetCard
-              key={t.id}
-              t={t}
-              brands={d.brands[t.workspace] ?? []}
+              key={current.key}
+              t={target(current.key)!}
+              brands={d.brands[target(current.key)!.workspace] ?? []}
               googleEmail={d.google.email}
               onChanged={load}
             />
-          ))}
+          )}
+          {current.key === 'message' && <TemplateCard d={d} onChanged={load} />}
+          {current.key === 'subjects' && <SubjectsCard d={d} onChanged={load} />}
+          {current.key === 'log' && <RecentCard d={d} onChanged={load} />}
         </div>
-      </section>
-
-      <TemplateCard d={d} onChanged={load} />
-      <SubjectsCard d={d} onChanged={load} />
-      <RecentCard d={d} onChanged={load} />
+      </div>
     </div>
   );
 }
 
-function TelegramCard({
-  d,
-  onChanged,
-}: {
-  d: Data;
-  onChanged: () => Promise<void>;
-}) {
-  const [token, setToken] = useState("");
+const DESCRIPTIONS: Record<SectionKey, string> = {
+  switch:
+    'When a reviewer confirms a mistake it is posted to the team’s Telegram group (brand topic) and, for Internal teams, written to the Google Sheet. Rejected later: the message is marked WITHDRAWN and the row removed.',
+  telegram: 'The bot that posts the mistakes.',
+  google: 'A Google service account (a robot account) writes the Sheet rows.',
+  'INR:internal': 'Where mistakes of INR Internal teams go.',
+  'INR:outsource': 'Where mistakes of INR Outsource teams go.',
+  'PKR:internal': 'Where mistakes of PKR Internal teams go.',
+  'PKR:outsource': 'Where mistakes of PKR Outsource teams go.',
+  message: 'How the Telegram message looks.',
+  subjects: 'The Subject column of the Sheet for each rule.',
+  log: 'What was sent, and anything that failed.',
+};
+
+function TelegramCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
+  const [token, setToken] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [found, setFound] = useState<{
     webhook: boolean;
@@ -205,23 +237,13 @@ function TelegramCard({
     <section className={card}>
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-slate-900">Telegram bot</h2>
-        {d.telegram.set ? (
-          <Badge tone="green">@{d.telegram.bot}</Badge>
-        ) : (
-          <Badge tone="amber">Not set</Badge>
-        )}
+        {d.telegram.set ? <Badge tone="green">@{d.telegram.bot}</Badge> : <Badge tone="amber">Not set</Badge>}
       </div>
       <Field
-        label={d.telegram.set ? "Replace the bot token" : "Bot token"}
+        label={d.telegram.set ? 'Replace the bot token' : 'Bot token'}
         hint="From @BotFather. Add the bot to the four groups (as admin, so it can post in topics). The token is stored encrypted."
       >
-        <Input
-          type="password"
-          autoComplete="off"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-          placeholder="123456789:AA…"
-        />
+        <Input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="123456789:AA…" />
       </Field>
       {err && <Alert>{err}</Alert>}
       <div className="flex flex-wrap gap-2">
@@ -231,11 +253,11 @@ function TelegramCard({
           doneLabel="Saved"
           onClick={async () => {
             try {
-              await api("/notify/telegram", {
-                method: "PUT",
+              await api('/notify/telegram', {
+                method: 'PUT',
                 json: { token: token.trim() },
               });
-              setToken("");
+              setToken('');
               setErr(null);
               await onChanged();
             } catch (e) {
@@ -251,9 +273,7 @@ function TelegramCard({
             <Button
               onClick={async () => {
                 try {
-                  setFound(
-                    await api("/notify/telegram/discover", { method: "POST" }),
-                  );
+                  setFound(await api('/notify/telegram/discover', { method: 'POST' }));
                   setErr(null);
                 } catch (e) {
                   setErr(errorMessage(e));
@@ -266,7 +286,7 @@ function TelegramCard({
             <Button
               variant="ghost"
               onClick={async () => {
-                await api("/notify/telegram", { method: "DELETE" });
+                await api('/notify/telegram', { method: 'DELETE' });
                 await onChanged();
               }}
             >
@@ -279,15 +299,10 @@ function TelegramCard({
         <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
           {found.webhook ? (
             <p>
-              This bot is used by another system (it has a webhook), so it
-              cannot list its groups here. Type the group IDs yourself, or use a
-              bot only for QA.
+              This bot is used by another system (it has a webhook), so it cannot list its groups here. Type the group IDs yourself, or use a bot only for QA.
             </p>
           ) : found.chats.length === 0 ? (
-            <p>
-              No groups seen yet. Add the bot to the groups, write a message in
-              each brand topic, then press again.
-            </p>
+            <p>No groups seen yet. Add the bot to the groups, write a message in each brand topic, then press again.</p>
           ) : (
             <ul className="space-y-2">
               {found.chats.map((c) => (
@@ -299,8 +314,7 @@ function TelegramCard({
                     <ul className="ml-3 mt-1 space-y-0.5">
                       {c.topics.map((t) => (
                         <li key={t.threadId}>
-                          Topic {t.name || "(name not seen)"} ·{" "}
-                          <CopyText text={t.threadId} />
+                          Topic {t.name || '(name not seen)'} · <CopyText text={t.threadId} />
                         </li>
                       ))}
                     </ul>
@@ -328,36 +342,19 @@ function CopyText({ text }: { text: string }) {
       }}
       title="Copy"
     >
-      {text}{" "}
-      {done ? (
-        <Check className="size-3 text-emerald-600" />
-      ) : (
-        <Copy className="size-3" />
-      )}
+      {text} {done ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
     </button>
   );
 }
 
-function GoogleCard({
-  d,
-  onChanged,
-}: {
-  d: Data;
-  onChanged: () => Promise<void>;
-}) {
+function GoogleCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
     <section className={card}>
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-900">
-          Google Sheet access
-        </h2>
-        {d.google.set ? (
-          <Badge tone="green">Key saved</Badge>
-        ) : (
-          <Badge tone="amber">Not set</Badge>
-        )}
+        <h2 className="text-sm font-semibold text-slate-900">Google Sheet access</h2>
+        {d.google.set ? <Badge tone="green">Key saved</Badge> : <Badge tone="amber">Not set</Badge>}
       </div>
       {d.google.email && (
         <div className="space-y-1 text-xs text-slate-600">
@@ -366,26 +363,23 @@ function GoogleCard({
         </div>
       )}
       <Field
-        label={
-          d.google.set ? "Replace the key file" : "Service-account key (.json)"
-        }
+        label={d.google.set ? 'Replace the key file' : 'Service-account key (.json)'}
         hint="Google Cloud Console → IAM → Service accounts → Create (no roles needed) → Keys → Add key → JSON. Turn on the Google Sheets API for that project. Free; stored encrypted."
       >
         <label className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 text-sm text-slate-600 hover:bg-slate-50">
-          <FileKey2 className="size-4" />{" "}
-          {busy ? "Saving…" : "Choose the .json file"}
+          <FileKey2 className="size-4" /> {busy ? 'Saving…' : 'Choose the .json file'}
           <input
             type="file"
             accept=".json,application/json"
             className="sr-only"
             onChange={async (e) => {
               const file = e.target.files?.[0];
-              e.target.value = "";
+              e.target.value = '';
               if (!file) return;
               setBusy(true);
               try {
-                await api("/notify/google", {
-                  method: "PUT",
+                await api('/notify/google', {
+                  method: 'PUT',
                   json: { key: await file.text() },
                 });
                 setErr(null);
@@ -404,7 +398,7 @@ function GoogleCard({
         <Button
           variant="ghost"
           onClick={async () => {
-            await api("/notify/google", { method: "DELETE" });
+            await api('/notify/google', { method: 'DELETE' });
             await onChanged();
           }}
         >
@@ -415,27 +409,13 @@ function GoogleCard({
   );
 }
 
-function TargetCard({
-  t,
-  brands,
-  googleEmail,
-  onChanged,
-}: {
-  t: Target;
-  brands: string[];
-  googleEmail: string | null;
-  onChanged: () => Promise<void>;
-}) {
-  const [chat, setChat] = useState(t.tgChatId ?? "");
-  const [sheet, setSheet] = useState(
-    t.sheetId ? `https://docs.google.com/spreadsheets/d/${t.sheetId}` : "",
-  );
+function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: string[]; googleEmail: string | null; onChanged: () => Promise<void> }) {
+  const [chat, setChat] = useState(t.tgChatId ?? '');
+  const [sheet, setSheet] = useState(t.sheetId ? `https://docs.google.com/spreadsheets/d/${t.sheetId}` : '');
   const [sheetOn, setSheetOn] = useState(t.sheetEnabled);
   const known = [...new Set([...brands, ...t.topics.map((x) => x.brand)])];
-  const [topics, setTopics] = useState<Record<string, string>>(
-    Object.fromEntries(t.topics.map((x) => [x.brand, x.threadId])),
-  );
-  const [extra, setExtra] = useState("");
+  const [topics, setTopics] = useState<Record<string, string>>(Object.fromEntries(t.topics.map((x) => [x.brand, x.threadId])));
+  const [extra, setExtra] = useState('');
   const [list, setList] = useState(known);
   const [err, setErr] = useState<string | null>(null);
   const [test, setTest] = useState<{
@@ -447,7 +427,7 @@ function TargetCard({
   const save = async () => {
     try {
       await api(`/notify/targets/${encodeURIComponent(t.id)}`, {
-        method: "PUT",
+        method: 'PUT',
         json: {
           tgChatId: chat.trim(),
           sheet: sheet.trim(),
@@ -468,7 +448,7 @@ function TargetCard({
     try {
       setTest(
         await api(`/notify/targets/${encodeURIComponent(t.id)}/test`, {
-          method: "POST",
+          method: 'POST',
           json: { topics: all },
         }),
       );
@@ -485,38 +465,16 @@ function TargetCard({
           {t.workspace} · {typeLabel(t.teamType)}
         </h3>
         <div className="flex gap-1">
-          {t.tgChatId ? (
-            <Badge tone="green">Telegram</Badge>
-          ) : (
-            <Badge>No group</Badge>
-          )}
-          {t.sheetEnabled &&
-            (t.sheetId ? (
-              <Badge tone="green">Sheet</Badge>
-            ) : (
-              <Badge tone="amber">No Sheet</Badge>
-            ))}
+          {t.tgChatId ? <Badge tone="green">Telegram</Badge> : <Badge>No group</Badge>}
+          {t.sheetEnabled && (t.sheetId ? <Badge tone="green">Sheet</Badge> : <Badge tone="amber">No Sheet</Badge>)}
         </div>
       </div>
-      <Field
-        label="Telegram group ID"
-        hint="Starts with -100… (Find groups and topics shows it)."
-      >
-        <Input
-          value={chat}
-          onChange={(e) => setChat(e.target.value)}
-          placeholder="-1001234567890"
-        />
+      <Field label="Telegram group ID" hint="Starts with -100… (Find groups and topics shows it).">
+        <Input value={chat} onChange={(e) => setChat(e.target.value)} placeholder="-1001234567890" />
       </Field>
       <div className="space-y-1.5">
-        <div className="text-sm font-medium text-slate-800">
-          Topic of each brand
-        </div>
-        {list.length === 0 && (
-          <p className="text-xs text-slate-500">
-            No brands seen in the last 30 days. Add one below.
-          </p>
-        )}
+        <div className="text-sm font-medium text-slate-800">Topic of each brand</div>
+        {list.length === 0 && <p className="text-xs text-slate-500">No brands seen in the last 30 days. Add one below.</p>}
         <div className="space-y-1">
           {list.map((b) => (
             <div key={b} className="flex items-center gap-2">
@@ -526,11 +484,11 @@ function TargetCard({
               <Input
                 className="h-8"
                 inputMode="numeric"
-                value={topics[b] ?? ""}
+                value={topics[b] ?? ''}
                 onChange={(e) =>
                   setTopics({
                     ...topics,
-                    [b]: e.target.value.replace(/\D/g, ""),
+                    [b]: e.target.value.replace(/\D/g, ''),
                   })
                 }
                 placeholder="Topic ID (empty = General)"
@@ -540,19 +498,13 @@ function TargetCard({
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <Input
-            className="h-8"
-            value={extra}
-            onChange={(e) => setExtra(e.target.value)}
-            placeholder="Another brand name"
-          />
+          <Input className="h-8" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Another brand name" />
           <Button
             variant="ghost"
             disabled={!extra.trim()}
             onClick={() => {
-              if (!list.includes(extra.trim()))
-                setList([...list, extra.trim()]);
-              setExtra("");
+              if (!list.includes(extra.trim())) setList([...list, extra.trim()]);
+              setExtra('');
             }}
           >
             <Plus className="size-4" /> Add
@@ -560,23 +512,14 @@ function TargetCard({
         </div>
       </div>
       <label className="flex items-center gap-2 text-sm text-slate-700">
-        <input
-          type="checkbox"
-          checked={sheetOn}
-          onChange={(e) => setSheetOn(e.target.checked)}
-        />{" "}
-        Also write to a Google Sheet
+        <input type="checkbox" checked={sheetOn} onChange={(e) => setSheetOn(e.target.checked)} /> Also write to a Google Sheet
       </label>
       {sheetOn && (
         <Field
           label="Google Sheet link"
-          hint={`Rows go to the tab of the chat's month (Jan … Dec), in the Sheet's own columns.${googleEmail ? ` Share it with ${googleEmail} as Editor.` : ""}`}
+          hint={`Rows go to the tab of the chat's month (Jan … Dec), in the Sheet's own columns.${googleEmail ? ` Share it with ${googleEmail} as Editor.` : ''}`}
         >
-          <Input
-            value={sheet}
-            onChange={(e) => setSheet(e.target.value)}
-            placeholder="https://docs.google.com/spreadsheets/d/…"
-          />
+          <Input value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
         </Field>
       )}
       {err && <Alert>{err}</Alert>}
@@ -584,29 +527,14 @@ function TargetCard({
         <Button variant="primary" doneLabel="Saved" onClick={save}>
           Save
         </Button>
-        <Button
-          onClick={() => runTest(false)}
-          disabled={!t.tgChatId && !t.sheetId}
-        >
+        <Button onClick={() => runTest(false)} disabled={!t.tgChatId && !t.sheetId}>
           <Send className="size-4" /> Send test
         </Button>
-        {t.topics.length > 0 && (
-          <Button onClick={() => runTest(true)}>Test every topic</Button>
-        )}
+        {t.topics.length > 0 && <Button onClick={() => runTest(true)}>Test every topic</Button>}
       </div>
       {test && (
-        <div
-          className={cn(
-            "rounded-lg p-3 text-xs",
-            test.ok
-              ? "bg-emerald-50 text-emerald-900"
-              : "bg-red-50 text-red-900",
-          )}
-        >
-          {[
-            ...test.telegram.map((x) => `Telegram: ${x}`),
-            ...test.sheet.map((x) => `Sheet: ${x}`),
-          ].map((x, i) => (
+        <div className={cn('rounded-lg p-3 text-xs', test.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-red-900')}>
+          {[...test.telegram.map((x) => `Telegram: ${x}`), ...test.sheet.map((x) => `Sheet: ${x}`)].map((x, i) => (
             <p key={i}>{x}</p>
           ))}
         </div>
@@ -618,44 +546,33 @@ function TargetCard({
 /** Telegram HTML shown roughly as Telegram shows it (only its own tags; everything else as text). */
 function previewHtml(template: string, placeholders: { key: string }[]) {
   const example: Record<string, string> = {
-    severity: "Minor",
-    date: "2026-12-17",
-    agent: "Example Agent",
-    icx_name: "Example",
-    team: "CX",
-    team_type: "Internal",
-    currency: "INR",
-    brand: "Crickex",
-    subject: "Late Reply",
-    rule: "Later replies within 3 minutes",
-    rule_code: "SOP-F1-008",
-    remark: "Reply took 4 min 10 s; the limit is 3 min.",
-    chat_link: "https://cs002.icxglobal.ai/…",
-    qa_link: "https://csteam-qa.pages.dev/monitoring/…",
-    screenshot: "https://prnt.sc/example",
-    pic: "Reviewer",
+    severity: 'Minor',
+    date: '2026-12-17',
+    agent: 'Example Agent',
+    icx_name: 'Example',
+    team: 'CX',
+    team_type: 'Internal',
+    currency: 'INR',
+    brand: 'Crickex',
+    subject: 'Late Reply',
+    rule: 'Later replies within 3 minutes',
+    rule_code: 'SOP-F1-008',
+    remark: 'Reply took 4 min 10 s; the limit is 3 min.',
+    chat_link: 'https://cs002.icxglobal.ai/…',
+    qa_link: 'https://csteam-qa.pages.dev/monitoring/…',
+    screenshot: 'https://prnt.sc/example',
+    pic: 'Reviewer',
   };
-  const esc = (s: string) =>
-    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const known = new Set(placeholders.map((p) => p.key));
   return esc(template)
-    .replace(/&lt;(\/?)(b|i|u|s|code)&gt;/g, "<$1$2>")
-    .replace(/\{([a-z_]+)\}/g, (m, k: string) =>
-      known.has(k) ? esc(example[k] ?? "") : m,
-    );
+    .replace(/&lt;(\/?)(b|i|u|s|code)&gt;/g, '<$1$2>')
+    .replace(/\{([a-z_]+)\}/g, (m, k: string) => (known.has(k) ? esc(example[k] ?? '') : m));
 }
 
-function TemplateCard({
-  d,
-  onChanged,
-}: {
-  d: Data;
-  onChanged: () => Promise<void>;
-}) {
+function TemplateCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
   const [t, setT] = useState(d.template);
-  const [target, setTarget] = useState(
-    d.targets.find((x) => x.tgChatId)?.id ?? "",
-  );
+  const [target, setTarget] = useState(d.targets.find((x) => x.tgChatId)?.id ?? '');
   const [err, setErr] = useState<string | null>(null);
   return (
     <section className={card}>
@@ -671,17 +588,15 @@ function TemplateCard({
             className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs focus:border-brand-500 focus:outline-none"
           />
           <p className="text-xs text-slate-500">
-            {"{"}name{"}"} is filled in. Bold &lt;b&gt;…&lt;/b&gt;, italic
-            &lt;i&gt;…&lt;/i&gt;. A withdrawn mistake shows this text struck
-            through under “❌ WITHDRAWN”.
+            {'{'}name{'}'} is filled in. Bold &lt;b&gt;…&lt;/b&gt;, italic &lt;i&gt;…&lt;/i&gt;. A withdrawn mistake shows this text struck through under “❌
+            WITHDRAWN”.
           </p>
           <details className="text-xs text-slate-600">
             <summary className="cursor-pointer">Values you can use</summary>
             <ul className="mt-1 space-y-0.5">
               {d.placeholders.map((p) => (
                 <li key={p.key}>
-                  <code className="rounded bg-slate-100 px-1">{`{${p.key}}`}</code>{" "}
-                  {p.text}
+                  <code className="rounded bg-slate-100 px-1">{`{${p.key}}`}</code> {p.text}
                 </li>
               ))}
             </ul>
@@ -702,8 +617,8 @@ function TemplateCard({
           doneLabel="Saved"
           onClick={async () => {
             try {
-              await api("/notify/template", {
-                method: "PUT",
+              await api('/notify/template', {
+                method: 'PUT',
                 json: { template: t },
               });
               setErr(null);
@@ -738,8 +653,8 @@ function TemplateCard({
             <Button
               onClick={async () => {
                 try {
-                  await api("/notify/template/preview", {
-                    method: "POST",
+                  await api('/notify/template/preview', {
+                    method: 'POST',
                     json: { template: t, targetId: target },
                   });
                   setErr(null);
@@ -759,24 +674,13 @@ function TemplateCard({
   );
 }
 
-function SubjectsCard({
-  d,
-  onChanged,
-}: {
-  d: Data;
-  onChanged: () => Promise<void>;
-}) {
+function SubjectsCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
   const [err, setErr] = useState<string | null>(null);
   return (
     <section className={card}>
       <div>
-        <h2 className="text-sm font-semibold text-slate-900">
-          Sheet “Subject” of each rule
-        </h2>
-        <p className="text-xs text-slate-500">
-          The Subject column of the Sheet (its dropdown list). Rules you do not
-          set use the suggestion.
-        </p>
+        <h2 className="text-sm font-semibold text-slate-900">Sheet “Subject” of each rule</h2>
+        <p className="text-xs text-slate-500">The Subject column of the Sheet (its dropdown list). Rules you do not set use the suggestion.</p>
       </div>
       {err && <Alert>{err}</Alert>}
       <div className="max-h-[28rem] overflow-y-auto rounded-lg border border-slate-200">
@@ -792,19 +696,17 @@ function SubjectsCard({
               <tr key={r.code}>
                 <td className="px-3 py-1.5">
                   <div className="text-slate-800">{r.title}</div>
-                  <div className="font-mono text-[11px] text-slate-400">
-                    {r.code}
-                  </div>
+                  <div className="font-mono text-[11px] text-slate-400">{r.code}</div>
                 </td>
                 <td className="px-3 py-1.5">
                   <select
                     className="h-8 w-full rounded-md border border-slate-300 bg-white px-1.5 text-sm"
-                    value={r.subject ?? ""}
+                    value={r.subject ?? ''}
                     aria-label={`Subject of ${r.title}`}
                     onChange={async (e) => {
                       try {
-                        await api("/notify/subjects", {
-                          method: "PUT",
+                        await api('/notify/subjects', {
+                          method: 'PUT',
                           json: { ruleCode: r.code, subject: e.target.value },
                         });
                         await onChanged();
@@ -830,39 +732,26 @@ function SubjectsCard({
   );
 }
 
-const STATE: Record<
-  string,
-  { text: string; tone: "green" | "amber" | "red" | "slate" | "blue" }
-> = {
-  posted: { text: "Sent", tone: "green" },
-  withdrawn: { text: "Withdrawn", tone: "slate" },
-  sending: { text: "Sending", tone: "blue" },
-  pending: { text: "Waiting", tone: "blue" },
-  skipped: { text: "Not sent", tone: "amber" },
-  failed: { text: "Failed", tone: "red" },
+const STATE: Record<string, { text: string; tone: 'green' | 'amber' | 'red' | 'slate' | 'blue' }> = {
+  posted: { text: 'Sent', tone: 'green' },
+  withdrawn: { text: 'Withdrawn', tone: 'slate' },
+  sending: { text: 'Sending', tone: 'blue' },
+  pending: { text: 'Waiting', tone: 'blue' },
+  skipped: { text: 'Not sent', tone: 'amber' },
+  failed: { text: 'Failed', tone: 'red' },
 };
 
-function RecentCard({
-  d,
-  onChanged,
-}: {
-  d: Data;
-  onChanged: () => Promise<void>;
-}) {
+function RecentCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
   return (
     <section className={card}>
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-900">
-          Latest notifications
-        </h2>
+        <h2 className="text-sm font-semibold text-slate-900">Latest notifications</h2>
         <Button variant="ghost" onClick={onChanged}>
           <RefreshCw className="size-4" /> Refresh
         </Button>
       </div>
       {d.recent.length === 0 ? (
-        <p className="text-sm text-slate-500">
-          Nothing sent yet. Confirm a mistake in Chat Monitoring to send one.
-        </p>
+        <p className="text-sm text-slate-500">Nothing sent yet. Confirm a mistake in Chat Monitoring to send one.</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-slate-200">
           <table className="w-full text-sm">
@@ -880,45 +769,29 @@ function RecentCard({
               {d.recent.map((r) => {
                 const st = STATE[r.state] ?? {
                   text: r.state,
-                  tone: "slate" as const,
+                  tone: 'slate' as const,
                 };
                 return (
                   <tr key={r.findingId}>
-                    <td className="whitespace-nowrap px-3 py-2 text-slate-600">
-                      {r.date}
-                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-600">{r.date}</td>
                     <td className="px-3 py-2">{r.agent}</td>
                     <td className="px-3 py-2">
-                      <Link
-                        className="text-brand-700 hover:underline"
-                        to={`/monitoring/${encodeURIComponent(r.chatId)}?seq=${r.seq}`}
-                      >
+                      <Link className="text-brand-700 hover:underline" to={`/monitoring/${encodeURIComponent(r.chatId)}?seq=${r.seq}`}>
                         {r.ruleTitle}
                       </Link>
-                      {r.brand && (
-                        <div className="text-xs text-slate-500">{r.brand}</div>
-                      )}
+                      {r.brand && <div className="text-xs text-slate-500">{r.brand}</div>}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">
                       <Badge tone={st.tone}>{st.text}</Badge>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {[r.telegram && "Telegram", r.sheet && "Sheet"]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">{[r.telegram && 'Telegram', r.sheet && 'Sheet'].filter(Boolean).join(' · ')}</div>
                     </td>
-                    <td className="max-w-xs px-3 py-2 text-xs text-slate-600">
-                      {r.note ?? ""}
-                    </td>
+                    <td className="max-w-xs px-3 py-2 text-xs text-slate-600">{r.note ?? ''}</td>
                     <td className="px-3 py-2 text-right">
-                      {(r.state === "failed" || r.state === "skipped") && (
+                      {(r.state === 'failed' || r.state === 'skipped') && (
                         <Button
                           variant="ghost"
                           onClick={async () => {
-                            await api(
-                              `/notify/retry/${encodeURIComponent(r.findingId)}`,
-                              { method: "POST" },
-                            );
+                            await api(`/notify/retry/${encodeURIComponent(r.findingId)}`, { method: 'POST' });
                             await onChanged();
                           }}
                         >

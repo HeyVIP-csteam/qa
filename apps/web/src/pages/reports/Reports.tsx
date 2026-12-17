@@ -1,37 +1,18 @@
-import { BUSINESS_UTC_OFFSET_HOURS } from "@icx/shared";
-import { FileSpreadsheet, Printer, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router";
-import { DateRangeButton } from "../../components/DateRangePicker";
-import {
-  Alert,
-  Button,
-  FilterField,
-  FilterPanel,
-  Input,
-  Modal,
-  PageHeader,
-  Select,
-} from "../../components/ui";
-import { api, errorMessage } from "../../lib/api";
-import { useAuth } from "../../lib/auth";
-import { CHART_SURFACE, GRID, INK_2, fmtDay, fmtInt } from "../../lib/charts";
-import {
-  CartesianGrid,
-  LabelList,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { cn } from "../../lib/cn";
-import { exportExcel, printReport } from "./export";
-import { ChatReviewModal } from "../monitoring/ChatReview";
+import { BUSINESS_UTC_OFFSET_HOURS } from '@icx/shared';
+import { FileSpreadsheet, Printer, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { DateRangeButton } from '../../components/DateRangePicker';
+import { Alert, Button, FilterField, FilterPanel, Input, Modal, PageHeader, Select } from '../../components/ui';
+import { api, errorMessage } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import { CHART_SURFACE, GRID, INK_2, fmtDay, fmtInt } from '../../lib/charts';
+import { CartesianGrid, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { cn } from '../../lib/cn';
+import { exportExcel, printReport } from './export';
+import { ChatReviewModal } from '../monitoring/ChatReview';
 
-export type Kind = "text" | "int" | "pct" | "score" | "date" | "chat";
+export type Kind = 'text' | 'int' | 'pct' | 'score' | 'date' | 'chat';
 export interface Column {
   key: string;
   label: string;
@@ -55,127 +36,78 @@ export interface ReportData {
   generatedAt: string;
   /** Reading check: the search for missing chats running now, and what the last one found. */
   search?: {
-    running: {
-      fromMs: number;
-      toMs: number;
-      queued: number;
-      alreadyHad?: number;
-      reachedMs?: number;
-      pausedAt?: string | null;
-      workspaces: { key: string; offset: number }[];
-    } | null;
-    last: {
-      fromMs: number;
-      toMs: number;
-      queued: number;
-      alreadyHad: number;
-      finishedAt: string;
-      done: { workspace: string; pages: number; why: string }[];
-    } | null;
+    running: { fromMs: number; toMs: number; queued: number; alreadyHad?: number; reachedMs?: number; pausedAt?: string | null; workspaces: { key: string; offset: number }[] } | null;
+    last: { fromMs: number; toMs: number; queued: number; alreadyHad: number; finishedAt: string; done: { workspace: string; pages: number; why: string }[] } | null;
     earlier?: { players?: number; found?: number } | null;
   } | null;
 }
 
 const DESCRIPTIONS: Record<string, string> = {
-  daily: "Results per day, for the dates you choose",
-  weekly: "Results per week (Monday to Sunday)",
-  monthly: "Results per month",
-  agent: "Each agent’s QA results",
-  team: "Each team’s QA results",
-  category: "Which kinds of mistakes happen most",
-  sop: "Which SOP rules are broken most",
-  critical: "Every critical finding, with the message",
-  repeat: "Agents breaking the same rule again and again",
-  reading: "Chats in ICX against chats read: is anything missing?",
+  daily: 'Results per day, for the dates you choose',
+  weekly: 'Results per week (Monday to Sunday)',
+  monthly: 'Results per month',
+  agent: 'Each agent’s QA results',
+  team: 'Each team’s QA results',
+  category: 'Which kinds of mistakes happen most',
+  sop: 'Which SOP rules are broken most',
+  critical: 'Every critical finding, with the message',
+  repeat: 'Agents breaking the same rule again and again',
+  reading: 'Chats in ICX against chats read: is anything missing?',
 };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 function preset(p: string): { from: string; to: string } {
   const now = new Date(Date.now() + BUSINESS_UTC_OFFSET_HOURS * 3_600_000); // GMT+8 calendar
   const today = iso(now);
-  if (p === "7")
-    return { from: iso(new Date(now.getTime() - 6 * 86_400_000)), to: today };
-  if (p === "month") return { from: `${today.slice(0, 7)}-01`, to: today };
-  if (p === "lastmonth") {
-    const first = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
-    );
+  if (p === '7') return { from: iso(new Date(now.getTime() - 6 * 86_400_000)), to: today };
+  if (p === 'month') return { from: `${today.slice(0, 7)}-01`, to: today };
+  if (p === 'lastmonth') {
+    const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
     const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
     return { from: iso(first), to: iso(last) };
   }
-  if (p === "90")
-    return { from: iso(new Date(now.getTime() - 89 * 86_400_000)), to: today };
+  if (p === '90') return { from: iso(new Date(now.getTime() - 89 * 86_400_000)), to: today };
   return { from: iso(new Date(now.getTime() - 29 * 86_400_000)), to: today };
 }
 
 export function formatCell(v: unknown, kind: Kind): string {
-  if (v === null || v === undefined || v === "") return "—";
-  if (kind === "pct") return `${(Number(v) * 100).toFixed(1)}%`;
-  if (kind === "score") return Number(v).toFixed(1);
-  if (kind === "int") return fmtInt(Number(v));
-  if (kind === "chat") return (v as ChatRef).label;
+  if (v === null || v === undefined || v === '') return '—';
+  if (kind === 'pct') return `${(Number(v) * 100).toFixed(1)}%`;
+  if (kind === 'score') return Number(v).toFixed(1);
+  if (kind === 'int') return fmtInt(Number(v));
+  if (kind === 'chat') return (v as ChatRef).label;
   return String(v);
 }
 
-const FILTER_KEYS = [
-  "from",
-  "to",
-  "q",
-  "workspace",
-  "teamId",
-  "agentId",
-  "severity",
-  "category",
-  "review",
-  "ruleCode",
-] as const;
+const FILTER_KEYS = ['from', 'to', 'q', 'workspace', 'teamId', 'agentId', 'severity', 'category', 'review', 'ruleCode'] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
 type Filters = Record<FilterKey, string>;
 /** Finding filters only exist on reports built from single findings; the others show the first five. */
 const ONLY_FOR: Partial<Record<FilterKey, string[]>> = {
-  severity: ["category", "sop", "repeat"],
-  category: ["critical", "sop", "repeat"],
-  review: ["critical", "category", "sop", "repeat"],
-  ruleCode: ["critical", "category", "repeat"],
+  severity: ['category', 'sop', 'repeat'],
+  category: ['critical', 'sop', 'repeat'],
+  review: ['critical', 'category', 'sop', 'repeat'],
+  ruleCode: ['critical', 'category', 'repeat'],
 };
-const SEVERITY_TEXT: Record<string, string> = {
-  critical: "Critical",
-  major: "Major",
-  minor: "Minor",
-  opportunity_for_improvement: "Opportunity",
-};
-const REVIEW_TEXT: Record<string, string> = {
-  not_reviewed: "Not reviewed",
-  confirmed: "Confirmed",
-  rejected: "Rejected",
-};
+const SEVERITY_TEXT: Record<string, string> = { critical: 'Critical', major: 'Major', minor: 'Minor', opportunity_for_improvement: 'Opportunity' };
+const REVIEW_TEXT: Record<string, string> = { not_reviewed: 'Not reviewed', confirmed: 'Confirmed', rejected: 'Rejected' };
 
 export function Reports() {
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
-  const type = params.get("type") ?? "daily";
-  const initial = preset("30");
-  const from = params.get("from") ?? initial.from;
-  const to = params.get("to") ?? initial.to;
+  const type = params.get('type') ?? 'daily';
+  const initial = preset('30');
+  const from = params.get('from') ?? initial.from;
+  const to = params.get('to') ?? initial.to;
   // Every filter lives in the URL; the panel edits a draft that "Search" applies.
-  const applied = Object.fromEntries(
-    FILTER_KEYS.map((k) => [k, params.get(k) ?? ""]),
-  ) as Filters;
+  const applied = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? ''])) as Filters;
   applied.from = from;
   applied.to = to;
   const { teamId, agentId } = applied;
   const [types, setTypes] = useState<{ type: string; title: string }[]>([]);
-  const [teams, setTeams] = useState<
-    { id: string; name: string; workspace: string | null }[]
-  >([]);
-  const [agents, setAgents] = useState<
-    { id: string; name: string; teamId: string | null }[]
-  >([]);
-  const [options, setOptions] = useState<{
-    rules: { code: string; title: string }[];
-    categories: { id: string; label: string }[];
-    currencies: string[];
-  }>({
+  const [teams, setTeams] = useState<{ id: string; name: string; workspace: string | null }[]>([]);
+  const [agents, setAgents] = useState<{ id: string; name: string; teamId: string | null }[]>([]);
+  const [options, setOptions] = useState<{ rules: { code: string; title: string }[]; categories: { id: string; label: string }[]; currencies: string[] }>({
     rules: [],
     categories: [],
     currencies: [],
@@ -184,57 +116,32 @@ export function Reports() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Filters>(applied);
-  const appliedKey = FILTER_KEYS.map((k) => applied[k]).join("|");
+  const appliedKey = FILTER_KEYS.map((k) => applied[k]).join('|');
   useEffect(() => setDraft(applied), [appliedKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = (k: FilterKey) => !ONLY_FOR[k] || ONLY_FOR[k]!.includes(type);
-  const [drill, setDrill] = useState<{
-    title: string;
-    filters: Record<string, string>;
-  } | null>(null);
+  const [drill, setDrill] = useState<{ title: string; filters: Record<string, string> } | null>(null);
 
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
-    for (const [k, v] of Object.entries(patch))
-      v ? next.set(k, v) : next.delete(k);
+    for (const [k, v] of Object.entries(patch)) v ? next.set(k, v) : next.delete(k);
     setParams(next, { replace: true });
   };
 
   useEffect(() => {
-    void api<{ types: { type: string; title: string }[] }>("/reports").then(
-      (r) => setTypes(r.types),
-      (e) => setError(errorMessage(e)),
-    );
-    void api<{
-      teams: { id: string; name: string; workspace: string | null }[];
-    }>("/teams").then(
-      (r) => setTeams(r.teams),
-      () => undefined,
-    );
-    void api<typeof options>("/reports/options").then(
-      setOptions,
-      () => undefined,
-    );
-    void api<{ agents: { id: string; name: string; teamId: string | null }[] }>(
-      "/agents?kind=agent",
-    ).then(
-      (r) => setAgents(r.agents),
-      () => undefined,
-    );
+    void api<{ types: { type: string; title: string }[] }>('/reports').then((r) => setTypes(r.types), (e) => setError(errorMessage(e)));
+    void api<{ teams: { id: string; name: string; workspace: string | null }[] }>('/teams').then((r) => setTeams(r.teams), () => undefined);
+    void api<typeof options>('/reports/options').then(setOptions, () => undefined);
+    void api<{ agents: { id: string; name: string; teamId: string | null }[] }>('/agents?kind=agent').then((r) => setAgents(r.agents), () => undefined);
   }, []);
 
   // Only the filters this report uses are sent (finding filters exist for finding-based reports).
   const activeFilters = useMemo(() => {
     const out: Record<string, string> = {};
-    for (const k of FILTER_KEYS)
-      if (applied[k] && (k === "from" || k === "to" || shown(k)))
-        out[k] = applied[k];
-    if (type === "team") delete out.agentId;
+    for (const k of FILTER_KEYS) if (applied[k] && (k === 'from' || k === 'to' || shown(k))) out[k] = applied[k];
+    if (type === 'team') delete out.agentId;
     return out;
   }, [appliedKey, type]); // eslint-disable-line react-hooks/exhaustive-deps
-  const qs = useMemo(
-    () => new URLSearchParams(activeFilters).toString(),
-    [activeFilters],
-  );
+  const qs = useMemo(() => new URLSearchParams(activeFilters).toString(), [activeFilters]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -249,46 +156,36 @@ export function Reports() {
     }
   }, [type, qs]);
   useEffect(() => {
-    if (types.length && !types.some((t) => t.type === type))
-      set({ type: types[0]!.type });
+    if (types.length && !types.some((t) => t.type === type)) set({ type: types[0]!.type });
     else void load();
   }, [load, types]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function doExport(format: "xlsx" | "pdf") {
+  async function doExport(format: 'xlsx' | 'pdf') {
     if (!data) return;
     try {
       const { from: _f, to: _t, ...filters } = activeFilters;
-      await api("/reports/exports", {
-        json: { type: data.type, format, from, to, filters },
-      });
+      await api('/reports/exports', { json: { type: data.type, format, from, to, filters } });
       const filterText = [
         filters.q && `Search: ${filters.q}`,
         filters.workspace && `Currency: ${filters.workspace}`,
-        teamId &&
-          filters.teamId &&
-          `Team: ${teams.find((t) => t.id === teamId)?.name}`,
-        agentId &&
-          filters.agentId &&
-          `Agent: ${agents.find((a) => a.id === agentId)?.name}`,
+        teamId && filters.teamId && `Team: ${teams.find((t) => t.id === teamId)?.name}`,
+        agentId && filters.agentId && `Agent: ${agents.find((a) => a.id === agentId)?.name}`,
         filters.severity && `Severity: ${SEVERITY_TEXT[filters.severity]}`,
-        filters.category &&
-          `Category: ${options.categories.find((x) => x.id === filters.category)?.label ?? filters.category}`,
+        filters.category && `Category: ${options.categories.find((x) => x.id === filters.category)?.label ?? filters.category}`,
         filters.review && `Human review: ${REVIEW_TEXT[filters.review]}`,
         filters.ruleCode && `Rule: ${filters.ruleCode}`,
       ]
         .filter(Boolean)
-        .join(" · ");
-      if (format === "xlsx") await exportExcel(data, filterText);
+        .join(' · ');
+      if (format === 'xlsx') await exportExcel(data, filterText);
       else printReport(data, filterText);
     } catch (e) {
       setError(errorMessage(e));
     }
   }
 
-  const canDrill = can("chats.view");
-  const draftTeams = teams.filter(
-    (t) => !draft.workspace || t.workspace === draft.workspace,
-  );
+  const canDrill = can('chats.view');
+  const draftTeams = teams.filter((t) => !draft.workspace || t.workspace === draft.workspace);
   const upd = (patch: Partial<Filters>) => setDraft({ ...draft, ...patch });
   // A list or the period applies at once (the report is worked out again); typed search waits for "Search" / Enter.
   const pick = (patch: Partial<Filters>) => {
@@ -296,39 +193,29 @@ export function Reports() {
     setDraft(next);
     set(next as unknown as Record<string, string>);
   };
-  const selectCls =
-    "h-9 rounded-md border border-slate-300 bg-white px-2 text-sm";
+  const selectCls = 'h-9 rounded-md border border-slate-300 bg-white px-2 text-sm';
 
   return (
     <div className="flex h-full min-h-0">
-      <nav
-        className="w-60 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3"
-        aria-label="Report types"
-      >
-        <div className="px-2 pb-2 text-xs font-semibold text-slate-500">
-          Reports
-        </div>
-        {can("chats.view") && (
+      <nav className="w-60 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Report types">
+        <div className="px-2 pb-2 text-xs font-semibold text-slate-500">Reports</div>
+        {can('chats.view') && (
           <Link
             to="/reports/qa-report"
             className="block w-full rounded-lg border border-slate-200 bg-slate-900 px-3 py-2 text-left text-white transition-colors hover:bg-slate-800"
           >
             <div className="text-sm font-medium">QA mistake report</div>
-            <div className="text-xs text-slate-300">
-              Build a report to download as HTML or save as PDF
-            </div>
+            <div className="text-xs text-slate-300">Build a report to download as HTML or save as PDF</div>
           </Link>
         )}
         {types.map((t) => (
           <button
             key={t.type}
             onClick={() => set({ type: t.type })}
-            aria-current={t.type === type ? "page" : undefined}
+            aria-current={t.type === type ? 'page' : undefined}
             className={cn(
-              "block w-full rounded-lg border px-3 py-2 text-left transition-colors",
-              t.type === type
-                ? "border-brand-500 bg-brand-50 text-brand-700"
-                : "border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50",
+              'block w-full rounded-lg border px-3 py-2 text-left transition-colors',
+              t.type === type ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50',
             )}
           >
             <div className="text-sm font-medium">{t.title}</div>
@@ -339,22 +226,15 @@ export function Reports() {
 
       <div className="min-w-0 flex-1 space-y-5 overflow-y-auto p-8">
         <PageHeader
-          title={data?.title ?? "QA Reports"}
+          title={data?.title ?? 'QA Reports'}
           description={DESCRIPTIONS[type]}
           actions={
-            can("reports.export") && (
+            can('reports.export') && (
               <>
-                <Button
-                  onClick={() => void doExport("xlsx")}
-                  disabled={!data || loading}
-                >
+                <Button onClick={() => void doExport('xlsx')} disabled={!data || loading}>
                   <FileSpreadsheet className="size-4" /> Excel
                 </Button>
-                <Button
-                  onClick={() => void doExport("pdf")}
-                  disabled={!data || loading}
-                  title="Opens a print view: choose “Save as PDF”"
-                >
+                <Button onClick={() => void doExport('pdf')} disabled={!data || loading} title="Opens a print view: choose “Save as PDF”">
                   <Printer className="size-4" /> PDF
                 </Button>
               </>
@@ -363,33 +243,19 @@ export function Reports() {
         />
 
         <FilterPanel grid onSearch={() => set(draft)}>
-          {type !== "reading" && (
-            <FilterField label="Agent (name, email or Agent ID)">
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-slate-400" />
-                <Input
-                  className="pl-8"
-                  placeholder="Name, email or Agent ID"
-                  value={draft.q}
-                  onChange={(e) => upd({ q: e.target.value })}
-                />
-              </div>
-            </FilterField>
+{type !== 'reading' && (
+          <FilterField label="Agent (name, email or Agent ID)">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-slate-400" />
+              <Input className="pl-8" placeholder="Name, email or Agent ID" value={draft.q} onChange={(e) => upd({ q: e.target.value })} />
+            </div>
+          </FilterField>
           )}
           <FilterField label="Period">
-            <DateRangeButton
-              className="w-full"
-              value={{ from: draft.from, to: draft.to }}
-              onChange={(r) => pick(r)}
-            />
+            <DateRangeButton className="w-full" value={{ from: draft.from, to: draft.to }} onChange={(r) => pick(r)} />
           </FilterField>
           <FilterField label="Currency">
-            <Select
-              value={draft.workspace}
-              onChange={(e) =>
-                pick({ workspace: e.target.value, teamId: "", agentId: "" })
-              }
-            >
+            <Select value={draft.workspace} onChange={(e) => pick({ workspace: e.target.value, teamId: '', agentId: '' })}>
               <option value="">All currencies</option>
               {options.currencies.map((w) => (
                 <option key={w} value={w}>
@@ -398,27 +264,21 @@ export function Reports() {
               ))}
             </Select>
           </FilterField>
-          {type !== "reading" && (
-            <FilterField label="Team">
-              <Select
-                value={draft.teamId}
-                onChange={(e) => pick({ teamId: e.target.value, agentId: "" })}
-              >
-                <option value="">All teams</option>
-                {draftTeams.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </Select>
-            </FilterField>
+{type !== 'reading' && (
+          <FilterField label="Team">
+            <Select value={draft.teamId} onChange={(e) => pick({ teamId: e.target.value, agentId: '' })}>
+              <option value="">All teams</option>
+              {draftTeams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          </FilterField>
           )}
-          {shown("severity") && (
+          {shown('severity') && (
             <FilterField label="Severity">
-              <Select
-                value={draft.severity}
-                onChange={(e) => pick({ severity: e.target.value })}
-              >
+              <Select value={draft.severity} onChange={(e) => pick({ severity: e.target.value })}>
                 <option value="">All severities</option>
                 {Object.entries(SEVERITY_TEXT).map(([v, l]) => (
                   <option key={v} value={v}>
@@ -428,12 +288,9 @@ export function Reports() {
               </Select>
             </FilterField>
           )}
-          {shown("category") && (
+          {shown('category') && (
             <FilterField label="Mistake category">
-              <Select
-                value={draft.category}
-                onChange={(e) => pick({ category: e.target.value })}
-              >
+              <Select value={draft.category} onChange={(e) => pick({ category: e.target.value })}>
                 <option value="">All categories</option>
                 {options.categories.map((x) => (
                   <option key={x.id} value={x.id}>
@@ -443,12 +300,9 @@ export function Reports() {
               </Select>
             </FilterField>
           )}
-          {shown("review") && (
+          {shown('review') && (
             <FilterField label="Human review">
-              <Select
-                value={draft.review}
-                onChange={(e) => pick({ review: e.target.value })}
-              >
+              <Select value={draft.review} onChange={(e) => pick({ review: e.target.value })}>
                 <option value="">All</option>
                 {Object.entries(REVIEW_TEXT).map(([v, l]) => (
                   <option key={v} value={v}>
@@ -458,39 +312,26 @@ export function Reports() {
               </Select>
             </FilterField>
           )}
-          {shown("ruleCode") && (
+          {shown('ruleCode') && (
             <FilterField label="SOP rule">
-              <Select
-                value={draft.ruleCode}
-                onChange={(e) => pick({ ruleCode: e.target.value })}
-              >
+              <Select value={draft.ruleCode} onChange={(e) => pick({ ruleCode: e.target.value })}>
                 <option value="">All rules</option>
                 {options.rules.map((r) => (
                   <option key={r.code} value={r.code}>
                     {r.code}
-                    {r.title ? ` · ${r.title}` : ""}
+                    {r.title ? ` · ${r.title}` : ''}
                   </option>
                 ))}
               </Select>
             </FilterField>
           )}
         </FilterPanel>
-        <p className="-mt-2 text-xs text-slate-500">
-          Dates are in GMT+8 (Taipei): each chat counts on the day it ended.
-        </p>
+        <p className="-mt-2 text-xs text-slate-500">Dates are in GMT+8 (Taipei): each chat counts on the day it ended.</p>
 
         {error && <Alert>{error}</Alert>}
-        {data?.type === "reading" && data.rows.length > 0 && (
-          <ReadingOverview data={data} />
-        )}
+        {data?.type === 'reading' && data.rows.length > 0 && <ReadingOverview data={data} />}
         {data?.note && <p className="text-sm text-slate-600">{data.note}</p>}
-        {data && canDrill && data.rows.some((r) => r.drill) && (
-          <p className="text-xs text-slate-500">
-            Click a row to see its findings, or click a number (Failed, Pending
-            review, Reviewed, Mistakes, Critical, Major, Minor) to see only
-            those. One chat opens straight away for review.
-          </p>
-        )}
+        {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see its findings, or click a number (Failed, Pending review, Reviewed, Mistakes, Critical, Major, Minor) to see only those. One chat opens straight away for review.</p>}
         {data && (
           <ReportTable
             data={data}
@@ -498,155 +339,64 @@ export function Reports() {
             onDrill={
               canDrill
                 ? (row, cell) => {
-                    const label = String(
-                      row.name ??
-                        row.label ??
-                        row.ruleCode ??
-                        row.period ??
-                        row.agent ??
-                        "",
-                    );
-                    const extra: Record<string, string> =
-                      cell === "pendingReview"
-                        ? { result: "review", reviewState: "pending" }
-                        : cell === "reviewedReview"
-                          ? { reviewState: "done" }
-                          : cell === "fail" || cell === "review"
-                            ? { result: cell }
-                            : cell === "critical" ||
-                                cell === "major" ||
-                                cell === "minor"
-                              ? { severity: cell }
-                              : {};
-                    const what =
-                      cell === "fail"
-                        ? " · Failed"
-                        : cell === "review"
-                          ? " · Review"
-                          : cell === "pendingReview"
-                            ? " · Pending review"
-                            : cell === "reviewedReview"
-                              ? " · Reviewed"
-                              : cell && cell !== "findings"
-                                ? ` · ${cell[0]!.toUpperCase()}${cell.slice(1)}`
-                                : "";
-                    setDrill({
-                      title: `${data.title}: ${label}${what}`,
-                      filters: { ...activeFilters, ...row.drill, ...extra },
-                    });
+                    const label = String(row.name ?? row.label ?? row.ruleCode ?? row.period ?? row.agent ?? '');
+                    const extra: Record<string, string> = cell === 'pendingReview' ? { result: 'review', reviewState: 'pending' } : cell === 'reviewedReview' ? { reviewState: 'done' } : cell === 'fail' || cell === 'review' ? { result: cell } : cell === 'critical' || cell === 'major' || cell === 'minor' ? { severity: cell } : {};
+                    const what = cell === 'fail' ? ' · Failed' : cell === 'review' ? ' · Review' : cell === 'pendingReview' ? ' · Pending review' : cell === 'reviewedReview' ? ' · Reviewed' : cell && cell !== 'findings' ? ` · ${cell[0]!.toUpperCase()}${cell.slice(1)}` : '';
+                    setDrill({ title: `${data.title}: ${label}${what}`, filters: { ...activeFilters, ...row.drill, ...extra } });
                   }
                 : undefined
             }
           />
         )}
-        {data && !data.rows.length && !loading && (
-          <p className="text-sm text-slate-500">
-            No data for this period. Reports only count chats that the rule
-            engine has checked.
-          </p>
-        )}
-        {data?.truncated && (
-          <Alert tone="info">
-            Only the first 500 rows are shown. Choose a shorter period to see
-            all of them.
-          </Alert>
-        )}
+        {data && !data.rows.length && !loading && <p className="text-sm text-slate-500">No data for this period. Reports only count chats that the rule engine has checked.</p>}
+        {data?.truncated && <Alert tone="info">Only the first 500 rows are shown. Choose a shorter period to see all of them.</Alert>}
       </div>
 
-      {drill && (
-        <DrillModal
-          title={drill.title}
-          filters={drill.filters}
-          onClose={() => setDrill(null)}
-        />
-      )}
+      {drill && <DrillModal title={drill.title} filters={drill.filters} onClose={() => setDrill(null)} />}
     </div>
   );
 }
 
 /** Numbers that open only their chats / findings. */
 const CLICK_CELLS: Record<string, string> = {
-  fail: "Show the failed chats",
-  review: "Show the chats to review",
-  pendingReview: "Show the chats nobody has reviewed yet",
-  reviewedReview: "Show every chat a person has reviewed",
-  findings: "Show every finding",
-  critical: "Show the Critical findings",
-  major: "Show the Major findings",
-  minor: "Show the Minor findings",
+  fail: 'Show the failed chats',
+  review: 'Show the chats to review',
+  pendingReview: 'Show the chats nobody has reviewed yet',
+  reviewedReview: 'Show every chat a person has reviewed',
+  findings: 'Show every finding',
+  critical: 'Show the Critical findings',
+  major: 'Show the Major findings',
+  minor: 'Show the Minor findings',
 };
 
-function ReportTable({
-  data,
-  loading,
-  onDrill,
-}: {
-  data: ReportData;
-  loading: boolean;
-  onDrill?: (r: Row, result?: string) => void;
-}) {
-  const numeric = (k: Kind) => k === "int" || k === "pct" || k === "score";
+function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: boolean; onDrill?: (r: Row, result?: string) => void }) {
+  const numeric = (k: Kind) => k === 'int' || k === 'pct' || k === 'score';
   return (
-    <div
-      className={cn(
-        "overflow-x-auto rounded-xl border border-slate-200 bg-white",
-        loading && "opacity-60",
-      )}
-    >
+    <div className={cn('overflow-x-auto rounded-xl border border-slate-200 bg-white', loading && 'opacity-60')}>
       <table className="w-full text-sm">
         <thead className="bg-slate-50 text-left text-xs text-slate-500">
           <tr>
             {data.columns.map((c) => (
-              <th
-                key={c.key}
-                className={cn(
-                  "whitespace-nowrap px-3 py-2.5 font-medium",
-                  numeric(c.kind) && "text-right",
-                )}
-              >
+              <th key={c.key} className={cn('whitespace-nowrap px-3 py-2.5 font-medium', numeric(c.kind) && 'text-right')}>
                 {c.label}
               </th>
             ))}
-            {onDrill && data.rows.some((r) => r.drill) && (
-              <th className="w-6 px-2 py-2.5">
-                <span className="sr-only">Details</span>
-              </th>
-            )}
+            {onDrill && data.rows.some((r) => r.drill) && <th className="w-6 px-2 py-2.5"><span className="sr-only">Details</span></th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {data.rows.map((r, i) => (
-            <tr
-              key={i}
-              className={cn(
-                onDrill && r.drill && "cursor-pointer hover:bg-slate-50",
-              )}
-              onClick={onDrill && r.drill ? () => onDrill(r) : undefined}
-            >
+            <tr key={i} className={cn(onDrill && r.drill && 'cursor-pointer hover:bg-slate-50')} onClick={onDrill && r.drill ? () => onDrill(r) : undefined}>
               {data.columns.map((c) => (
                 <td
                   key={c.key}
-                  className={cn(
-                    "px-3 py-2",
-                    numeric(c.kind)
-                      ? "whitespace-nowrap text-right tabular-nums"
-                      : ["reason", "matchedText", "title"].includes(c.key)
-                        ? "min-w-56 max-w-md"
-                        : "whitespace-nowrap",
-                  )}
+                  className={cn('px-3 py-2', numeric(c.kind) ? 'whitespace-nowrap text-right tabular-nums' : ['reason', 'matchedText', 'title'].includes(c.key) ? 'min-w-56 max-w-md' : 'whitespace-nowrap')}
                 >
-                  {c.kind === "chat" ? (
-                    <Link
-                      to={`/monitoring/${(r[c.key] as ChatRef).chatId}?seq=${(r[c.key] as ChatRef).seq}`}
-                      className="whitespace-nowrap font-mono text-xs text-brand-700 hover:underline"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                  {c.kind === 'chat' ? (
+                    <Link to={`/monitoring/${(r[c.key] as ChatRef).chatId}?seq=${(r[c.key] as ChatRef).seq}`} className="whitespace-nowrap font-mono text-xs text-brand-700 hover:underline" onClick={(e) => e.stopPropagation()}>
                       {formatCell(r[c.key], c.kind)}
                     </Link>
-                  ) : onDrill &&
-                    r.drill &&
-                    CLICK_CELLS[c.key] &&
-                    Number(r[c.key]) > 0 ? (
+                  ) : onDrill && r.drill && CLICK_CELLS[c.key] && Number(r[c.key]) > 0 ? (
                     <button
                       type="button"
                       title={CLICK_CELLS[c.key]}
@@ -658,19 +408,16 @@ function ReportTable({
                     >
                       {formatCell(r[c.key], c.kind)}
                     </button>
-                  ) : c.key === "result" && data.type === "reading" ? (
-                    <ResultTag text={String(r[c.key] ?? "")} />
+                  ) : c.key === 'result' && data.type === 'reading' ? (
+                    <ResultTag text={String(r[c.key] ?? '')} />
                   ) : (
                     formatCell(r[c.key], c.kind)
                   )}
                 </td>
               ))}
               {onDrill && data.rows.some((x) => x.drill) && (
-                <td
-                  className="w-6 px-2 py-2 text-right text-brand-700"
-                  aria-hidden
-                >
-                  {r.drill ? "›" : ""}
+                <td className="w-6 px-2 py-2 text-right text-brand-700" aria-hidden>
+                  {r.drill ? '›' : ''}
                 </td>
               )}
             </tr>
@@ -680,16 +427,8 @@ function ReportTable({
           <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-medium">
             <tr>
               {data.columns.map((c) => (
-                <td
-                  key={c.key}
-                  className={cn(
-                    "px-3 py-2",
-                    numeric(c.kind) && "text-right tabular-nums",
-                  )}
-                >
-                  {data.totals![c.key] === undefined
-                    ? ""
-                    : formatCell(data.totals![c.key], c.kind)}
+                <td key={c.key} className={cn('px-3 py-2', numeric(c.kind) && 'text-right tabular-nums')}>
+                  {data.totals![c.key] === undefined ? '' : formatCell(data.totals![c.key], c.kind)}
                 </td>
               ))}
               {onDrill && data.rows.some((r) => r.drill) && <td />}
@@ -702,49 +441,25 @@ function ReportTable({
 }
 
 const SEVERITY_PILL: Record<string, string> = {
-  critical: "bg-red-50 text-red-700 ring-1 ring-red-200",
-  major: "bg-orange-50 text-orange-700 ring-1 ring-orange-200",
-  minor: "bg-yellow-50 text-yellow-800 ring-1 ring-yellow-200",
-  opportunity_for_improvement:
-    "bg-slate-100 text-slate-600 ring-1 ring-slate-200",
+  critical: 'bg-red-50 text-red-700 ring-1 ring-red-200',
+  major: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200',
+  minor: 'bg-yellow-50 text-yellow-800 ring-1 ring-yellow-200',
+  opportunity_for_improvement: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
 };
 
 /** Views of a drill-down: every finding, or only the findings of chats with a given result. */
 const DRILL_VIEWS: { key: string; label: string; help: string }[] = [
-  { key: "", label: "All findings", help: "Every finding, Minor included" },
-  {
-    key: "fail",
-    label: "Failed chats",
-    help: "Chats that failed: a confirmed Critical or 2+ confirmed Major findings",
-  },
-  {
-    key: "review",
-    label: "Review chats",
-    help: "Chats a person should look at",
-  },
+  { key: '', label: 'All findings', help: 'Every finding, Minor included' },
+  { key: 'fail', label: 'Failed chats', help: 'Chats that failed: a confirmed Critical or 2+ confirmed Major findings' },
+  { key: 'review', label: 'Review chats', help: 'Chats a person should look at' },
 ];
 
-function DrillModal({
-  title,
-  filters,
-  onClose,
-}: {
-  title: string;
-  filters: Record<string, string>;
-  onClose: () => void;
-}) {
-  const [data, setData] = useState<{
-    columns: Column[];
-    rows: Row[];
-    truncated: boolean;
-    chatCount?: number | null;
-  } | null>(null);
+function DrillModal({ title, filters, onClose }: { title: string; filters: Record<string, string>; onClose: () => void }) {
+  const [data, setData] = useState<{ columns: Column[]; rows: Row[]; truncated: boolean; chatCount?: number | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState(filters.result ?? "");
+  const [view, setView] = useState(filters.result ?? '');
   // The chat opened in the review pop-up (from a link, or by itself when the list holds one chat).
-  const [open, setOpen] = useState<{ chatId: string; seq: number } | null>(
-    null,
-  );
+  const [open, setOpen] = useState<{ chatId: string; seq: number } | null>(null);
   const [autoOpened, setAutoOpened] = useState(false);
   const chats = useMemo(() => {
     const seen = new Map<string, number>();
@@ -755,19 +470,12 @@ function DrillModal({
     return [...seen.entries()].map(([chatId, seq]) => ({ chatId, seq }));
   }, [data]);
   useEffect(() => {
-    if (
-      data &&
-      !autoOpened &&
-      chats.length === 1 &&
-      (view || filters.severity)
-    ) {
+    if (data && !autoOpened && chats.length === 1 && (view || filters.severity)) {
       setOpen(chats[0]!);
       setAutoOpened(true);
     }
   }, [data, chats, view, filters.severity, autoOpened]);
-  const openIndex = open
-    ? chats.findIndex((c) => c.chatId === open.chatId)
-    : -1;
+  const openIndex = open ? chats.findIndex((c) => c.chatId === open.chatId) : -1;
   useEffect(() => {
     let live = true;
     setData(null);
@@ -775,12 +483,7 @@ function DrillModal({
     const f: Record<string, string> = { ...filters };
     delete f.result;
     if (view) f.result = view;
-    api<{
-      columns: Column[];
-      rows: Row[];
-      truncated: boolean;
-      chatCount?: number | null;
-    }>(`/reports/findings?${new URLSearchParams(f).toString()}`).then(
+    api<{ columns: Column[]; rows: Row[]; truncated: boolean; chatCount?: number | null }>(`/reports/findings?${new URLSearchParams(f).toString()}`).then(
       (d) => live && setData(d),
       (e) => live && setError(errorMessage(e)),
     );
@@ -794,30 +497,16 @@ function DrillModal({
         chatId={open.chatId}
         seq={open.seq}
         onClose={onClose}
-        onBack={
-          chats.length > 1 || !autoOpened ? () => setOpen(null) : undefined
-        }
-        position={
-          openIndex >= 0 ? { index: openIndex, total: chats.length } : undefined
-        }
-        onPrev={
-          openIndex > 0 ? () => setOpen(chats[openIndex - 1]!) : undefined
-        }
-        onNext={
-          openIndex >= 0 && openIndex < chats.length - 1
-            ? () => setOpen(chats[openIndex + 1]!)
-            : undefined
-        }
+        onBack={chats.length > 1 || !autoOpened ? () => setOpen(null) : undefined}
+        position={openIndex >= 0 ? { index: openIndex, total: chats.length } : undefined}
+        onPrev={openIndex > 0 ? () => setOpen(chats[openIndex - 1]!) : undefined}
+        onNext={openIndex >= 0 && openIndex < chats.length - 1 ? () => setOpen(chats[openIndex + 1]!) : undefined}
       />
     );
   }
   return (
     <Modal title={title} onClose={onClose} xwide>
-      <div
-        className="mb-3 flex flex-wrap gap-2"
-        role="tablist"
-        aria-label="Show"
-      >
+      <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Show">
         {DRILL_VIEWS.map((v) => (
           <button
             key={v.key}
@@ -827,10 +516,8 @@ function DrillModal({
             title={v.help}
             onClick={() => setView(v.key)}
             className={cn(
-              "rounded-md border px-3 py-1.5 text-sm font-medium",
-              view === v.key
-                ? "border-brand-600 bg-brand-600 text-white"
-                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
+              'rounded-md border px-3 py-1.5 text-sm font-medium',
+              view === v.key ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
             )}
           >
             {v.label}
@@ -844,33 +531,15 @@ function DrillModal({
           <p className="text-sm text-slate-600">
             {data.chatCount != null ? (
               <>
-                <span className="font-semibold text-slate-900">
-                  {data.chatCount}
-                </span>{" "}
-                chat{data.chatCount === 1 ? "" : "s"}, with{" "}
-                <span className="font-semibold text-slate-900">
-                  {data.rows.length}
-                </span>{" "}
-                finding{data.rows.length === 1 ? "" : "s"}
-                {data.truncated ? " (first 500)" : ""} (a chat can have several
-                findings
-                {data.chatCount > chats.length
-                  ? `; ${data.chatCount - chats.length} of the chats have no findings left`
-                  : ""}
-                ). Click a chat to review it here.
+                <span className="font-semibold text-slate-900">{data.chatCount}</span> chat{data.chatCount === 1 ? '' : 's'}, with{' '}
+                <span className="font-semibold text-slate-900">{data.rows.length}</span> finding{data.rows.length === 1 ? '' : 's'}
+                {data.truncated ? ' (first 500)' : ''} (a chat can have several findings
+                {data.chatCount > chats.length ? `; ${data.chatCount - chats.length} of the chats have no findings left` : ''}). Click a chat to review it here.
               </>
             ) : (
               <>
-                <span className="font-semibold text-slate-900">
-                  {data.rows.length}
-                </span>{" "}
-                finding{data.rows.length === 1 ? "" : "s"}
-                {data.truncated ? " (first 500)" : ""} in{" "}
-                <span className="font-semibold text-slate-900">
-                  {chats.length}
-                </span>{" "}
-                chat{chats.length === 1 ? "" : "s"}. Click a chat to review it
-                here.
+                <span className="font-semibold text-slate-900">{data.rows.length}</span> finding{data.rows.length === 1 ? '' : 's'}
+                {data.truncated ? ' (first 500)' : ''} in <span className="font-semibold text-slate-900">{chats.length}</span> chat{chats.length === 1 ? '' : 's'}. Click a chat to review it here.
               </>
             )}
           </p>
@@ -878,22 +547,12 @@ function DrillModal({
             <table className="sheet w-full min-w-[820px] border-collapse text-sm">
               <thead className="sticky top-0 z-10">
                 <tr>
-                  {[
-                    "#",
-                    "Date",
-                    "Agent",
-                    "Chat / message",
-                    "Rule",
-                    "Severity",
-                    "Category",
-                    "Detail",
-                    "Human review",
-                  ].map((h, i) => (
+                  {['#', 'Date', 'Agent', 'Chat / message', 'Rule', 'Severity', 'Category', 'Detail', 'Human review'].map((h, i) => (
                     <th
                       key={h}
                       className={cn(
-                        "border-r border-b border-slate-300 bg-slate-100 px-3 py-2 text-left text-xs font-semibold text-slate-700 last:border-r-0",
-                        i === 0 && "w-10 text-center",
+                        'border-r border-b border-slate-300 bg-slate-100 px-3 py-2 text-left text-xs font-semibold text-slate-700 last:border-r-0',
+                        i === 0 && 'w-10 text-center',
                       )}
                     >
                       {h}
@@ -905,35 +564,13 @@ function DrillModal({
                 {data.rows.map((r, i) => {
                   const chat = r.chat as ChatRef;
                   const sev = String(r.humanSeverity ?? r.severity);
-                  const cell =
-                    "border-r border-b border-slate-200 px-3 py-2 align-top last:border-r-0";
+                  const cell = 'border-r border-b border-slate-200 px-3 py-2 align-top last:border-r-0';
                   return (
                     <tr key={String(r.id)} className="hover:bg-brand-50/50">
-                      <td
-                        className={cn(
-                          cell,
-                          "bg-slate-50 text-center text-xs text-slate-500 tabular-nums",
-                        )}
-                      >
-                        {i + 1}
-                      </td>
-                      <td
-                        className={cn(
-                          cell,
-                          "whitespace-nowrap tabular-nums text-slate-700",
-                        )}
-                      >
-                        {String(r.date)}
-                      </td>
-                      <td
-                        className={cn(
-                          cell,
-                          "whitespace-nowrap font-medium text-slate-900",
-                        )}
-                      >
-                        {String(r.agent)}
-                      </td>
-                      <td className={cn(cell, "whitespace-nowrap")}>
+                      <td className={cn(cell, 'bg-slate-50 text-center text-xs text-slate-500 tabular-nums')}>{i + 1}</td>
+                      <td className={cn(cell, 'whitespace-nowrap tabular-nums text-slate-700')}>{String(r.date)}</td>
+                      <td className={cn(cell, 'whitespace-nowrap font-medium text-slate-900')}>{String(r.agent)}</td>
+                      <td className={cn(cell, 'whitespace-nowrap')}>
                         <Link
                           to={`/monitoring/${chat.chatId}?seq=${chat.seq}`}
                           title="Open the chat here to review it"
@@ -947,50 +584,22 @@ function DrillModal({
                           {chat.label}
                         </Link>
                       </td>
-                      <td
-                        className={cn(
-                          cell,
-                          "whitespace-nowrap font-mono text-xs text-slate-700",
-                        )}
-                      >
-                        {String(r.ruleCode)}
-                      </td>
-                      <td className={cn(cell, "whitespace-nowrap")}>
-                        <span
-                          className={cn(
-                            "inline-block rounded-full px-2 py-0.5 text-xs font-semibold",
-                            SEVERITY_PILL[sev] ??
-                              SEVERITY_PILL.opportunity_for_improvement,
-                          )}
-                        >
+                      <td className={cn(cell, 'whitespace-nowrap font-mono text-xs text-slate-700')}>{String(r.ruleCode)}</td>
+                      <td className={cn(cell, 'whitespace-nowrap')}>
+                        <span className={cn('inline-block rounded-full px-2 py-0.5 text-xs font-semibold', SEVERITY_PILL[sev] ?? SEVERITY_PILL.opportunity_for_improvement)}>
                           {String(r.severityLabel)}
                         </span>
                       </td>
-                      <td className={cn(cell, "min-w-[8rem] text-slate-700")}>
-                        {String(r.categoryLabel ?? "—")}
-                      </td>
-                      <td className={cn(cell, "min-w-[14rem] text-slate-800")}>
+                      <td className={cn(cell, 'min-w-[8rem] text-slate-700')}>{String(r.categoryLabel ?? '—')}</td>
+                      <td className={cn(cell, 'min-w-[14rem] text-slate-800')}>
                         {String(r.reason)}
-                        {r.matchedText ? (
-                          <div className="mt-1 text-xs text-slate-500 italic">
-                            “{String(r.matchedText)}”
-                          </div>
-                        ) : null}
+                        {r.matchedText ? <div className="mt-1 text-xs text-slate-500 italic">“{String(r.matchedText)}”</div> : null}
                       </td>
-                      <td className={cn(cell, "min-w-[6.5rem]")}>
-                        {r.human === "—" ? (
+                      <td className={cn(cell, 'min-w-[6.5rem]')}>
+                        {r.human === '—' ? (
                           <span className="text-slate-400">Not reviewed</span>
                         ) : (
-                          <span
-                            className={cn(
-                              "font-medium",
-                              String(r.human).startsWith("Rejected")
-                                ? "text-red-700"
-                                : "text-emerald-700",
-                            )}
-                          >
-                            {String(r.human)}
-                          </span>
+                          <span className={cn('font-medium', String(r.human).startsWith('Rejected') ? 'text-red-700' : 'text-emerald-700')}>{String(r.human)}</span>
                         )}
                       </td>
                     </tr>
@@ -1013,17 +622,13 @@ function DrillModal({
 /** Reading check result: green when complete, red when chats are missing, amber while reading. */
 function ResultTag({ text }: { text: string }) {
   const tone = /missing/i.test(text)
-    ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200"
+    ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200'
     : /complete|up to date/i.test(text)
-      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200"
+      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200'
       : /reading/i.test(text)
-        ? "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200"
-        : "bg-slate-100 text-slate-600";
-  return (
-    <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", tone)}>
-      {text}
-    </span>
-  );
+        ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+        : 'bg-slate-100 text-slate-600';
+  return <span className={cn('rounded-md px-2 py-0.5 text-xs font-medium', tone)}>{text}</span>;
 }
 
 /**
@@ -1031,16 +636,14 @@ function ResultTag({ text }: { text: string }) {
  * the chats of each day (ICX agent-handled and bot-only next to what the QA system read).
  */
 const SERIES = [
-  { key: "Agent-handled (ICX)", color: "#3fa966" },
-  { key: "Bot-only (ICX)", color: "#f5b041" },
-  { key: "Read by QA", color: "#2563eb" },
-  { key: "Missing", color: "#dc3c3d" },
+  { key: 'Agent-handled (ICX)', color: '#3fa966' },
+  { key: 'Bot-only (ICX)', color: '#f5b041' },
+  { key: 'Read by QA', color: '#2563eb' },
+  { key: 'Missing', color: '#dc3c3d' },
 ];
 
-const dayText = (ms: number) =>
-  new Date(ms + 8 * 3_600_000).toISOString().slice(5, 10);
-const timeText = (ms: number) =>
-  new Date(ms + 8 * 3_600_000).toISOString().slice(5, 16).replace("T", " ");
+const dayText = (ms: number) => new Date(ms + 8 * 3_600_000).toISOString().slice(5, 10);
+const timeText = (ms: number) => new Date(ms + 8 * 3_600_000).toISOString().slice(5, 16).replace('T', ' ');
 
 function ReadingOverview({ data }: { data: ReportData }) {
   const [hoverDay, setHoverDay] = useState<number | null>(null);
@@ -1056,59 +659,38 @@ function ReadingOverview({ data }: { data: ReportData }) {
   const rows = [...data.rows].reverse();
   const fullDays = rows.filter((r) => r.inIcx != null).length;
   const avg = fullDays ? Math.round(Number(t.inIcx ?? 0) / fullDays) : null;
-  const cards: {
-    label: string;
-    value: number | null;
-    tone?: string;
-    sub?: string;
-  }[] = [
-    { label: "Total conversations (ICX)", value: Number(t.inIcx ?? 0) },
-    { label: "Agent-handled (ICX)", value: Number(t.icxAgent ?? 0) },
-    { label: "Bot-only (ICX)", value: Number(t.icxBot ?? 0) },
-    { label: "Average per day (ICX)", value: avg },
+  const cards: { label: string; value: number | null; tone?: string; sub?: string }[] = [
+    { label: 'Total conversations (ICX)', value: Number(t.inIcx ?? 0) },
+    { label: 'Agent-handled (ICX)', value: Number(t.icxAgent ?? 0) },
+    { label: 'Bot-only (ICX)', value: Number(t.icxBot ?? 0) },
+    { label: 'Average per day (ICX)', value: avg },
+    { label: 'Read by QA system', value: Number(t.read ?? 0), sub: `${fmtInt(Number(t.readAgent ?? 0))} agent · ${fmtInt(Number(t.readBot ?? 0))} bot only` },
     {
-      label: "Read by QA system",
-      value: Number(t.read ?? 0),
-      sub: `${fmtInt(Number(t.readAgent ?? 0))} agent · ${fmtInt(Number(t.readBot ?? 0))} bot only`,
-    },
-    {
-      label: "Missing",
+      label: 'Missing',
       value: Number(t.missing ?? 0),
-      tone: Number(t.missing ?? 0) > 0 ? "text-red-600" : "text-emerald-600",
-      sub: `${Number(t.icxAgent ?? 0) ? `${((Number(t.missing ?? 0) / Number(t.icxAgent)) * 100).toFixed(1)}% of agent chats` : "agent chats"} · ${Number(t.botNotSeen ?? 0).toLocaleString()} bot-only not read (QA does not need them) · today not counted`,
+      tone: Number(t.missing ?? 0) > 0 ? 'text-red-600' : 'text-emerald-600',
+      sub: `${Number(t.icxAgent ?? 0) ? `${((Number(t.missing ?? 0) / Number(t.icxAgent)) * 100).toFixed(1)}% of agent chats` : 'agent chats'} · ${Number(t.botNotSeen ?? 0).toLocaleString()} bot-only not read (QA does not need them) · today not counted`,
     },
   ];
   const chart = rows.map((r) => ({
     day: fmtDay(String(r.date)),
-    "Bot-only (ICX)": r.icxBot ?? 0,
-    "Agent-handled (ICX)": r.icxAgent ?? 0,
-    "Read by QA": r.read ?? 0,
+    'Bot-only (ICX)': r.icxBot ?? 0,
+    'Agent-handled (ICX)': r.icxAgent ?? 0,
+    'Read by QA': r.read ?? 0,
     Missing: r.missing ?? 0,
   }));
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {cards.map((c) => (
-          <div
-            key={c.label}
-            className="rounded-xl border border-slate-200 bg-white p-4"
-          >
+          <div key={c.label} className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="text-xs text-slate-500">{c.label}</div>
-            <div
-              className={cn(
-                "mt-1 text-2xl font-semibold tabular-nums text-slate-900",
-                c.tone,
-              )}
-            >
-              {c.value == null ? "—" : fmtInt(c.value)}
-            </div>
-            {c.sub && (
-              <div className="mt-0.5 text-xs text-slate-500">{c.sub}</div>
-            )}
+            <div className={cn('mt-1 text-2xl font-semibold tabular-nums text-slate-900', c.tone)}>{c.value == null ? '—' : fmtInt(c.value)}</div>
+            {c.sub && <div className="mt-0.5 text-xs text-slate-500">{c.sub}</div>}
           </div>
         ))}
       </div>
-      {missingDays.length > 0 && can("integrations.manage") && (
+      {missingDays.length > 0 && can('integrations.manage') && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
           <span className="flex-1">
             {started ??
@@ -1120,15 +702,8 @@ function ReadingOverview({ data }: { data: ReportData }) {
               doneLabel="Started"
               onClick={async () => {
                 try {
-                  await api("/icx/backfill", {
-                    json: {
-                      from: `${missingDays[0]}T00:00`,
-                      to: `${missingDays[missingDays.length - 1]}T23:59`,
-                    },
-                  });
-                  setStarted(
-                    "Reading the missing chats in the background, after today's chats and only while there is spare daily capacity (it may take a few days). Bot-only chats are only counted. Refresh this report later to see Missing go down.",
-                  );
+                  await api('/icx/backfill', { json: { from: `${missingDays[0]}T00:00`, to: `${missingDays[missingDays.length - 1]}T23:59` } });
+                  setStarted('Reading the missing chats in the background, after today\'s chats and only while there is spare daily capacity (it may take a few days). Bot-only chats are only counted. Refresh this report later to see Missing go down.');
                   return true;
                 } catch (e) {
                   setStarted(`Could not start: ${errorMessage(e)}`);
@@ -1141,140 +716,57 @@ function ReadingOverview({ data }: { data: ReportData }) {
           )}
         </div>
       )}
-      {data.search &&
-        (data.search.running || data.search.last || data.search.earlier) && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-            <p className="font-semibold text-slate-800">
-              Search for missing chats
+      {data.search && (data.search.running || data.search.last || data.search.earlier) && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+          <p className="font-semibold text-slate-800">Search for missing chats</p>
+          {data.search.running ? (
+            <p>
+              Running now ({dayText(data.search.running.fromMs)} – {dayText(data.search.running.toMs)}): at {data.search.running.workspaces[0]?.key ?? '—'}, page{' '}
+              {Math.round((data.search.running.workspaces[0]?.offset ?? 0) / 100) + 1}
+              {data.search.running.reachedMs ? `, now at chats of ${timeText(data.search.running.reachedMs)}` : ''} · {data.search.running.queued} missing chats added to
+              the reading queue · {data.search.running.alreadyHad ?? 0} already read
+              {data.search.running.pausedAt ? ' · paused: no spare capacity right now' : ''}
             </p>
-            {data.search.running ? (
-              <p>
-                Running now ({dayText(data.search.running.fromMs)} –{" "}
-                {dayText(data.search.running.toMs)}): at{" "}
-                {data.search.running.workspaces[0]?.key ?? "—"}, page{" "}
-                {Math.round(
-                  (data.search.running.workspaces[0]?.offset ?? 0) / 100,
-                ) + 1}
-                {data.search.running.reachedMs
-                  ? `, now at chats of ${timeText(data.search.running.reachedMs)}`
-                  : ""}{" "}
-                · {data.search.running.queued} missing chats added to the
-                reading queue · {data.search.running.alreadyHad ?? 0} already
-                read
-                {data.search.running.pausedAt
-                  ? " · paused: no spare capacity right now"
-                  : ""}
-              </p>
-            ) : null}
-            {data.search.last && (
-              <p>
-                Last search ({dayText(data.search.last.fromMs)} –{" "}
-                {dayText(data.search.last.toMs)}), finished{" "}
-                {timeText(Date.parse(data.search.last.finishedAt))}:{" "}
-                {data.search.last.queued} missing chats added,{" "}
-                {data.search.last.alreadyHad} already read.{" "}
-                {data.search.last.done
-                  .map(
-                    (d) =>
-                      `${d.workspace}: ${d.pages} pages, stopped at ${d.why}`,
-                  )
-                  .join(" · ")}
-              </p>
-            )}
-            {data.search.earlier && (
-              <p>
-                Players' earlier chats (ICX lists only each player's latest
-                chat): {data.search.earlier.players ?? 0} players checked so
-                far, {data.search.earlier.found ?? 0} earlier chats found and
-                added to the reading queue.
-              </p>
-            )}
-            <p className="text-slate-500">
-              The search starts by itself every 3 hours when chats are missing;
-              "Read missing chats" starts it now.
+          ) : null}
+          {data.search.last && (
+            <p>
+              Last search ({dayText(data.search.last.fromMs)} – {dayText(data.search.last.toMs)}), finished {timeText(Date.parse(data.search.last.finishedAt))}:{' '}
+              {data.search.last.queued} missing chats added, {data.search.last.alreadyHad} already read.{' '}
+              {data.search.last.done.map((d) => `${d.workspace}: ${d.pages} pages, stopped at ${d.why}`).join(' · ')}
             </p>
-          </div>
-        )}
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <div className="mb-2 text-sm font-semibold text-slate-800">
-          Daily conversations
+          )}
+          {data.search.earlier && (
+            <p>
+              Players' earlier chats (ICX lists only each player's latest chat): {data.search.earlier.players ?? 0} players checked so far,{' '}
+              {data.search.earlier.found ?? 0} earlier chats found and added to the reading queue.
+            </p>
+          )}
+          <p className="text-slate-500">The search starts by itself every 3 hours when chats are missing; "Read missing chats" starts it now.</p>
         </div>
+      )}
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="mb-2 text-sm font-semibold text-slate-800">Daily conversations</div>
         <div className="h-72">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart
               data={chart}
               margin={{ top: 20, right: 16, bottom: 0, left: 0 }}
-              onMouseMove={(st: {
-                activeTooltipIndex?: number | string | null;
-              }) =>
-                setHoverDay(
-                  st?.activeTooltipIndex == null
-                    ? null
-                    : Number(st.activeTooltipIndex),
-                )
-              }
+              onMouseMove={(st: { activeTooltipIndex?: number | string | null }) => setHoverDay(st?.activeTooltipIndex == null ? null : Number(st.activeTooltipIndex))}
               onMouseLeave={() => setHoverDay(null)}
             >
-              <CartesianGrid
-                stroke={GRID}
-                strokeDasharray="3 3"
-                vertical={false}
-              />
-              <XAxis
-                dataKey="day"
-                tick={{ fill: INK_2, fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-                padding={{ left: 16, right: 16 }}
-              />
-              <YAxis
-                tick={{ fill: INK_2, fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-                width={44}
-              />
-              <Tooltip
-                content={() => null}
-                cursor={{ stroke: INK_2, strokeDasharray: "3 3" }}
-              />
+              <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="day" tick={{ fill: INK_2, fontSize: 11 }} tickLine={false} axisLine={false} padding={{ left: 16, right: 16 }} />
+              <YAxis tick={{ fill: INK_2, fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
+              <Tooltip content={() => null} cursor={{ stroke: INK_2, strokeDasharray: '3 3' }} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               {SERIES.map((sr) => (
-                <Line
-                  key={sr.key}
-                  type="monotone"
-                  dataKey={sr.key}
-                  stroke={sr.color}
-                  strokeWidth={2}
-                  dot={{
-                    r: 3,
-                    fill: sr.color,
-                    stroke: CHART_SURFACE,
-                    strokeWidth: 1,
-                  }}
-                  activeDot={{ r: 5, stroke: CHART_SURFACE, strokeWidth: 2 }}
-                  isAnimationActive={false}
-                >
+                <Line key={sr.key} type="monotone" dataKey={sr.key} stroke={sr.color} strokeWidth={2} dot={{ r: 3, fill: sr.color, stroke: CHART_SURFACE, strokeWidth: 1 }} activeDot={{ r: 5, stroke: CHART_SURFACE, strokeWidth: 2 }} isAnimationActive={false}>
                   {/* The numbers of a day appear on its points while the pointer is on that day. */}
                   <LabelList
                     dataKey={sr.key}
-                    content={(lp: {
-                      x?: number | string;
-                      y?: number | string;
-                      value?: unknown;
-                      index?: number;
-                    }) =>
+                    content={(lp: { x?: number | string; y?: number | string; value?: unknown; index?: number }) =>
                       lp.index === hoverDay && Number(lp.value) > 0 ? (
-                        <text
-                          x={Number(lp.x)}
-                          y={Number(lp.y) - 8}
-                          textAnchor="middle"
-                          fontSize={11}
-                          fontWeight={600}
-                          fill={sr.color}
-                          stroke={CHART_SURFACE}
-                          strokeWidth={3}
-                          paintOrder="stroke"
-                        >
+                        <text x={Number(lp.x)} y={Number(lp.y) - 8} textAnchor="middle" fontSize={11} fontWeight={600} fill={sr.color} stroke={CHART_SURFACE} strokeWidth={3} paintOrder="stroke">
                           {fmtInt(Number(lp.value))}
                         </text>
                       ) : null
@@ -1289,3 +781,4 @@ function ReadingOverview({ data }: { data: ReportData }) {
     </div>
   );
 }
+

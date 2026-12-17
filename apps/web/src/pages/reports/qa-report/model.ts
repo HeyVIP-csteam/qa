@@ -1,9 +1,4 @@
-import {
-  REPORT_CSS,
-  REPORT_LOGO,
-  REPORT_PAGER,
-  REPORT_RENDERER,
-} from "./template.generated";
+import { REPORT_CSS, REPORT_LOGO, REPORT_PAGER, REPORT_RENDERER } from './template.generated';
 
 /** What GET /api/reports/qa-report returns. */
 export interface QaReportData {
@@ -12,22 +7,10 @@ export interface QaReportData {
   workspace: string | null;
   generatedAt: string;
   agents: { id: string; name: string; code: string | null }[];
-  teams: {
-    id: string;
-    name: string;
-    workspace: string | null;
-    brand: string | null;
-    teamType: "internal" | "outsource" | null;
-  }[];
+  teams: { id: string; name: string; workspace: string | null; brand: string | null; teamType: 'internal' | 'outsource' | null }[];
   chats: { date: string; agentId: string; teamId: string | null; n: number }[];
   prevChats: { agentId: string; teamId: string | null; n: number }[];
-  prevFindings: {
-    agentId: string;
-    teamId: string | null;
-    confirmed: number;
-    rejected: number;
-    chatsWithMistake: number;
-  }[];
+  prevFindings: { agentId: string; teamId: string | null; confirmed: number; rejected: number; chatsWithMistake: number }[];
   pending: { agentId: string; teamId: string | null; n: number }[];
   findings: {
     id: string;
@@ -44,24 +27,17 @@ export interface QaReportData {
     reason: string;
     chatId: string;
     seq: number;
-    decision: "confirmed" | "rejected";
+    decision: 'confirmed' | 'rejected';
     comment: string | null;
     reviewer: string | null;
   }[];
   truncated: boolean;
 }
 
-export type ReportKind = "daily" | "weekly" | "monthly" | "custom";
-export type TeamKey = "all" | "Internal" | "Outsource";
-export type Lang = "en" | "zh";
-export const SECTION_IDS = [
-  "trend",
-  "types",
-  "rules",
-  "agents",
-  "log",
-  "glossary",
-] as const;
+export type ReportKind = 'daily' | 'weekly' | 'monthly' | 'custom';
+export type TeamKey = 'all' | 'Internal' | 'Outsource';
+export type Lang = 'en' | 'zh';
+export const SECTION_IDS = ['trend', 'types', 'rules', 'agents', 'log', 'glossary'] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
 export interface ReportOptions {
@@ -73,11 +49,11 @@ export interface ReportOptions {
   origin: string;
 }
 
-type Tone = "g" | "b" | "n";
+type Tone = 'g' | 'b' | 'n';
 interface Delta {
   text: string;
   tone: Tone;
-  dir: "up" | "down" | "flat";
+  dir: 'up' | 'down' | 'flat';
   label: string;
 }
 interface Cell {
@@ -99,411 +75,267 @@ interface Table {
 /** Chinese for every English text the report shows (UI of the template and our own words). */
 const ZH: Record<string, string> = {
   // template
-  Summary: "摘要",
-  "The headline numbers for this period.": "本期的主要数字。",
-  "Click a card to open its section.": "点击卡片可跳到对应章节。",
-  "Arrows compare with the previous period: green is better, red is worse.":
-    "箭头与上一期比较：绿色表示变好，红色表示变差。",
-  Team: "团队",
-  "Print / PDF": "打印 / PDF",
-  Reset: "重置",
-  "No data in this period.": "本期没有数据。",
-  Definitions: "名词解释",
-  "How each figure in this report is calculated.": "报告中各项数字的计算方式。",
-  Contents: "目录",
-  "Key findings": "重点",
-  "Hover for daily values": "鼠标移到日期上可看当天数字",
-  "All teams": "全部团队",
-  All: "全部",
-  Internal: "内部",
-  Outsource: "外包",
-  "Switch to see only Internal or Outsource teams.":
-    "切换可只看内部或外包团队。",
-  Findings: "错误记录",
-  "No findings in this period.": "本期没有错误记录。",
-  Close: "关闭",
-  "N/A": "无",
+  Summary: '摘要',
+  'The headline numbers for this period.': '本期的主要数字。',
+  'Click a card to open its section.': '点击卡片可跳到对应章节。',
+  'Arrows compare with the previous period: green is better, red is worse.': '箭头与上一期比较：绿色表示变好，红色表示变差。',
+  Team: '团队',
+  'Print / PDF': '打印 / PDF',
+  Reset: '重置',
+  'No data in this period.': '本期没有数据。',
+  Definitions: '名词解释',
+  'How each figure in this report is calculated.': '报告中各项数字的计算方式。',
+  Contents: '目录',
+  'Key findings': '重点',
+  'Hover for daily values': '鼠标移到日期上可看当天数字',
+  'All teams': '全部团队',
+  All: '全部',
+  Internal: '内部',
+  Outsource: '外包',
+  'Switch to see only Internal or Outsource teams.': '切换可只看内部或外包团队。',
+  Findings: '错误记录',
+  'No findings in this period.': '本期没有错误记录。',
+  Close: '关闭',
+  'N/A': '无',
   // pager
-  " / page": " 条/页",
-  of: "共",
-  "Rows per page": "每页条数",
+  ' / page': ' 条/页',
+  of: '共',
+  'Rows per page': '每页条数',
 };
 
 function t(lang: Lang, en: string): string {
-  return lang === "zh" ? (ZH[en] ?? en) : en;
+  return lang === 'zh' ? (ZH[en] ?? en) : en;
 }
 
 const L = {
   en: {
-    kindLabel: "QA Mistake Report",
-    kinds: {
-      daily: "Daily",
-      weekly: "Weekly",
-      monthly: "Monthly",
-      custom: "Custom",
-    } as Record<ReportKind, string>,
-    vsPrev: {
-      daily: "vs previous day",
-      weekly: "vs previous week",
-      monthly: "vs previous month",
-      custom: "vs previous period",
-    } as Record<ReportKind, string>,
-    noPrior: "no prior data",
-    chatsChecked: "Chats checked",
-    chatsExplain:
-      "Agent chats read from ICX and checked by the QA rules (bot-only chats are not counted).",
-    mistakes: "Mistakes",
-    mistakesExplain:
-      "Findings a reviewer confirmed. Rejected and not yet reviewed findings are not counted.",
+    kindLabel: 'QA Mistake Report',
+    kinds: { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', custom: 'Custom' } as Record<ReportKind, string>,
+    vsPrev: { daily: 'vs previous day', weekly: 'vs previous week', monthly: 'vs previous month', custom: 'vs previous period' } as Record<ReportKind, string>,
+    noPrior: 'no prior data',
+    chatsChecked: 'Chats checked',
+    chatsExplain: 'Agent chats read from ICX and checked by the QA rules (bot-only chats are not counted).',
+    mistakes: 'Mistakes',
+    mistakesExplain: 'Findings a reviewer confirmed. Rejected and not yet reviewed findings are not counted.',
     per100: (v: string) => `${v} per 100 chats`,
-    per100Short: "Per 100",
-    rejected: "Rejected",
-    rejectedExplain:
-      "Findings a reviewer rejected (not a mistake), with the reason in the findings log.",
-    rejectedNote: "Not mistakes: not counted",
-    pending: "Pending review",
-    pendingExplain:
-      "Findings of this period that nobody has confirmed or rejected yet. They count once confirmed.",
-    pendingNote: "Waiting for a reviewer",
-    passRate: "Pass rate",
-    passExplain: "Chats with no confirmed mistake ÷ chats checked.",
+    per100Short: 'Per 100',
+    rejected: 'Rejected',
+    rejectedExplain: 'Findings a reviewer rejected (not a mistake), with the reason in the findings log.',
+    rejectedNote: 'Not mistakes: not counted',
+    pending: 'Pending review',
+    pendingExplain: 'Findings of this period that nobody has confirmed or rejected yet. They count once confirmed.',
+    pendingNote: 'Waiting for a reviewer',
+    passRate: 'Pass rate',
+    passExplain: 'Chats with no confirmed mistake ÷ chats checked.',
     affected: (n: string) => `${n} chats with a mistake`,
-    f1: (c: string, m: string, p: string, r: string, w: string) =>
-      `${c} chats checked, ${m} confirmed mistakes (${p} per 100 chats); ${r} findings rejected, ${w} still to review.`,
+    f1: (c: string, m: string, p: string, r: string, w: string) => `${c} chats checked, ${m} confirmed mistakes (${p} per 100 chats); ${r} findings rejected, ${w} still to review.`,
     fPass: (v: string) => `Pass rate ${v}.`,
     fRule: (r: string, n: number) => `Most common mistake: ${r} (${n}).`,
     fAgent: (a: string, n: number) => `Most mistakes: ${a} (${n}).`,
-    fTypes: (o: string, i: string) =>
-      `Outsource: ${o} mistakes per 100 chats; Internal: ${i}.`,
-    fNoMistake: "No confirmed mistakes in this period.",
-    fUnset: (n: number) =>
-      `${n} team${n === 1 ? " has" : "s have"} no Internal / Outsource type yet (set it in Agents & Teams): ${n === 1 ? "it shows" : "they show"} under All only.`,
-    fTrunc:
-      "Only the latest 5,000 reviewed findings are listed; choose a shorter period for the full log.",
-    trend: "Mistakes per day",
-    trendIntro:
-      "Confirmed mistakes and rejected findings each day (by chat date).",
+    fTypes: (o: string, i: string) => `Outsource: ${o} mistakes per 100 chats; Internal: ${i}.`,
+    fNoMistake: 'No confirmed mistakes in this period.',
+    fUnset: (n: number) => `${n} team${n === 1 ? ' has' : 's have'} no Internal / Outsource type yet (set it in Agents & Teams): ${n === 1 ? 'it shows' : 'they show'} under All only.`,
+    fTrunc: 'Only the latest 5,000 reviewed findings are listed; choose a shorter period for the full log.',
+    trend: 'Mistakes per day',
+    trendIntro: 'Confirmed mistakes and rejected findings each day (by chat date).',
     trendBusiest: (d: string, n: number) => `Most mistakes on ${d} (${n}).`,
-    seriesMistakes: "Mistakes",
-    seriesRejected: "Rejected",
-    types: "Internal vs Outsource",
-    typesIntro:
-      "Mistakes per 100 chats makes teams of different sizes comparable.",
-    byCurrency: "By currency and team type",
-    currency: "Currency",
-    teamType: "Team type",
-    notSet: "Not set",
-    chats: "Chats",
-    rules: "Mistakes by rule",
-    rulesIntro: "Which SOP rules were broken most (confirmed mistakes only).",
+    seriesMistakes: 'Mistakes',
+    seriesRejected: 'Rejected',
+    types: 'Internal vs Outsource',
+    typesIntro: 'Mistakes per 100 chats makes teams of different sizes comparable.',
+    byCurrency: 'By currency and team type',
+    currency: 'Currency',
+    teamType: 'Team type',
+    notSet: 'Not set',
+    chats: 'Chats',
+    rules: 'Mistakes by rule',
+    rulesIntro: 'Which SOP rules were broken most (confirmed mistakes only).',
     rulesTop: (r: string, p: string) => `${r} is ${p} of all mistakes.`,
-    byRule: "By rule",
-    rule: "Rule",
-    code: "Code",
-    severity: "Severity",
-    share: "Share",
-    bySeverity: "By severity",
-    agents: "Agents",
-    agentsIntro:
-      "Each agent's confirmed mistakes, also per 100 chats so busy and quiet agents compare fairly.",
-    agentsHint: "Click an agent to see all of their findings.",
-    agentSearch: "Search agent or team",
-    agent: "Agent",
-    team: "Team",
-    noAgents: "No agents with chats in this period.",
-    log: "Findings log",
-    logIntro:
-      'Every confirmed mistake and rejected finding of the period, with the reviewer and the reason for a rejection. "Open" opens the chat in the QA system (sign-in needed).',
-    logSearch: "Search agent, rule or reason",
-    date: "Date",
-    review: "Review",
-    reason: "Reason",
-    reviewedBy: "Reviewed by",
-    chat: "Chat",
-    open: "Open",
-    brand: "Brand",
-    confirmed: "Confirmed",
-    rejectedPill: "Rejected",
+    byRule: 'By rule',
+    rule: 'Rule',
+    code: 'Code',
+    severity: 'Severity',
+    share: 'Share',
+    bySeverity: 'By severity',
+    agents: 'Agents',
+    agentsIntro: "Each agent's confirmed mistakes, also per 100 chats so busy and quiet agents compare fairly.",
+    agentsHint: 'Click an agent to see all of their findings.',
+    agentSearch: 'Search agent or team',
+    agent: 'Agent',
+    team: 'Team',
+    noAgents: 'No agents with chats in this period.',
+    log: 'Findings log',
+    logIntro: 'Every confirmed mistake and rejected finding of the period, with the reviewer and the reason for a rejection. "Open" opens the chat in the QA system (sign-in needed).',
+    logSearch: 'Search agent, rule or reason',
+    date: 'Date',
+    review: 'Review',
+    reason: 'Reason',
+    reviewedBy: 'Reviewed by',
+    chat: 'Chat',
+    open: 'Open',
+    brand: 'Brand',
+    confirmed: 'Confirmed',
+    rejectedPill: 'Rejected',
     rejectedBecause: (c: string) => `Rejected: ${c}`,
-    noFindings: "No findings.",
-    sev: {
-      critical: "Critical",
-      major: "Major",
-      minor: "Minor",
-      opportunity_for_improvement: "Opportunity",
-    } as Record<string, string>,
+    noFindings: 'No findings.',
+    sev: { critical: 'Critical', major: 'Major', minor: 'Minor', opportunity_for_improvement: 'Opportunity' } as Record<string, string>,
     glossary: [
-      [
-        "Chats checked",
-        "Agent chats read from ICX and checked by the QA rules, by chat date. Bot-only chats are not counted.",
-      ],
-      [
-        "Mistakes",
-        'Findings whose latest review is "Confirmed". A finding confirmed and later rejected is not counted.',
-      ],
-      [
-        "Rejected",
-        "Findings a reviewer rejected; listed in the findings log with the reason, never counted.",
-      ],
-      [
-        "Pending review",
-        "Findings nobody has confirmed or rejected yet; not counted until confirmed.",
-      ],
-      [
-        "Per 100 chats",
-        "Mistakes ÷ chats checked × 100. Compares busy and quiet agents or teams fairly.",
-      ],
-      ["Pass rate", "Chats with no confirmed mistake ÷ chats checked."],
-      [
-        "Internal / Outsource",
-        "Set per team in Agents & Teams. A team without a type shows under All only.",
-      ],
-      [
-        "Previous period",
-        "The same number of days just before this period; ▲▼ compare with it.",
-      ],
+      ['Chats checked', 'Agent chats read from ICX and checked by the QA rules, by chat date. Bot-only chats are not counted.'],
+      ['Mistakes', 'Findings whose latest review is "Confirmed". A finding confirmed and later rejected is not counted.'],
+      ['Rejected', 'Findings a reviewer rejected; listed in the findings log with the reason, never counted.'],
+      ['Pending review', 'Findings nobody has confirmed or rejected yet; not counted until confirmed.'],
+      ['Per 100 chats', 'Mistakes ÷ chats checked × 100. Compares busy and quiet agents or teams fairly.'],
+      ['Pass rate', 'Chats with no confirmed mistake ÷ chats checked.'],
+      ['Internal / Outsource', 'Set per team in Agents & Teams. A team without a type shows under All only.'],
+      ['Previous period', 'The same number of days just before this period; ▲▼ compare with it.'],
     ],
-    footer: (g: string) =>
-      `Source: HeyVIP QA system (ICX Genie chats and QA reviews). Generated ${g}.`,
-    sub: (from: string, to: string, cur: string) =>
-      `${cur} · ${from} – ${to} · GMT+8`,
-    allCurrencies: "All currencies",
+    footer: (g: string) => `Source: HeyVIP QA system (ICX Genie chats and QA reviews). Generated ${g}.`,
+    sub: (from: string, to: string, cur: string) => `${cur} · ${from} – ${to} · GMT+8`,
+    allCurrencies: 'All currencies',
   },
   zh: {
-    kindLabel: "QA 错误报告",
-    kinds: {
-      daily: "日报",
-      weekly: "周报",
-      monthly: "月报",
-      custom: "自订",
-    } as Record<ReportKind, string>,
-    vsPrev: {
-      daily: "比前一天",
-      weekly: "比上周",
-      monthly: "比上月",
-      custom: "比上一期",
-    } as Record<ReportKind, string>,
-    noPrior: "no prior data",
-    chatsChecked: "检查的 chat",
-    chatsExplain:
-      "从 ICX 读到并经 QA 规则检查的客服 chat（只有机器人的 chat 不算）。",
-    mistakes: "错误",
-    mistakesExplain: "审核人员确认的错误。驳回的和还没审核的都不算。",
+    kindLabel: 'QA 错误报告',
+    kinds: { daily: '日报', weekly: '周报', monthly: '月报', custom: '自订' } as Record<ReportKind, string>,
+    vsPrev: { daily: '比前一天', weekly: '比上周', monthly: '比上月', custom: '比上一期' } as Record<ReportKind, string>,
+    noPrior: 'no prior data',
+    chatsChecked: '检查的 chat',
+    chatsExplain: '从 ICX 读到并经 QA 规则检查的客服 chat（只有机器人的 chat 不算）。',
+    mistakes: '错误',
+    mistakesExplain: '审核人员确认的错误。驳回的和还没审核的都不算。',
     per100: (v: string) => `每 100 个 chat ${v} 个`,
-    per100Short: "每 100",
-    rejected: "驳回",
-    rejectedExplain: "审核人员驳回（不是错误）的记录，原因见错误记录。",
-    rejectedNote: "不是错误：不计算",
-    pending: "待审核",
-    pendingExplain: "本期还没人确认或驳回的记录，确认后才计算。",
-    pendingNote: "等待审核",
-    passRate: "通过率",
-    passExplain: "没有确认错误的 chat ÷ 检查的 chat。",
+    per100Short: '每 100',
+    rejected: '驳回',
+    rejectedExplain: '审核人员驳回（不是错误）的记录，原因见错误记录。',
+    rejectedNote: '不是错误：不计算',
+    pending: '待审核',
+    pendingExplain: '本期还没人确认或驳回的记录，确认后才计算。',
+    pendingNote: '等待审核',
+    passRate: '通过率',
+    passExplain: '没有确认错误的 chat ÷ 检查的 chat。',
     affected: (n: string) => `${n} 个 chat 有错误`,
-    f1: (c: string, m: string, p: string, r: string, w: string) =>
-      `检查 ${c} 个 chat，确认错误 ${m} 个（每 100 个 chat ${p} 个）；驳回 ${r} 个，待审核 ${w} 个。`,
+    f1: (c: string, m: string, p: string, r: string, w: string) => `检查 ${c} 个 chat，确认错误 ${m} 个（每 100 个 chat ${p} 个）；驳回 ${r} 个，待审核 ${w} 个。`,
     fPass: (v: string) => `通过率 ${v}。`,
     fRule: (r: string, n: number) => `最常见的错误：${r}（${n} 个）。`,
     fAgent: (a: string, n: number) => `错误最多：${a}（${n} 个）。`,
-    fTypes: (o: string, i: string) =>
-      `外包每 100 个 chat ${o} 个错误；内部 ${i} 个。`,
-    fNoMistake: "本期没有确认的错误。",
-    fUnset: (n: number) =>
-      `有 ${n} 个团队还没设定内部 / 外包（在 Agents & Teams 设定），只会出现在「全部」。`,
-    fTrunc: "只列出最近 5,000 条已审核记录；要看完整记录请选较短的期间。",
-    trend: "每日错误",
-    trendIntro: "每天的确认错误和驳回数（按 chat 日期）。",
+    fTypes: (o: string, i: string) => `外包每 100 个 chat ${o} 个错误；内部 ${i} 个。`,
+    fNoMistake: '本期没有确认的错误。',
+    fUnset: (n: number) => `有 ${n} 个团队还没设定内部 / 外包（在 Agents & Teams 设定），只会出现在「全部」。`,
+    fTrunc: '只列出最近 5,000 条已审核记录；要看完整记录请选较短的期间。',
+    trend: '每日错误',
+    trendIntro: '每天的确认错误和驳回数（按 chat 日期）。',
     trendBusiest: (d: string, n: number) => `错误最多的一天：${d}（${n} 个）。`,
-    seriesMistakes: "错误",
-    seriesRejected: "驳回",
-    types: "内部 vs 外包",
-    typesIntro:
-      "用「每 100 个 chat 的错误数」比较，人数不同的团队也能公平比较。",
-    byCurrency: "按币种和团队类型",
-    currency: "币种",
-    teamType: "团队类型",
-    notSet: "未设定",
-    chats: "Chat 数",
-    rules: "按规则",
-    rulesIntro: "哪些 SOP 规则最常被违反（只算确认的错误）。",
+    seriesMistakes: '错误',
+    seriesRejected: '驳回',
+    types: '内部 vs 外包',
+    typesIntro: '用「每 100 个 chat 的错误数」比较，人数不同的团队也能公平比较。',
+    byCurrency: '按币种和团队类型',
+    currency: '币种',
+    teamType: '团队类型',
+    notSet: '未设定',
+    chats: 'Chat 数',
+    rules: '按规则',
+    rulesIntro: '哪些 SOP 规则最常被违反（只算确认的错误）。',
     rulesTop: (r: string, p: string) => `${r} 占全部错误的 ${p}。`,
-    byRule: "按规则",
-    rule: "规则",
-    code: "编号",
-    severity: "严重程度",
-    share: "占比",
-    bySeverity: "按严重程度",
-    agents: "客服",
-    agentsIntro:
-      "每位客服的确认错误数，也换算成每 100 个 chat，忙和不忙的客服可以公平比较。",
-    agentsHint: "点击客服可看他的所有记录。",
-    agentSearch: "搜索客服或团队",
-    agent: "客服",
-    team: "团队",
-    noAgents: "本期没有客服有 chat。",
-    log: "错误记录",
-    logIntro:
-      "本期所有确认的错误和驳回的记录，含审核人员和驳回原因。点「打开」会在 QA 系统打开该 chat（需要登录）。",
-    logSearch: "搜索客服、规则或原因",
-    date: "日期",
-    review: "审核",
-    reason: "原因",
-    reviewedBy: "审核人员",
-    chat: "Chat",
-    open: "打开",
-    brand: "品牌",
-    confirmed: "已确认",
-    rejectedPill: "已驳回",
+    byRule: '按规则',
+    rule: '规则',
+    code: '编号',
+    severity: '严重程度',
+    share: '占比',
+    bySeverity: '按严重程度',
+    agents: '客服',
+    agentsIntro: '每位客服的确认错误数，也换算成每 100 个 chat，忙和不忙的客服可以公平比较。',
+    agentsHint: '点击客服可看他的所有记录。',
+    agentSearch: '搜索客服或团队',
+    agent: '客服',
+    team: '团队',
+    noAgents: '本期没有客服有 chat。',
+    log: '错误记录',
+    logIntro: '本期所有确认的错误和驳回的记录，含审核人员和驳回原因。点「打开」会在 QA 系统打开该 chat（需要登录）。',
+    logSearch: '搜索客服、规则或原因',
+    date: '日期',
+    review: '审核',
+    reason: '原因',
+    reviewedBy: '审核人员',
+    chat: 'Chat',
+    open: '打开',
+    brand: '品牌',
+    confirmed: '已确认',
+    rejectedPill: '已驳回',
     rejectedBecause: (c: string) => `驳回原因：${c}`,
-    noFindings: "没有记录。",
-    sev: {
-      critical: "Critical",
-      major: "Major",
-      minor: "Minor",
-      opportunity_for_improvement: "Opportunity",
-    } as Record<string, string>,
+    noFindings: '没有记录。',
+    sev: { critical: 'Critical', major: 'Major', minor: 'Minor', opportunity_for_improvement: 'Opportunity' } as Record<string, string>,
     glossary: [
-      [
-        "检查的 chat",
-        "从 ICX 读到并经 QA 规则检查的客服 chat，按 chat 日期。只有机器人的 chat 不算。",
-      ],
-      ["错误", "最新审核结果是「确认」的记录。先确认后驳回的不算。"],
-      ["驳回", "审核人员驳回的记录；在错误记录里显示原因，不计算。"],
-      ["待审核", "还没人确认或驳回的记录；确认后才计算。"],
-      [
-        "每 100 个 chat",
-        "错误 ÷ 检查的 chat × 100，用来公平比较忙和不忙的客服或团队。",
-      ],
-      ["通过率", "没有确认错误的 chat ÷ 检查的 chat。"],
-      [
-        "内部 / 外包",
-        "在 Agents & Teams 按团队设定。没设定的团队只出现在「全部」。",
-      ],
-      ["上一期", "这一期之前相同天数的期间；▲▼ 就是和它比较。"],
+      ['检查的 chat', '从 ICX 读到并经 QA 规则检查的客服 chat，按 chat 日期。只有机器人的 chat 不算。'],
+      ['错误', '最新审核结果是「确认」的记录。先确认后驳回的不算。'],
+      ['驳回', '审核人员驳回的记录；在错误记录里显示原因，不计算。'],
+      ['待审核', '还没人确认或驳回的记录；确认后才计算。'],
+      ['每 100 个 chat', '错误 ÷ 检查的 chat × 100，用来公平比较忙和不忙的客服或团队。'],
+      ['通过率', '没有确认错误的 chat ÷ 检查的 chat。'],
+      ['内部 / 外包', '在 Agents & Teams 按团队设定。没设定的团队只出现在「全部」。'],
+      ['上一期', '这一期之前相同天数的期间；▲▼ 就是和它比较。'],
     ],
-    footer: (g: string) =>
-      `资料来源：HeyVIP QA 系统（ICX Genie chat 与 QA 审核）。生成时间 ${g}。`,
-    sub: (from: string, to: string, cur: string) =>
-      `${cur} · ${from} – ${to} · GMT+8`,
-    allCurrencies: "全部币种",
+    footer: (g: string) => `资料来源：HeyVIP QA 系统（ICX Genie chat 与 QA 审核）。生成时间 ${g}。`,
+    sub: (from: string, to: string, cur: string) => `${cur} · ${from} – ${to} · GMT+8`,
+    allCurrencies: '全部币种',
   },
 };
 
 // ------------------------------------------------------------------ helpers
-const fmt = (n: number) => n.toLocaleString("en-US");
+const fmt = (n: number) => n.toLocaleString('en-US');
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-const DOW_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const DOW_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DOW_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DOW_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 function dayShort(d: string, lang: Lang) {
-  const [, m, day] = d.split("-").map(Number);
-  return lang === "zh" ? `${m}/${day}` : `${day} ${MONTHS[m! - 1]}`;
+  const [, m, day] = d.split('-').map(Number);
+  return lang === 'zh' ? `${m}/${day}` : `${day} ${MONTHS[m! - 1]}`;
 }
 function dayLong(d: string, lang: Lang) {
-  const [y, m, day] = d.split("-").map(Number);
+  const [y, m, day] = d.split('-').map(Number);
   const dow = new Date(Date.UTC(y!, m! - 1, day!)).getUTCDay();
-  return lang === "zh"
-    ? `${y}年${m}月${day}日 ${DOW_ZH[dow]}`
-    : `${DOW_EN[dow]}, ${day} ${MONTHS[m! - 1]} ${y}`;
+  return lang === 'zh' ? `${y}年${m}月${day}日 ${DOW_ZH[dow]}` : `${DOW_EN[dow]}, ${day} ${MONTHS[m! - 1]} ${y}`;
 }
 function daysOf(from: string, to: string): string[] {
   const out: string[] = [];
-  for (let ms = Date.parse(from); ms <= Date.parse(to); ms += 86_400_000)
-    out.push(new Date(ms).toISOString().slice(0, 10));
+  for (let ms = Date.parse(from); ms <= Date.parse(to); ms += 86_400_000) out.push(new Date(ms).toISOString().slice(0, 10));
   return out;
 }
-export function periodLabel(
-  kind: ReportKind,
-  from: string,
-  to: string,
-  lang: Lang,
-): string {
-  const [y, m] = from.split("-").map(Number);
-  if (kind === "monthly")
-    return lang === "zh"
-      ? `${y}年${m}月`
-      : `${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m! - 1]} ${y}`;
-  if (kind === "daily") return dayLong(from, lang);
-  return from === to
-    ? dayLong(from, lang)
-    : `${dayShort(from, lang)} – ${dayShort(to, lang)} ${to.slice(0, 4)}`;
+export function periodLabel(kind: ReportKind, from: string, to: string, lang: Lang): string {
+  const [y, m] = from.split('-').map(Number);
+  if (kind === 'monthly') return lang === 'zh' ? `${y}年${m}月` : `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m! - 1]} ${y}`;
+  if (kind === 'daily') return dayLong(from, lang);
+  return from === to ? dayLong(from, lang) : `${dayShort(from, lang)} – ${dayShort(to, lang)} ${to.slice(0, 4)}`;
 }
-function delta(
-  cur: number,
-  prev: number,
-  lowerIsBetter: boolean,
-  label: string,
-  noPrior: string,
-  points = false,
-): Delta {
-  if (!prev && !points) return { text: noPrior, tone: "n", dir: "flat", label };
+function delta(cur: number, prev: number, lowerIsBetter: boolean, label: string, noPrior: string, points = false): Delta {
+  if (!prev && !points) return { text: noPrior, tone: 'n', dir: 'flat', label };
   const ch = points ? (cur - prev) * 100 : ((cur - prev) / prev) * 100;
-  if (Math.abs(ch) < 0.05)
-    return { text: points ? "0.0 pts" : "0.0%", tone: "n", dir: "flat", label };
+  if (Math.abs(ch) < 0.05) return { text: points ? '0.0 pts' : '0.0%', tone: 'n', dir: 'flat', label };
   const up = ch > 0;
-  return {
-    text: points
-      ? `${Math.abs(ch).toFixed(1)} pts`
-      : `${Math.abs(ch).toFixed(1)}%`,
-    tone: up === !lowerIsBetter ? "g" : "b",
-    dir: up ? "up" : "down",
-    label,
-  };
+  return { text: points ? `${Math.abs(ch).toFixed(1)} pts` : `${Math.abs(ch).toFixed(1)}%`, tone: up === !lowerIsBetter ? 'g' : 'b', dir: up ? 'up' : 'down', label };
 }
-const SEV_PILL: Record<string, string> = {
-  critical: "pill-bad",
-  major: "pill-warn",
-  minor: "",
-  opportunity_for_improvement: "",
-};
-const SEV_ORDER = ["critical", "major", "minor", "opportunity_for_improvement"];
+const SEV_PILL: Record<string, string> = { critical: 'pill-bad', major: 'pill-warn', minor: '', opportunity_for_improvement: '' };
+const SEV_ORDER = ['critical', 'major', 'minor', 'opportunity_for_improvement'];
 
 // ------------------------------------------------------------------ model
-function teamModel(
-  d: QaReportData,
-  o: ReportOptions,
-  lang: Lang,
-  key: TeamKey,
-) {
+function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) {
   const w = L[lang];
   const teamById = new Map(d.teams.map((x) => [x.id, x]));
   const agentById = new Map(d.agents.map((x) => [x.id, x]));
-  const typeOf = (teamId: string | null) =>
-    teamById.get(teamId ?? "")?.teamType ?? null;
-  const inTeam = (teamId: string | null) =>
-    key === "all" ||
-    typeOf(teamId) === (key === "Internal" ? "internal" : "outsource");
-  const akey = (agentId: string, teamId: string | null) =>
-    `${agentId}|${teamId ?? ""}`;
+  const typeOf = (teamId: string | null) => teamById.get(teamId ?? '')?.teamType ?? null;
+  const inTeam = (teamId: string | null) => key === 'all' || typeOf(teamId) === (key === 'Internal' ? 'internal' : 'outsource');
+  const akey = (agentId: string, teamId: string | null) => `${agentId}|${teamId ?? ''}`;
   const label = w.vsPrev[o.kind];
 
   const chats = d.chats.filter((c) => inTeam(c.teamId));
   const fs = d.findings.filter((f) => inTeam(f.teamId));
-  const conf = fs.filter((f) => f.decision === "confirmed");
-  const rej = fs.filter((f) => f.decision === "rejected");
-  const pend = d.pending
-    .filter((p) => inTeam(p.teamId))
-    .reduce((a, p) => a + p.n, 0);
+  const conf = fs.filter((f) => f.decision === 'confirmed');
+  const rej = fs.filter((f) => f.decision === 'rejected');
+  const pend = d.pending.filter((p) => inTeam(p.teamId)).reduce((a, p) => a + p.n, 0);
   const nChats = chats.reduce((a, c) => a + c.n, 0);
   const affected = new Set(conf.map((f) => f.chatId)).size;
   const pass = nChats ? 1 - affected / nChats : 0;
   const per100 = nChats ? (conf.length / nChats) * 100 : 0;
-  const pChats = d.prevChats
-    .filter((c) => inTeam(c.teamId))
-    .reduce((a, c) => a + c.n, 0);
+  const pChats = d.prevChats.filter((c) => inTeam(c.teamId)).reduce((a, c) => a + c.n, 0);
   const pf = d.prevFindings.filter((p) => inTeam(p.teamId));
   const pConf = pf.reduce((a, p) => a + p.confirmed, 0);
   const pAff = pf.reduce((a, p) => a + p.chatsWithMistake, 0);
@@ -511,206 +343,108 @@ function teamModel(
   const pPer100 = pChats ? (pConf / pChats) * 100 : 0;
 
   const summary = [
-    {
-      label: w.chatsChecked,
-      value: fmt(nChats),
-      deltas: [delta(nChats, pChats, false, label, w.noPrior)],
-      jump: o.sections.includes("trend") ? "trend" : undefined,
-      explain: w.chatsExplain,
-    },
+    { label: w.chatsChecked, value: fmt(nChats), deltas: [delta(nChats, pChats, false, label, w.noPrior)], jump: o.sections.includes('trend') ? 'trend' : undefined, explain: w.chatsExplain },
     {
       label: w.mistakes,
       value: fmt(conf.length),
       deltas: [delta(conf.length, pConf, true, label, w.noPrior)],
       note: w.per100(per100.toFixed(1)),
-      jump: o.sections.includes("rules") ? "rules" : undefined,
+      jump: o.sections.includes('rules') ? 'rules' : undefined,
       explain: w.mistakesExplain,
     },
-    {
-      label: `${w.mistakes} · ${w.per100Short}`,
-      value: per100.toFixed(2),
-      deltas: pChats
-        ? [delta(per100, pPer100, true, label, w.noPrior)]
-        : [delta(0, 0, true, label, w.noPrior)],
-      explain: w.per100("…"),
-    },
-    {
-      label: w.rejected,
-      value: fmt(rej.length),
-      deltas: [],
-      note: w.rejectedNote,
-      jump: o.sections.includes("log") ? "log" : undefined,
-      explain: w.rejectedExplain,
-    },
-    {
-      label: w.pending,
-      value: fmt(pend),
-      deltas: [],
-      note: w.pendingNote,
-      explain: w.pendingExplain,
-    },
+    { label: `${w.mistakes} · ${w.per100Short}`, value: per100.toFixed(2), deltas: pChats ? [delta(per100, pPer100, true, label, w.noPrior)] : [delta(0, 0, true, label, w.noPrior)], explain: w.per100('…') },
+    { label: w.rejected, value: fmt(rej.length), deltas: [], note: w.rejectedNote, jump: o.sections.includes('log') ? 'log' : undefined, explain: w.rejectedExplain },
+    { label: w.pending, value: fmt(pend), deltas: [], note: w.pendingNote, explain: w.pendingExplain },
     {
       label: w.passRate,
-      value: nChats ? pct(pass) : "—",
-      deltas:
-        pChats && nChats
-          ? [delta(pass, pPass, false, label, w.noPrior, true)]
-          : [delta(0, 0, false, label, w.noPrior)],
+      value: nChats ? pct(pass) : '—',
+      deltas: pChats && nChats ? [delta(pass, pPass, false, label, w.noPrior, true)] : [delta(0, 0, false, label, w.noPrior)],
       note: w.affected(fmt(affected)),
       explain: w.passExplain,
     },
   ];
   // The "per 100" card explains itself in the glossary; keep its tooltip short.
-  summary[2]!.explain =
-    lang === "zh"
-      ? "确认错误 ÷ 检查的 chat × 100。"
-      : "Confirmed mistakes ÷ chats checked × 100.";
+  summary[2]!.explain = lang === 'zh' ? '确认错误 ÷ 检查的 chat × 100。' : 'Confirmed mistakes ÷ chats checked × 100.';
 
   // Per rule / per agent counts.
-  const byRule = new Map<
-    string,
-    { title: string; code: string; sev: string; n: number }
-  >();
+  const byRule = new Map<string, { title: string; code: string; sev: string; n: number }>();
   for (const f of conf) {
-    const r = byRule.get(f.ruleCode) ?? {
-      title: f.title,
-      code: f.ruleCode,
-      sev: f.severity,
-      n: 0,
-    };
+    const r = byRule.get(f.ruleCode) ?? { title: f.title, code: f.ruleCode, sev: f.severity, n: 0 };
     r.n++;
     byRule.set(f.ruleCode, r);
   }
-  const rules = [...byRule.values()].sort(
-    (a, b) => b.n - a.n || a.title.localeCompare(b.title),
-  );
+  const rules = [...byRule.values()].sort((a, b) => b.n - a.n || a.title.localeCompare(b.title));
   const agentName = (id: string) => agentById.get(id)?.name ?? id;
-  const perAgent = new Map<
-    string,
-    {
-      agentId: string;
-      teamId: string | null;
-      chats: number;
-      conf: number;
-      rej: number;
-      pend: number;
-    }
-  >();
+  const perAgent = new Map<string, { agentId: string; teamId: string | null; chats: number; conf: number; rej: number; pend: number }>();
   const ag = (agentId: string, teamId: string | null) => {
     const k = akey(agentId, teamId);
     let a = perAgent.get(k);
-    if (!a)
-      perAgent.set(
-        k,
-        (a = { agentId, teamId, chats: 0, conf: 0, rej: 0, pend: 0 }),
-      );
+    if (!a) perAgent.set(k, (a = { agentId, teamId, chats: 0, conf: 0, rej: 0, pend: 0 }));
     return a;
   };
   for (const c of chats) ag(c.agentId, c.teamId).chats += c.n;
-  for (const f of fs)
-    f.decision === "confirmed"
-      ? ag(f.agentId, f.teamId).conf++
-      : ag(f.agentId, f.teamId).rej++;
-  for (const p of d.pending)
-    if (inTeam(p.teamId)) ag(p.agentId, p.teamId).pend += p.n;
+  for (const f of fs) f.decision === 'confirmed' ? ag(f.agentId, f.teamId).conf++ : ag(f.agentId, f.teamId).rej++;
+  for (const p of d.pending) if (inTeam(p.teamId)) ag(p.agentId, p.teamId).pend += p.n;
   const top = [...perAgent.values()].sort((a, b) => b.conf - a.conf)[0];
 
-  const findings: string[] = [
-    w.f1(
-      fmt(nChats),
-      fmt(conf.length),
-      per100.toFixed(1),
-      fmt(rej.length),
-      fmt(pend),
-    ),
-  ];
+  const findings: string[] = [w.f1(fmt(nChats), fmt(conf.length), per100.toFixed(1), fmt(rej.length), fmt(pend))];
   if (nChats) findings.push(w.fPass(pct(pass)));
   if (rules[0]) findings.push(w.fRule(rules[0].title, rules[0].n));
   else findings.push(w.fNoMistake);
-  if (top && top.conf)
-    findings.push(w.fAgent(agentName(top.agentId), top.conf));
-  if (key === "all") {
-    const rate = (type: "internal" | "outsource") => {
-      const c = d.chats
-        .filter((x) => typeOf(x.teamId) === type)
-        .reduce((a, x) => a + x.n, 0);
-      const m = d.findings.filter(
-        (x) => x.decision === "confirmed" && typeOf(x.teamId) === type,
-      ).length;
+  if (top && top.conf) findings.push(w.fAgent(agentName(top.agentId), top.conf));
+  if (key === 'all') {
+    const rate = (type: 'internal' | 'outsource') => {
+      const c = d.chats.filter((x) => typeOf(x.teamId) === type).reduce((a, x) => a + x.n, 0);
+      const m = d.findings.filter((x) => x.decision === 'confirmed' && typeOf(x.teamId) === type).length;
       return c ? ((m / c) * 100).toFixed(1) : null;
     };
-    const oi = rate("outsource");
-    const ii = rate("internal");
+    const oi = rate('outsource');
+    const ii = rate('internal');
     if (oi !== null && ii !== null) findings.push(w.fTypes(oi, ii));
-    const unset = new Set(
-      d.chats.filter((x) => x.teamId && !typeOf(x.teamId)).map((x) => x.teamId),
-    ).size;
+    const unset = new Set(d.chats.filter((x) => x.teamId && !typeOf(x.teamId)).map((x) => x.teamId)).size;
     if (unset) findings.push(w.fUnset(unset));
   }
   if (d.truncated) findings.push(w.fTrunc);
 
   const sections: unknown[] = [];
   const days = daysOf(d.range.from, d.range.to);
-  if (o.sections.includes("trend") && days.length > 1) {
-    const perDay = (dec: string) =>
-      days.map(
-        (day) => fs.filter((f) => f.date === day && f.decision === dec).length,
-      );
-    const m = perDay("confirmed");
+  if (o.sections.includes('trend') && days.length > 1) {
+    const perDay = (dec: string) => days.map((day) => fs.filter((f) => f.date === day && f.decision === dec).length);
+    const m = perDay('confirmed');
     const best = m.indexOf(Math.max(...m));
     sections.push({
-      id: "trend",
+      id: 'trend',
       title: w.trend,
       intro: w.trendIntro,
-      findings: m[best]
-        ? [w.trendBusiest(dayLong(days[best]!, lang), m[best]!)]
-        : [],
+      findings: m[best] ? [w.trendBusiest(dayLong(days[best]!, lang), m[best]!)] : [],
       tiles: [],
       chart: {
         title: w.trend,
         labels: days.map((x) => dayShort(x, lang)),
         long: days.map((x) => dayLong(x, lang)),
         series: [
-          { name: w.seriesMistakes, color: "#2563eb", values: m },
-          {
-            name: w.seriesRejected,
-            color: "#9ca3af",
-            values: perDay("rejected"),
-          },
+          { name: w.seriesMistakes, color: '#2563eb', values: m },
+          { name: w.seriesRejected, color: '#9ca3af', values: perDay('rejected') },
         ],
       },
       tables: [],
     });
   }
-  if (o.sections.includes("types")) {
-    const rows: Table["rows"] = [];
-    const curs = [...new Set(d.teams.map((x) => x.workspace ?? "—"))].sort();
-    const types: ("internal" | "outsource" | null)[] =
-      key === "all"
-        ? ["internal", "outsource", null]
-        : [key === "Internal" ? "internal" : "outsource"];
+  if (o.sections.includes('types')) {
+    const rows: Table['rows'] = [];
+    const curs = [...new Set(d.teams.map((x) => x.workspace ?? '—'))].sort();
+    const types: ('internal' | 'outsource' | null)[] = key === 'all' ? ['internal', 'outsource', null] : [key === 'Internal' ? 'internal' : 'outsource'];
     for (const cur of curs)
       for (const ty of types) {
-        const inIt = (teamId: string | null) =>
-          (teamById.get(teamId ?? "")?.workspace ?? "—") === cur &&
-          typeOf(teamId) === ty;
-        const c = d.chats
-          .filter((x) => inIt(x.teamId))
-          .reduce((a, x) => a + x.n, 0);
+        const inIt = (teamId: string | null) => (teamById.get(teamId ?? '')?.workspace ?? '—') === cur && typeOf(teamId) === ty;
+        const c = d.chats.filter((x) => inIt(x.teamId)).reduce((a, x) => a + x.n, 0);
         if (!c) continue;
-        const ms = d.findings.filter(
-          (x) => x.decision === "confirmed" && inIt(x.teamId),
-        );
+        const ms = d.findings.filter((x) => x.decision === 'confirmed' && inIt(x.teamId));
         const aff = new Set(ms.map((x) => x.chatId)).size;
-        const tyText =
-          ty === "internal"
-            ? t(lang, "Internal")
-            : ty === "outsource"
-              ? t(lang, "Outsource")
-              : w.notSet;
+        const tyText = ty === 'internal' ? t(lang, 'Internal') : ty === 'outsource' ? t(lang, 'Outsource') : w.notSet;
         rows.push({
           cells: [
-            { t: cur, v: cur, c: "strong" },
+            { t: cur, v: cur, c: 'strong' },
             { t: tyText, v: tyText },
             { t: fmt(c), v: c },
             { t: fmt(ms.length), v: ms.length },
@@ -720,147 +454,89 @@ function teamModel(
         });
       }
     sections.push({
-      id: "types",
+      id: 'types',
       title: w.types,
       intro: w.typesIntro,
       findings: [],
       tiles: [],
       tables: [
         {
-          id: "io",
+          id: 'io',
           title: w.byCurrency,
-          cols: [
-            { label: w.currency },
-            { label: w.teamType },
-            { label: w.chats, right: true },
-            { label: w.mistakes, right: true },
-            { label: w.per100Short, right: true },
-            { label: w.passRate, right: true },
-          ],
+          cols: [{ label: w.currency }, { label: w.teamType }, { label: w.chats, right: true }, { label: w.mistakes, right: true }, { label: w.per100Short, right: true }, { label: w.passRate, right: true }],
           rows,
         },
       ],
     });
   }
-  if (o.sections.includes("rules")) {
+  if (o.sections.includes('rules')) {
     const total = conf.length || 1;
     sections.push({
-      id: "rules",
+      id: 'rules',
       title: w.rules,
       intro: w.rulesIntro,
-      findings: rules[0]
-        ? [
-            w.rulesTop(
-              rules[0].title,
-              `${Math.round((rules[0].n / total) * 100)}%`,
-            ),
-          ]
-        : [],
+      findings: rules[0] ? [w.rulesTop(rules[0].title, `${Math.round((rules[0].n / total) * 100)}%`)] : [],
       tiles: [],
       tables: [
         {
-          id: "byrule",
+          id: 'byrule',
           title: w.byRule,
           search: undefined,
-          cols: [
-            { label: w.rule },
-            { label: w.code },
-            { label: w.severity },
-            { label: w.mistakes, right: true },
-            { label: w.share, right: true },
-          ],
+          cols: [{ label: w.rule }, { label: w.code }, { label: w.severity }, { label: w.mistakes, right: true }, { label: w.share, right: true }],
           rows: rules.map((r) => ({
             cells: [
-              { t: r.title, v: r.title, c: "strong" },
-              { t: r.code, v: r.code, c: "mono" },
-              {
-                t: w.sev[r.sev] ?? r.sev,
-                v: SEV_ORDER.indexOf(r.sev),
-                c: SEV_PILL[r.sev],
-              },
+              { t: r.title, v: r.title, c: 'strong' },
+              { t: r.code, v: r.code, c: 'mono' },
+              { t: w.sev[r.sev] ?? r.sev, v: SEV_ORDER.indexOf(r.sev), c: SEV_PILL[r.sev] },
               { t: fmt(r.n), v: r.n },
               { t: `${Math.round((r.n / total) * 100)}%`, v: r.n / total },
             ],
           })),
         },
         {
-          id: "bysev",
+          id: 'bysev',
           title: w.bySeverity,
           cols: [{ label: w.severity }, { label: w.mistakes, right: true }],
-          rows: SEV_ORDER.map((s) => ({
-            s,
-            n: conf.filter((f) => f.severity === s).length,
-          }))
-            .filter((x) => x.n || x.s !== "opportunity_for_improvement")
-            .map((x) => ({
-              cells: [
-                {
-                  t: w.sev[x.s] ?? x.s,
-                  v: SEV_ORDER.indexOf(x.s),
-                  c: SEV_PILL[x.s],
-                },
-                { t: fmt(x.n), v: x.n },
-              ],
-            })),
+          rows: SEV_ORDER.map((s) => ({ s, n: conf.filter((f) => f.severity === s).length }))
+            .filter((x) => x.n || x.s !== 'opportunity_for_improvement')
+            .map((x) => ({ cells: [{ t: w.sev[x.s] ?? x.s, v: SEV_ORDER.indexOf(x.s), c: SEV_PILL[x.s] }, { t: fmt(x.n), v: x.n }] })),
         },
       ],
     });
   }
 
-  const link = (f: QaReportData["findings"][number]) =>
-    `${o.origin}/monitoring/${encodeURIComponent(f.chatId)}?seq=${f.seq}`;
-  const reviewCell = (f: QaReportData["findings"][number]): Cell =>
-    f.decision === "confirmed"
-      ? { t: w.confirmed, v: w.confirmed, c: "pill-good" }
-      : { t: w.rejectedPill, v: w.rejectedPill, c: "pill-bad" };
-  const reasonText = (f: QaReportData["findings"][number]) =>
-    f.decision === "rejected" && f.comment
-      ? `${f.reason} (${w.rejectedBecause(f.comment)})`
-      : f.reason;
+  const link = (f: QaReportData['findings'][number]) => `${o.origin}/monitoring/${encodeURIComponent(f.chatId)}?seq=${f.seq}`;
+  const reviewCell = (f: QaReportData['findings'][number]): Cell =>
+    f.decision === 'confirmed' ? { t: w.confirmed, v: w.confirmed, c: 'pill-good' } : { t: w.rejectedPill, v: w.rejectedPill, c: 'pill-bad' };
+  const reasonText = (f: QaReportData['findings'][number]) => (f.decision === 'rejected' && f.comment ? `${f.reason} (${w.rejectedBecause(f.comment)})` : f.reason);
   const teamName = (teamId: string | null) => {
-    const tm = teamById.get(teamId ?? "");
-    return tm ? `${tm.name}${tm.workspace ? ` · ${tm.workspace}` : ""}` : "—";
+    const tm = teamById.get(teamId ?? '');
+    return tm ? `${tm.name}${tm.workspace ? ` · ${tm.workspace}` : ''}` : '—';
   };
   const typeText = (teamId: string | null) => {
     const ty = typeOf(teamId);
-    return ty === "internal"
-      ? t(lang, "Internal")
-      : ty === "outsource"
-        ? t(lang, "Outsource")
-        : w.notSet;
+    return ty === 'internal' ? t(lang, 'Internal') : ty === 'outsource' ? t(lang, 'Outsource') : w.notSet;
   };
 
   const agents: Record<string, unknown> = {};
-  if (o.sections.includes("agents")) {
-    const list = [...perAgent.values()].filter(
-      (a) => a.chats || a.conf || a.rej,
-    );
+  if (o.sections.includes('agents')) {
+    const list = [...perAgent.values()].filter((a) => a.chats || a.conf || a.rej);
     const rows = list
       .map((a) => {
         const p = a.chats ? (a.conf / a.chats) * 100 : 0;
         const k = akey(a.agentId, a.teamId);
-        const mine = fs.filter(
-          (f) =>
-            f.agentId === a.agentId && (f.teamId ?? "") === (a.teamId ?? ""),
-        );
+        const mine = fs.filter((f) => f.agentId === a.agentId && (f.teamId ?? '') === (a.teamId ?? ''));
         const mineRules = new Map<string, number>();
-        for (const f of mine)
-          if (f.decision === "confirmed")
-            mineRules.set(f.title, (mineRules.get(f.title) ?? 0) + 1);
+        for (const f of mine) if (f.decision === 'confirmed') mineRules.set(f.title, (mineRules.get(f.title) ?? 0) + 1);
         agents[k] = {
           key: k,
           id: teamName(a.teamId),
           name: agentName(a.agentId),
           team: typeText(a.teamId),
-          status: { t: "", c: "" },
+          status: { t: '', c: '' },
           tiles: [
             { label: w.chatsChecked, value: fmt(a.chats), deltas: [] },
-            {
-              label: w.mistakes,
-              value: fmt(a.conf),
-              deltas: [],
-              note: w.per100(p.toFixed(1)),
-            },
+            { label: w.mistakes, value: fmt(a.conf), deltas: [], note: w.per100(p.toFixed(1)) },
             { label: w.rejected, value: fmt(a.rej), deltas: [] },
             { label: w.pending, value: fmt(a.pend), deltas: [] },
           ],
@@ -868,39 +544,21 @@ function teamModel(
             id: `w-${k}`,
             title: w.byRule,
             cols: [{ label: w.rule }, { label: w.mistakes, right: true }],
-            rows: [...mineRules.entries()]
-              .sort((x, y) => y[1] - x[1])
-              .map(([r, n]) => ({
-                cells: [
-                  { t: r, v: r },
-                  { t: fmt(n), v: n },
-                ],
-              })),
+            rows: [...mineRules.entries()].sort((x, y) => y[1] - x[1]).map(([r, n]) => ({ cells: [{ t: r, v: r }, { t: fmt(n), v: n }] })),
           },
           mistakes: {
             id: `m-${k}`,
-            title: t(lang, "Findings"),
+            title: t(lang, 'Findings'),
             empty: w.noFindings,
-            cols: [
-              { label: w.date },
-              { label: w.rule },
-              { label: w.severity },
-              { label: w.review },
-              { label: w.reason },
-              { label: w.chat },
-            ],
+            cols: [{ label: w.date }, { label: w.rule }, { label: w.severity }, { label: w.review }, { label: w.reason }, { label: w.chat }],
             rows: mine.map((f) => ({
               cells: [
                 { t: dayShort(f.date, lang), v: f.date },
                 { t: f.title, v: f.title },
-                {
-                  t: w.sev[f.severity] ?? f.severity,
-                  v: SEV_ORDER.indexOf(f.severity),
-                  c: SEV_PILL[f.severity],
-                },
+                { t: w.sev[f.severity] ?? f.severity, v: SEV_ORDER.indexOf(f.severity), c: SEV_PILL[f.severity] },
                 reviewCell(f),
-                { t: reasonText(f), v: reasonText(f), c: "wrap" },
-                { t: w.open, v: "", href: link(f) },
+                { t: reasonText(f), v: reasonText(f), c: 'wrap' },
+                { t: w.open, v: '', href: link(f) },
               ],
             })),
           },
@@ -909,7 +567,7 @@ function teamModel(
           agent: k,
           p,
           cells: [
-            { t: agentName(a.agentId), v: agentName(a.agentId), c: "strong" },
+            { t: agentName(a.agentId), v: agentName(a.agentId), c: 'strong' },
             { t: teamName(a.teamId), v: teamName(a.teamId) },
             { t: typeText(a.teamId), v: typeText(a.teamId) },
             { t: fmt(a.chats), v: a.chats },
@@ -920,12 +578,9 @@ function teamModel(
           ] as Cell[],
         };
       })
-      .sort(
-        (x, y) =>
-          y.p - x.p || (y.cells[4]!.v as number) - (x.cells[4]!.v as number),
-      );
+      .sort((x, y) => y.p - x.p || (y.cells[4]!.v as number) - (x.cells[4]!.v as number));
     sections.push({
-      id: "agents",
+      id: 'agents',
       title: w.agents,
       intro: w.agentsIntro,
       hint: w.agentsHint,
@@ -933,7 +588,7 @@ function teamModel(
       tiles: [],
       tables: [
         {
-          id: "ag",
+          id: 'ag',
           title: w.agents,
           search: w.agentSearch,
           empty: w.noAgents,
@@ -952,17 +607,17 @@ function teamModel(
       ],
     });
   }
-  if (o.sections.includes("log")) {
+  if (o.sections.includes('log')) {
     sections.push({
-      id: "log",
+      id: 'log',
       title: w.log,
       intro: w.logIntro,
       findings: [],
       tiles: [],
       tables: [
         {
-          id: "loglist",
-          title: t(lang, "Findings"),
+          id: 'loglist',
+          title: t(lang, 'Findings'),
           search: w.logSearch,
           empty: w.noFindings,
           cols: [
@@ -979,18 +634,14 @@ function teamModel(
           rows: fs.map((f) => ({
             cells: [
               { t: dayShort(f.date, lang), v: f.date },
-              { t: agentName(f.agentId), v: agentName(f.agentId), c: "strong" },
-              { t: f.brand ?? "—", v: f.brand ?? "" },
+              { t: agentName(f.agentId), v: agentName(f.agentId), c: 'strong' },
+              { t: f.brand ?? '—', v: f.brand ?? '' },
               { t: f.title, v: f.title },
-              {
-                t: w.sev[f.severity] ?? f.severity,
-                v: SEV_ORDER.indexOf(f.severity),
-                c: SEV_PILL[f.severity],
-              },
+              { t: w.sev[f.severity] ?? f.severity, v: SEV_ORDER.indexOf(f.severity), c: SEV_PILL[f.severity] },
               reviewCell(f),
-              { t: reasonText(f), v: reasonText(f), c: "wrap" },
-              { t: f.reviewer ?? "—", v: f.reviewer ?? "" },
-              { t: w.open, v: "", href: link(f) },
+              { t: reasonText(f), v: reasonText(f), c: 'wrap' },
+              { t: f.reviewer ?? '—', v: f.reviewer ?? '' },
+              { t: w.open, v: '', href: link(f) },
             ],
           })),
         },
@@ -1000,11 +651,11 @@ function teamModel(
   return { summary, findings, sections, agents };
 }
 
-const TEAM_KEYS: TeamKey[] = ["all", "Internal", "Outsource"];
+const TEAM_KEYS: TeamKey[] = ['all', 'Internal', 'Outsource'];
 
 function fmtGenerated(iso: string) {
   const d = new Date(Date.parse(iso) + 8 * 3_600_000);
-  return `${d.toISOString().slice(0, 16).replace("T", " ")} GMT+8`;
+  return `${d.toISOString().slice(0, 16).replace('T', ' ')} GMT+8`;
 }
 
 export function buildModel(d: QaReportData, o: ReportOptions, lang: Lang) {
@@ -1013,7 +664,7 @@ export function buildModel(d: QaReportData, o: ReportOptions, lang: Lang) {
   const teams: Record<string, unknown> = {};
   for (const k of TEAM_KEYS) teams[k] = teamModel(d, o, lang, k);
   const ui: Record<string, string> = {};
-  if (lang === "zh") Object.assign(ui, ZH);
+  if (lang === 'zh') Object.assign(ui, ZH);
   return {
     kind: o.kind,
     lang,
@@ -1026,9 +677,7 @@ export function buildModel(d: QaReportData, o: ReportOptions, lang: Lang) {
     teams,
     teamOrder: TEAM_KEYS,
     initialTeam: o.initialTeam,
-    glossary: o.sections.includes("glossary")
-      ? w.glossary.map(([term, text]) => ({ term, text }))
-      : [],
+    glossary: o.sections.includes('glossary') ? w.glossary.map(([term, text]) => ({ term, text })) : [],
     ui,
   };
 }
@@ -1046,28 +695,20 @@ document.addEventListener('click',function(e){var b=e.target.closest&&e.target.c
 new MutationObserver(function(){addSwitch()}).observe(document.body,{childList:true,subtree:true});
 render(cur)})();`;
 
-const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
-const jsonInHtml = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const jsonInHtml = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
 /** The whole downloadable report: one self-contained HTML file. */
 export function buildHtml(d: QaReportData, o: ReportOptions): string {
-  const models = {
-    initial: o.lang,
-    en: buildModel(d, o, "en"),
-    zh: buildModel(d, o, "zh"),
-  };
+  const models = { initial: o.lang, en: buildModel(d, o, 'en'), zh: buildModel(d, o, 'zh') };
   const first = models[o.lang];
   // The pager speaks the report's language: its words come from the page language.
-  const pager = REPORT_PAGER.replace(
-    "' / page</option>'",
-    "(document.documentElement.lang==='zh-Hans'?' 条/页':' / page')+'</option>'",
-  ).replace(
+  const pager = REPORT_PAGER.replace("' / page</option>'", "(document.documentElement.lang==='zh-Hans'?' 条/页':' / page')+'</option>'").replace(
     "(a+1)+'–'+b+' of '+rows.length",
     "(document.documentElement.lang==='zh-Hans'?(a+1)+'–'+b+' / 共 '+rows.length:(a+1)+'–'+b+' of '+rows.length)",
   );
   return `<!doctype html>
-<html lang="${o.lang === "zh" ? "zh-Hans" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="${o.lang === 'zh' ? 'zh-Hans' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(first.title)}</title>
 <style>${REPORT_CSS}
 .lang{margin-top:18px}</style>
@@ -1082,11 +723,6 @@ export function buildHtml(d: QaReportData, o: ReportOptions): string {
 }
 
 export function reportFileName(o: ReportOptions, d: QaReportData): string {
-  const span =
-    o.kind === "monthly"
-      ? d.range.from.slice(0, 7)
-      : d.range.from === d.range.to
-        ? d.range.from
-        : `${d.range.from} to ${d.range.to}`;
-  return `HeyVIP QA Mistake Report ${span}${d.workspace ? ` ${d.workspace}` : ""}.html`;
+  const span = o.kind === 'monthly' ? d.range.from.slice(0, 7) : d.range.from === d.range.to ? d.range.from : `${d.range.from} to ${d.range.to}`;
+  return `HeyVIP QA Mistake Report ${span}${d.workspace ? ` ${d.workspace}` : ''}.html`;
 }
