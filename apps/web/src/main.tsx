@@ -19,6 +19,7 @@ import { SopDocument } from './pages/sop/SopDocument';
 import { SopList } from './pages/sop/SopList';
 import { Reports } from './pages/reports/Reports';
 import { QaReportBuilder } from './pages/reports/QaReportBuilder';
+import { Notifications } from './pages/admin/Notifications';
 import { Permissions } from './pages/admin/Permissions';
 import { Settings } from './pages/admin/Settings';
 import { Usage } from './pages/admin/Usage';
@@ -62,6 +63,7 @@ const router = createBrowserRouter([
       { path: 'admin/permissions', element: guard(['permissions.manage'], <Permissions />) },
       { path: 'admin/audit-logs', element: guard(['audit.view'], <AuditLogs />) },
       { path: 'admin/icx', element: guard(['integrations.manage'], <IcxConnection />) },
+      { path: 'admin/notifications', element: guard(['integrations.manage'], <Notifications />) },
       { path: 'admin/integrations', element: <Navigate to="/admin/icx" replace /> },
       { path: 'admin/usage', element: guard(['usage.view'], <Usage />) },
       { path: 'admin/settings', element: guard(['settings.usage_limits', 'settings.qa_thresholds'], <Settings />) },

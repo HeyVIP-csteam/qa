@@ -79,3 +79,16 @@ export async function getReaderConfig(db: D1Database): Promise<ReaderConfig> {
     return DEFAULT_READER_CONFIG;
   }
 }
+
+/** Where "View chat" goes in ICX Genie (pattern from the reading settings; ICX Genie itself when none is set). */
+export async function icxChatLink(db: D1Database, chatId: string, workspaceKey: string | null, agentCode: string, teamId: string | null): Promise<string> {
+  const cfg = await getReaderConfig(db);
+  const ws = cfg.workspaces.find((w) => w.key === workspaceKey)?.id ?? '';
+  if (!ws) return ICX_WEB_ORIGIN;
+  // The agent is an ICX user ID; bot-only chats have none, so member_id is left out then.
+  const agent = /^[0-9a-f-]{20,}$/i.test(agentCode) ? agentCode : '';
+  let url = (cfg.chatLinkPattern || DEFAULT_CHAT_LINK).replaceAll('{chatId}', encodeURIComponent(chatId)).replaceAll('{workspaceId}', encodeURIComponent(ws));
+  url = agent ? url.replaceAll('{agentId}', encodeURIComponent(agent)) : url.replace(/[?&]member_id=\{agentId\}/, '').replaceAll('{agentId}', '');
+  url = teamId ? url.replaceAll('{teamId}', encodeURIComponent(teamId)) : url.replace(/[?&]team_id=\{teamId\}/, '').replaceAll('{teamId}', '');
+  return url;
+}

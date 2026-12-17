@@ -624,5 +624,19 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- The agent's real name as the team's own records use it (Google Sheet \"CS Name\"), set by hand in Agents & Teams.\n-- ICX shows a display name (\"Arna\", \"Aishu\"); mistake notifications and the Sheet use the real name when it is set.\nALTER TABLE agents ADD COLUMN real_name TEXT"
     ]
+  },
+  {
+    "name": "0078_mistake_notifications.sql",
+    "queries": [
+      "-- Mistake notifications: a confirmed finding is posted to the Telegram group (and brand topic) of its currency and\n-- team type, and written to that team's Google Sheet. Severity changes and screenshot links edit the same message\n-- and row; a later rejection marks the message WITHDRAWN and removes the row. Everything is set in Notifications.\n\n-- Bot token, Google service-account key (both encrypted), message template, on/off.\nCREATE TABLE notify_settings (\n  key         TEXT PRIMARY KEY,\n  value       TEXT NOT NULL,\n  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "-- One destination per currency and team type (INR Internal, INR Outsource, PKR Internal, PKR Outsource).\nCREATE TABLE notify_targets (\n  id            TEXT PRIMARY KEY,                 -- e.g. \"INR:internal\"\n  workspace     TEXT NOT NULL,\n  team_type     TEXT NOT NULL CHECK (team_type IN ('internal', 'outsource')),\n  tg_chat_id    TEXT,\n  sheet_id      TEXT,\n  sheet_enabled INTEGER NOT NULL DEFAULT 0,\n  updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  UNIQUE (workspace, team_type)\n)",
+      "-- Telegram topic (message_thread_id) of each brand inside a target's group.\nCREATE TABLE notify_topics (\n  target_id   TEXT NOT NULL REFERENCES notify_targets(id) ON DELETE CASCADE,\n  brand       TEXT NOT NULL,\n  thread_id   TEXT NOT NULL,\n  PRIMARY KEY (target_id, brand)\n)",
+      "-- Sheet \"Subject\" of each SOP rule (the Sheet's own dropdown list).\nCREATE TABLE rule_subjects (\n  rule_code   TEXT PRIMARY KEY,\n  subject     TEXT NOT NULL,\n  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "-- Screenshot link the reviewer adds when confirming (or later).\nCREATE TABLE finding_screenshots (\n  finding_id  TEXT PRIMARY KEY,\n  url         TEXT NOT NULL,\n  set_by      TEXT REFERENCES users(id) ON DELETE SET NULL,\n  set_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "-- Where a finding was posted, so it can be edited or withdrawn.\nCREATE TABLE finding_posts (\n  finding_id     TEXT PRIMARY KEY,\n  session_id     TEXT,\n  target_id      TEXT,\n  state          TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'posted', 'withdrawn', 'skipped', 'failed')),\n  tg_chat_id     TEXT,\n  tg_thread_id   TEXT,\n  tg_message_id  TEXT,\n  sheet_id       TEXT,\n  sheet_tab      TEXT,\n  sheet_row      INTEGER,\n  note           TEXT,                            -- why skipped / last error\n  attempts       INTEGER NOT NULL DEFAULT 0,\n  next_at        INTEGER NOT NULL DEFAULT 0,      -- ms; work waiting when > 0\n  updated_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "CREATE INDEX idx_finding_posts_next ON finding_posts (next_at) WHERE next_at > 0",
+      "CREATE INDEX idx_finding_posts_updated ON finding_posts (updated_at)",
+      "INSERT OR IGNORE INTO notify_targets (id, workspace, team_type, sheet_enabled) VALUES\n  ('INR:internal', 'INR', 'internal', 1), ('INR:outsource', 'INR', 'outsource', 0),\n  ('PKR:internal', 'PKR', 'internal', 1), ('PKR:outsource', 'PKR', 'outsource', 0)"
+    ]
   }
 ];

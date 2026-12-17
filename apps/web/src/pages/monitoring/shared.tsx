@@ -87,6 +87,10 @@ export interface Finding {
   createdAt: string;
   human: { decision: 'confirmed' | 'rejected' | null; severity: Severity | null };
   reviews: ReviewEntry[];
+  /** Screenshot link added by the reviewer (sent with the notification). */
+  screenshotUrl?: string | null;
+  /** Telegram / Google Sheet notification of this finding. */
+  notify?: { state: string; note: string | null; telegram: boolean; sheet: boolean } | null;
 }
 
 export interface ChatDetail {

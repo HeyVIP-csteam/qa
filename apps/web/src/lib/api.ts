@@ -63,12 +63,18 @@ const MESSAGES: Record<string, string> = {
   ICX_ACCOUNT_NOT_SET: 'Save the Genie account first.',
   DUPLICATE_WORKSPACE: 'Each workspace can be listed only once.',
   SERVER_NOT_CONFIGURED: 'The PASSWORD_PEPPER secret is missing in Cloudflare.',
+  TELEGRAM_TOKEN_INVALID: 'Telegram did not accept this bot token.',
+  TELEGRAM_NOT_SET: 'Set the bot token and the group ID first.',
+  TELEGRAM_FAILED: 'Telegram refused it.',
+  GOOGLE_KEY_INVALID: 'This is not a Google service-account key file.',
+  SHEET_LINK_INVALID: 'Paste the Google Sheet link (https://docs.google.com/spreadsheets/d/…).',
+  TARGET_NOT_FOUND: 'This destination does not exist.',
 };
 
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     const text = MESSAGES[e.code] ?? `${e.code} (${e.status})`;
-    return ['DATABASE_UPDATE_FAILED', 'MEDIA_UNREADABLE', 'MEDIA_READ_FAILED', 'AI_REVIEW_FAILED'].includes(e.code) && typeof e.detail === 'string' ? `${text} (${e.detail})` : text;
+    return ['DATABASE_UPDATE_FAILED', 'MEDIA_UNREADABLE', 'MEDIA_READ_FAILED', 'AI_REVIEW_FAILED', 'TELEGRAM_TOKEN_INVALID', 'TELEGRAM_FAILED', 'GOOGLE_KEY_INVALID'].includes(e.code) && typeof e.detail === 'string' ? `${text} (${e.detail})` : text;
   }
   return e instanceof Error ? e.message : String(e);
 }

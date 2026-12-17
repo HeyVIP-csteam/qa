@@ -5,7 +5,9 @@ import type { AppEnv, AuthUser } from '../env';
 import { currencyScope, mustUser, requireAuth, requirePermission, teamScope } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
-import { DEFAULT_CHAT_LINK, ICX_WEB_ORIGIN, getReaderConfig } from '../icx/config';
+import { ICX_WEB_ORIGIN, getReaderConfig, icxChatLink } from '../icx/config';
+import { enqueueStmt, processNotifications } from '../notify/sync';
+import { setStmt } from '../notify/settings';
 import { latestRuleSet, recheckChat, statsStatement } from '../qa/run';
 import { hasUnnamedText, rereadNow } from '../icx/sync';
 import { reviewChat } from '../qa/ai-review';
@@ -312,7 +314,7 @@ chatRoutes.get('/:id', async (c) => {
       /* shown as it is */
     }
   }
-  const [findings, reviews, media] = await c.env.DB.batch([
+  const [findings, reviews, media, posts] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT f.*, v.verdict AS ai_verdict, v.reason AS ai_reason FROM qa_findings f LEFT JOIN ai_finding_reviews v ON v.finding_id = f.id
         WHERE f.session_id = ?1 ORDER BY f.message_seq, f.created_at`,
@@ -321,7 +323,16 @@ chatRoutes.get('/:id', async (c) => {
       `SELECT r.*, u.name AS reviewer_name FROM qa_reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.session_id = ?1 ORDER BY r.created_at, r.id`,
     ).bind(s.id),
     c.env.DB.prepare(`SELECT url, text FROM media_texts WHERE session_id = ?1`).bind(s.id),
+    // Screenshot links and where each finding was posted (Telegram / Sheet).
+    c.env.DB.prepare(
+      `SELECT f.id, sc.url AS screenshot, p.state, p.note, p.next_at AS nextAt, p.tg_message_id AS tg, p.sheet_row AS sheetRow
+         FROM qa_findings f LEFT JOIN finding_screenshots sc ON sc.finding_id = f.id LEFT JOIN finding_posts p ON p.finding_id = f.id
+        WHERE f.session_id = ?1 AND (sc.url IS NOT NULL OR p.finding_id IS NOT NULL)`,
+    ).bind(s.id),
   ]);
+  const postBy = new Map(
+    (posts!.results as { id: string; screenshot: string | null; state: string | null; note: string | null; nextAt: number | null; tg: string | null; sheetRow: number | null }[]).map((r) => [r.id, r]),
+  );
   const allReviews = reviews!.results as unknown as ReviewRow[];
   // The written exceptions of each rule ("Not a mistake when …"), from the rules in effect.
   const notes = new Map(((await rulesP)?.rules ?? []).map((r) => [r.ruleCode, (r.definition as { notMistakeWhen?: string }).notMistakeWhen ?? null]));
@@ -405,6 +416,15 @@ chatRoutes.get('/:id', async (c) => {
         createdAt: f.created_at,
         human: humanState(history),
         reviews: history.map(view),
+        screenshotUrl: postBy.get(f.id)?.screenshot ?? null,
+        notify: postBy.get(f.id)?.state
+          ? {
+              state: postBy.get(f.id)!.nextAt ? 'sending' : postBy.get(f.id)!.state,
+              note: postBy.get(f.id)!.note,
+              telegram: !!postBy.get(f.id)!.tg,
+              sheet: !!postBy.get(f.id)!.sheetRow,
+            }
+          : null,
       };
     }),
     chatReviews: allReviews.filter((r) => !r.finding_id).map(view),
@@ -436,6 +456,8 @@ const findingReview = z
     /** The finding as the page showed it: used when the chat was checked again meanwhile (the finding got a new ID). */
     ruleCode: z.string().max(60).optional(),
     messageSeq: z.number().int().optional(),
+    /** Screenshot of the mistake (prnt.sc …), with Confirm; posted to Telegram and the Sheet. */
+    screenshotUrl: z.string().trim().max(500).url().optional().or(z.literal('')),
   })
   .refine((v) => v.decision !== 'severity_changed' || !!v.newSeverity, { message: 'newSeverity is required', path: ['newSeverity'] })
   .refine((v) => v.decision !== 'commented' || !!v.comment, { message: 'comment is required', path: ['comment'] })
@@ -470,8 +492,50 @@ chatRoutes.post('/:id/findings/:findingId/reviews', requirePermission('qa.review
       aiSeverity: f.severity,
       ...(input.newSeverity ? { newSeverity: input.newSeverity } : {}),
     }),
+    ...(input.screenshotUrl ? [screenshotStmt(c.env.DB, f.id, input.screenshotUrl, user.id)] : []),
+    // Telegram / Google Sheet follow the decision (sent, edited or withdrawn).
+    ...(input.decision !== 'commented'
+      ? [enqueueStmt(c.env.DB, f.id, s.id, input.decision !== 'confirmed'), setStmt(c.env.DB, 'origin', new URL(c.req.url).origin)]
+      : []),
   ]);
+  if (input.decision !== 'commented') background(c, processNotifications(c.env, { limit: 3 }));
   return c.json({ id }, 201);
+});
+
+/** Work after the answer (the page does not wait for Telegram / Google). */
+function background(c: { executionCtx: { waitUntil(p: Promise<unknown>): void } }, p: Promise<unknown>) {
+  const safe = p.catch(() => undefined);
+  try {
+    c.executionCtx.waitUntil(safe);
+  } catch {
+    /* no execution context (tests): it just runs */
+  }
+}
+
+function screenshotStmt(db: D1Database, findingId: string, url: string, userId: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO finding_screenshots (finding_id, url, set_by, set_at) VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(finding_id) DO UPDATE SET url = excluded.url, set_by = excluded.set_by, set_at = excluded.set_at`,
+    )
+    .bind(findingId, url, userId, nowIso());
+}
+
+/** Add, change or remove the screenshot link of a finding; a posted message and Sheet row are updated. */
+chatRoutes.post('/:id/findings/:findingId/screenshot', requirePermission('qa.review'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const s = await loadSession(c.env.DB, user, c.req.param('id'));
+  const input = await body(c, z.object({ url: z.string().trim().max(500).url().or(z.literal('')) }));
+  const f = await c.env.DB.prepare(`SELECT id FROM qa_findings WHERE id = ?1 AND session_id = ?2`).bind(c.req.param('findingId'), s.id).first<{ id: string }>();
+  if (!f) throw new HttpError(404, 'FINDING_NOT_FOUND');
+  const posted = await c.env.DB.prepare(`SELECT 1 AS x FROM finding_posts WHERE finding_id = ?1`).bind(f.id).first();
+  await c.env.DB.batch([
+    input.url ? screenshotStmt(c.env.DB, f.id, input.url, user.id) : c.env.DB.prepare(`DELETE FROM finding_screenshots WHERE finding_id = ?1`).bind(f.id),
+    auditStatement(c, 'qa.finding_screenshot', 'qa_finding', f.id, { sessionId: s.id, url: input.url || null }),
+    ...(posted ? [enqueueStmt(c.env.DB, f.id, s.id, true)] : []),
+  ]);
+  if (posted) background(c, processNotifications(c.env, { limit: 3 }));
+  return c.json({ ok: true });
 });
 
 const chatReview = z
@@ -558,19 +622,6 @@ chatRoutes.post('/delete', requirePermission('integrations.manage'), async (c) =
   }
   return c.json({ deleted, skippedReviewed: reviewed });
 });
-
-/** Where "View chat" goes in ICX Genie (pattern from the reading settings; ICX Genie itself when none is set). */
-async function icxChatLink(db: D1Database, chatId: string, workspaceKey: string | null, agentCode: string, teamId: string | null): Promise<string> {
-  const cfg = await getReaderConfig(db);
-  const ws = cfg.workspaces.find((w) => w.key === workspaceKey)?.id ?? '';
-  if (!ws) return ICX_WEB_ORIGIN;
-  // The agent is an ICX user ID; bot-only chats have none, so member_id is left out then.
-  const agent = /^[0-9a-f-]{20,}$/i.test(agentCode) ? agentCode : '';
-  let url = (cfg.chatLinkPattern || DEFAULT_CHAT_LINK).replaceAll('{chatId}', encodeURIComponent(chatId)).replaceAll('{workspaceId}', encodeURIComponent(ws));
-  url = agent ? url.replaceAll('{agentId}', encodeURIComponent(agent)) : url.replace(/[?&]member_id=\{agentId\}/, '').replaceAll('{agentId}', '');
-  url = teamId ? url.replaceAll('{teamId}', encodeURIComponent(teamId)) : url.replace(/[?&]team_id=\{teamId\}/, '').replaceAll('{teamId}', '');
-  return url;
-}
 
 /** Check this chat again with the rules currently in effect. */
 chatRoutes.post('/:id/recheck', requirePermission('qa.reevaluate'), async (c) => {

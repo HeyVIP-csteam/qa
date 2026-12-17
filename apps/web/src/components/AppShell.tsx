@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Plug,
   Users,
+  Bell,
 } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router';
@@ -44,6 +45,7 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/admin/permissions', label: 'Permissions', icon: KeyRound, anyOf: ['permissions.manage'] },
   { to: '/admin/audit-logs', label: 'Activity Logs', icon: History, anyOf: ['audit.view'] },
   { to: '/admin/icx', label: 'ICX Connection', icon: Plug, anyOf: ['integrations.manage'] },
+  { to: '/admin/notifications', label: 'Notifications', icon: Bell, anyOf: ['integrations.manage'] },
   { to: '/admin/usage', label: 'Free-tier Usage', icon: Gauge, anyOf: ['usage.view'] },
   { to: '/admin/settings', label: 'Settings', icon: Settings, anyOf: ['settings.usage_limits', 'settings.qa_thresholds'] },
 ];

@@ -9,6 +9,7 @@ import { runFollowUps } from '../db/auto-update';
 import { warmIcxCounts } from '../icx/counts';
 import { presenceIfDue } from '../icx/presence';
 import { verifyTriggerKey } from './icx';
+import { processNotifications } from '../notify/sync';
 
 /** The rule-based QA engine: run by the trigger Worker every minute, or by hand. */
 export const qaRoutes = new Hono<AppEnv>();
@@ -30,6 +31,12 @@ qaRoutes.post('/run', async (c) => {
   // Keep ICX Genie's chat counts of the last 7 days ready, so Reading check never waits for ICX.
   try {
     await warmIcxCounts(c.env);
+  } catch {
+    /* tried again next minute */
+  }
+  // Mistake notifications waiting (Telegram / Google Sheet), and retries.
+  try {
+    await processNotifications(c.env, { limit: 10 });
   } catch {
     /* tried again next minute */
   }

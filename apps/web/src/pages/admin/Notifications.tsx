@@ -1,0 +1,938 @@
+import {
+  Bell,
+  Check,
+  Copy,
+  FileKey2,
+  Plus,
+  RefreshCw,
+  Send,
+  Trash2,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
+import {
+  Alert,
+  Badge,
+  Button,
+  Field,
+  Input,
+  PageHeader,
+} from "../../components/ui";
+import { api, errorMessage } from "../../lib/api";
+import { cn } from "../../lib/cn";
+
+/**
+ * Notifications: where a confirmed mistake is posted. Telegram (one group per currency and team type, a topic
+ * per brand) and, for Internal teams, the team's Google Sheet. Rejecting it later marks the message WITHDRAWN
+ * and removes the Sheet row; a new severity or screenshot link edits both.
+ */
+
+interface Target {
+  id: string;
+  workspace: string;
+  teamType: "internal" | "outsource";
+  tgChatId: string | null;
+  sheetId: string | null;
+  sheetEnabled: boolean;
+  topics: { brand: string; threadId: string }[];
+}
+interface Data {
+  enabled: boolean;
+  telegram: { set: boolean; bot: string | null };
+  google: { set: boolean; email: string | null };
+  template: string;
+  defaultTemplate: string;
+  placeholders: { key: string; text: string }[];
+  targets: Target[];
+  brands: Record<string, string[]>;
+  subjects: string[];
+  rules: {
+    code: string;
+    title: string;
+    subject: string | null;
+    suggested: string;
+  }[];
+  recent: {
+    findingId: string;
+    chatId: string;
+    seq: number;
+    state: string;
+    note: string | null;
+    updatedAt: string;
+    agent: string;
+    brand: string | null;
+    date: string;
+    ruleTitle: string;
+    telegram: boolean;
+    sheet: boolean;
+    targetId: string | null;
+  }[];
+}
+
+const typeLabel = (t: Target["teamType"]) =>
+  t === "internal" ? "Internal" : "Outsource";
+const card = "rounded-xl border border-slate-200 bg-white p-5 space-y-4";
+
+export function Notifications() {
+  const [d, setD] = useState<Data | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      setD(await api<Data>("/notify"));
+      setError(null);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  if (!d)
+    return (
+      <div className="p-8">
+        {error ? (
+          <Alert>{error}</Alert>
+        ) : (
+          <p className="text-sm text-slate-500">Loading…</p>
+        )}
+      </div>
+    );
+
+  const setEnabled = async (enabled: boolean) => {
+    await api("/notify/enabled", { method: "PUT", json: { enabled } });
+    await load();
+  };
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 p-8">
+      <PageHeader
+        title="Notifications"
+        description="When a reviewer confirms a mistake it is posted to the team's Telegram group (brand topic) and written to the Internal teams' Google Sheet. Reject it later and the message is marked WITHDRAWN and the row removed."
+      />
+      {error && <Alert>{error}</Alert>}
+
+      <section
+        className={cn(
+          card,
+          "flex items-center justify-between gap-4 space-y-0",
+        )}
+      >
+        <div>
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <Bell className="size-4" /> Send notifications
+          </div>
+          <p className="text-xs text-slate-500">
+            {d.enabled
+              ? "On: every Confirm, Reject and severity change is sent."
+              : "Off: nothing is sent. Set everything below, send a test, then switch on."}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={d.enabled}
+          aria-label="Send notifications"
+          onClick={() =>
+            void setEnabled(!d.enabled).catch((e) => setError(errorMessage(e)))
+          }
+          className={cn(
+            "relative h-7 w-12 shrink-0 rounded-full transition-colors",
+            d.enabled ? "bg-emerald-500" : "bg-slate-300",
+          )}
+        >
+          <span
+            className={cn(
+              "absolute top-0.5 size-6 rounded-full bg-white shadow transition-all",
+              d.enabled ? "left-[22px]" : "left-0.5",
+            )}
+          />
+        </button>
+      </section>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        <TelegramCard d={d} onChanged={load} />
+        <GoogleCard d={d} onChanged={load} />
+      </div>
+
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-slate-900">Destinations</h2>
+        <p className="text-xs text-slate-500">
+          A mistake goes to the destination of its agent&apos;s currency and
+          team type (set each team&apos;s type in{" "}
+          <Link className="text-brand-700 hover:underline" to="/agents">
+            Agents &amp; Teams
+          </Link>
+          ). A brand without a topic goes to the group&apos;s General.
+        </p>
+        <div className="grid gap-6 md:grid-cols-2">
+          {d.targets.map((t) => (
+            <TargetCard
+              key={t.id}
+              t={t}
+              brands={d.brands[t.workspace] ?? []}
+              googleEmail={d.google.email}
+              onChanged={load}
+            />
+          ))}
+        </div>
+      </section>
+
+      <TemplateCard d={d} onChanged={load} />
+      <SubjectsCard d={d} onChanged={load} />
+      <RecentCard d={d} onChanged={load} />
+    </div>
+  );
+}
+
+function TelegramCard({
+  d,
+  onChanged,
+}: {
+  d: Data;
+  onChanged: () => Promise<void>;
+}) {
+  const [token, setToken] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [found, setFound] = useState<{
+    webhook: boolean;
+    chats: {
+      chatId: string;
+      title: string;
+      forum: boolean;
+      topics: { threadId: string; name: string }[];
+    }[];
+  } | null>(null);
+  return (
+    <section className={card}>
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-slate-900">Telegram bot</h2>
+        {d.telegram.set ? (
+          <Badge tone="green">@{d.telegram.bot}</Badge>
+        ) : (
+          <Badge tone="amber">Not set</Badge>
+        )}
+      </div>
+      <Field
+        label={d.telegram.set ? "Replace the bot token" : "Bot token"}
+        hint="From @BotFather. Add the bot to the four groups (as admin, so it can post in topics). The token is stored encrypted."
+      >
+        <Input
+          type="password"
+          autoComplete="off"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          placeholder="123456789:AA…"
+        />
+      </Field>
+      {err && <Alert>{err}</Alert>}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="primary"
+          disabled={!token.trim()}
+          doneLabel="Saved"
+          onClick={async () => {
+            try {
+              await api("/notify/telegram", {
+                method: "PUT",
+                json: { token: token.trim() },
+              });
+              setToken("");
+              setErr(null);
+              await onChanged();
+            } catch (e) {
+              setErr(errorMessage(e));
+              return false;
+            }
+          }}
+        >
+          Save
+        </Button>
+        {d.telegram.set && (
+          <>
+            <Button
+              onClick={async () => {
+                try {
+                  setFound(
+                    await api("/notify/telegram/discover", { method: "POST" }),
+                  );
+                  setErr(null);
+                } catch (e) {
+                  setErr(errorMessage(e));
+                  return false;
+                }
+              }}
+            >
+              <RefreshCw className="size-4" /> Find groups and topics
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={async () => {
+                await api("/notify/telegram", { method: "DELETE" });
+                await onChanged();
+              }}
+            >
+              <Trash2 className="size-4" /> Remove
+            </Button>
+          </>
+        )}
+      </div>
+      {found && (
+        <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+          {found.webhook ? (
+            <p>
+              This bot is used by another system (it has a webhook), so it
+              cannot list its groups here. Type the group IDs yourself, or use a
+              bot only for QA.
+            </p>
+          ) : found.chats.length === 0 ? (
+            <p>
+              No groups seen yet. Add the bot to the groups, write a message in
+              each brand topic, then press again.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {found.chats.map((c) => (
+                <li key={c.chatId}>
+                  <div className="font-medium">
+                    {c.title} · <CopyText text={c.chatId} />
+                  </div>
+                  {c.topics.length > 0 && (
+                    <ul className="ml-3 mt-1 space-y-0.5">
+                      {c.topics.map((t) => (
+                        <li key={t.threadId}>
+                          Topic {t.name || "(name not seen)"} ·{" "}
+                          <CopyText text={t.threadId} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CopyText({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-800 ring-1 ring-slate-200 hover:bg-slate-100"
+      onClick={() => {
+        void navigator.clipboard.writeText(text);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+      title="Copy"
+    >
+      {text}{" "}
+      {done ? (
+        <Check className="size-3 text-emerald-600" />
+      ) : (
+        <Copy className="size-3" />
+      )}
+    </button>
+  );
+}
+
+function GoogleCard({
+  d,
+  onChanged,
+}: {
+  d: Data;
+  onChanged: () => Promise<void>;
+}) {
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className={card}>
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-slate-900">
+          Google Sheet access
+        </h2>
+        {d.google.set ? (
+          <Badge tone="green">Key saved</Badge>
+        ) : (
+          <Badge tone="amber">Not set</Badge>
+        )}
+      </div>
+      {d.google.email && (
+        <div className="space-y-1 text-xs text-slate-600">
+          <p>Share each Google Sheet with this address as Editor:</p>
+          <CopyText text={d.google.email} />
+        </div>
+      )}
+      <Field
+        label={
+          d.google.set ? "Replace the key file" : "Service-account key (.json)"
+        }
+        hint="Google Cloud Console → IAM → Service accounts → Create (no roles needed) → Keys → Add key → JSON. Turn on the Google Sheets API for that project. Free; stored encrypted."
+      >
+        <label className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 text-sm text-slate-600 hover:bg-slate-50">
+          <FileKey2 className="size-4" />{" "}
+          {busy ? "Saving…" : "Choose the .json file"}
+          <input
+            type="file"
+            accept=".json,application/json"
+            className="sr-only"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              setBusy(true);
+              try {
+                await api("/notify/google", {
+                  method: "PUT",
+                  json: { key: await file.text() },
+                });
+                setErr(null);
+                await onChanged();
+              } catch (x) {
+                setErr(errorMessage(x));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        </label>
+      </Field>
+      {err && <Alert>{err}</Alert>}
+      {d.google.set && (
+        <Button
+          variant="ghost"
+          onClick={async () => {
+            await api("/notify/google", { method: "DELETE" });
+            await onChanged();
+          }}
+        >
+          <Trash2 className="size-4" /> Remove
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function TargetCard({
+  t,
+  brands,
+  googleEmail,
+  onChanged,
+}: {
+  t: Target;
+  brands: string[];
+  googleEmail: string | null;
+  onChanged: () => Promise<void>;
+}) {
+  const [chat, setChat] = useState(t.tgChatId ?? "");
+  const [sheet, setSheet] = useState(
+    t.sheetId ? `https://docs.google.com/spreadsheets/d/${t.sheetId}` : "",
+  );
+  const [sheetOn, setSheetOn] = useState(t.sheetEnabled);
+  const known = [...new Set([...brands, ...t.topics.map((x) => x.brand)])];
+  const [topics, setTopics] = useState<Record<string, string>>(
+    Object.fromEntries(t.topics.map((x) => [x.brand, x.threadId])),
+  );
+  const [extra, setExtra] = useState("");
+  const [list, setList] = useState(known);
+  const [err, setErr] = useState<string | null>(null);
+  const [test, setTest] = useState<{
+    telegram: string[];
+    sheet: string[];
+    ok: boolean;
+  } | null>(null);
+
+  const save = async () => {
+    try {
+      await api(`/notify/targets/${encodeURIComponent(t.id)}`, {
+        method: "PUT",
+        json: {
+          tgChatId: chat.trim(),
+          sheet: sheet.trim(),
+          sheetEnabled: sheetOn,
+          topics: Object.entries(topics)
+            .filter(([, v]) => v.trim())
+            .map(([brand, threadId]) => ({ brand, threadId: threadId.trim() })),
+        },
+      });
+      setErr(null);
+      await onChanged();
+    } catch (e) {
+      setErr(errorMessage(e));
+      return false;
+    }
+  };
+  const runTest = async (all: boolean) => {
+    try {
+      setTest(
+        await api(`/notify/targets/${encodeURIComponent(t.id)}/test`, {
+          method: "POST",
+          json: { topics: all },
+        }),
+      );
+    } catch (e) {
+      setErr(errorMessage(e));
+      return false;
+    }
+  };
+
+  return (
+    <section className={card}>
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-slate-900">
+          {t.workspace} · {typeLabel(t.teamType)}
+        </h3>
+        <div className="flex gap-1">
+          {t.tgChatId ? (
+            <Badge tone="green">Telegram</Badge>
+          ) : (
+            <Badge>No group</Badge>
+          )}
+          {t.sheetEnabled &&
+            (t.sheetId ? (
+              <Badge tone="green">Sheet</Badge>
+            ) : (
+              <Badge tone="amber">No Sheet</Badge>
+            ))}
+        </div>
+      </div>
+      <Field
+        label="Telegram group ID"
+        hint="Starts with -100… (Find groups and topics shows it)."
+      >
+        <Input
+          value={chat}
+          onChange={(e) => setChat(e.target.value)}
+          placeholder="-1001234567890"
+        />
+      </Field>
+      <div className="space-y-1.5">
+        <div className="text-sm font-medium text-slate-800">
+          Topic of each brand
+        </div>
+        {list.length === 0 && (
+          <p className="text-xs text-slate-500">
+            No brands seen in the last 30 days. Add one below.
+          </p>
+        )}
+        <div className="space-y-1">
+          {list.map((b) => (
+            <div key={b} className="flex items-center gap-2">
+              <span className="w-36 truncate text-sm text-slate-700" title={b}>
+                {b}
+              </span>
+              <Input
+                className="h-8"
+                inputMode="numeric"
+                value={topics[b] ?? ""}
+                onChange={(e) =>
+                  setTopics({
+                    ...topics,
+                    [b]: e.target.value.replace(/\D/g, ""),
+                  })
+                }
+                placeholder="Topic ID (empty = General)"
+                aria-label={`Topic ID of ${b}`}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <Input
+            className="h-8"
+            value={extra}
+            onChange={(e) => setExtra(e.target.value)}
+            placeholder="Another brand name"
+          />
+          <Button
+            variant="ghost"
+            disabled={!extra.trim()}
+            onClick={() => {
+              if (!list.includes(extra.trim()))
+                setList([...list, extra.trim()]);
+              setExtra("");
+            }}
+          >
+            <Plus className="size-4" /> Add
+          </Button>
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-sm text-slate-700">
+        <input
+          type="checkbox"
+          checked={sheetOn}
+          onChange={(e) => setSheetOn(e.target.checked)}
+        />{" "}
+        Also write to a Google Sheet
+      </label>
+      {sheetOn && (
+        <Field
+          label="Google Sheet link"
+          hint={`Rows go to the tab of the chat's month (Jan … Dec), in the Sheet's own columns.${googleEmail ? ` Share it with ${googleEmail} as Editor.` : ""}`}
+        >
+          <Input
+            value={sheet}
+            onChange={(e) => setSheet(e.target.value)}
+            placeholder="https://docs.google.com/spreadsheets/d/…"
+          />
+        </Field>
+      )}
+      {err && <Alert>{err}</Alert>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" doneLabel="Saved" onClick={save}>
+          Save
+        </Button>
+        <Button
+          onClick={() => runTest(false)}
+          disabled={!t.tgChatId && !t.sheetId}
+        >
+          <Send className="size-4" /> Send test
+        </Button>
+        {t.topics.length > 0 && (
+          <Button onClick={() => runTest(true)}>Test every topic</Button>
+        )}
+      </div>
+      {test && (
+        <div
+          className={cn(
+            "rounded-lg p-3 text-xs",
+            test.ok
+              ? "bg-emerald-50 text-emerald-900"
+              : "bg-red-50 text-red-900",
+          )}
+        >
+          {[
+            ...test.telegram.map((x) => `Telegram: ${x}`),
+            ...test.sheet.map((x) => `Sheet: ${x}`),
+          ].map((x, i) => (
+            <p key={i}>{x}</p>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Telegram HTML shown roughly as Telegram shows it (only its own tags; everything else as text). */
+function previewHtml(template: string, placeholders: { key: string }[]) {
+  const example: Record<string, string> = {
+    severity: "Minor",
+    date: "2026-12-17",
+    agent: "Example Agent",
+    icx_name: "Example",
+    team: "CX",
+    team_type: "Internal",
+    currency: "INR",
+    brand: "Crickex",
+    subject: "Late Reply",
+    rule: "Later replies within 3 minutes",
+    rule_code: "SOP-F1-008",
+    remark: "Reply took 4 min 10 s; the limit is 3 min.",
+    chat_link: "https://cs002.icxglobal.ai/…",
+    qa_link: "https://csteam-qa.pages.dev/monitoring/…",
+    screenshot: "https://prnt.sc/example",
+    pic: "Reviewer",
+  };
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const known = new Set(placeholders.map((p) => p.key));
+  return esc(template)
+    .replace(/&lt;(\/?)(b|i|u|s|code)&gt;/g, "<$1$2>")
+    .replace(/\{([a-z_]+)\}/g, (m, k: string) =>
+      known.has(k) ? esc(example[k] ?? "") : m,
+    );
+}
+
+function TemplateCard({
+  d,
+  onChanged,
+}: {
+  d: Data;
+  onChanged: () => Promise<void>;
+}) {
+  const [t, setT] = useState(d.template);
+  const [target, setTarget] = useState(
+    d.targets.find((x) => x.tgChatId)?.id ?? "",
+  );
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <section className={card}>
+      <h2 className="text-sm font-semibold text-slate-900">Telegram message</h2>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-2">
+          <textarea
+            value={t}
+            onChange={(e) => setT(e.target.value)}
+            rows={13}
+            spellCheck={false}
+            aria-label="Message template"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs focus:border-brand-500 focus:outline-none"
+          />
+          <p className="text-xs text-slate-500">
+            {"{"}name{"}"} is filled in. Bold &lt;b&gt;…&lt;/b&gt;, italic
+            &lt;i&gt;…&lt;/i&gt;. A withdrawn mistake shows this text struck
+            through under “❌ WITHDRAWN”.
+          </p>
+          <details className="text-xs text-slate-600">
+            <summary className="cursor-pointer">Values you can use</summary>
+            <ul className="mt-1 space-y-0.5">
+              {d.placeholders.map((p) => (
+                <li key={p.key}>
+                  <code className="rounded bg-slate-100 px-1">{`{${p.key}}`}</code>{" "}
+                  {p.text}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
+        <div>
+          <div className="mb-1 text-xs font-medium text-slate-500">Preview</div>
+          <div
+            className="whitespace-pre-wrap rounded-lg bg-[#e7f1fb] p-3 text-sm text-slate-900"
+            dangerouslySetInnerHTML={{ __html: previewHtml(t, d.placeholders) }}
+          />
+        </div>
+      </div>
+      {err && <Alert>{err}</Alert>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="primary"
+          doneLabel="Saved"
+          onClick={async () => {
+            try {
+              await api("/notify/template", {
+                method: "PUT",
+                json: { template: t },
+              });
+              setErr(null);
+              await onChanged();
+            } catch (e) {
+              setErr(errorMessage(e));
+              return false;
+            }
+          }}
+        >
+          Save
+        </Button>
+        <Button variant="ghost" onClick={() => setT(d.defaultTemplate)}>
+          Use the default
+        </Button>
+        {d.targets.some((x) => x.tgChatId) && (
+          <>
+            <select
+              className="h-9 rounded-lg border border-slate-300 px-2 text-sm"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              aria-label="Group for the example"
+            >
+              {d.targets
+                .filter((x) => x.tgChatId)
+                .map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.workspace} · {typeLabel(x.teamType)}
+                  </option>
+                ))}
+            </select>
+            <Button
+              onClick={async () => {
+                try {
+                  await api("/notify/template/preview", {
+                    method: "POST",
+                    json: { template: t, targetId: target },
+                  });
+                  setErr(null);
+                } catch (e) {
+                  setErr(errorMessage(e));
+                  return false;
+                }
+              }}
+              doneLabel="Sent"
+            >
+              <Send className="size-4" /> Send an example
+            </Button>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SubjectsCard({
+  d,
+  onChanged,
+}: {
+  d: Data;
+  onChanged: () => Promise<void>;
+}) {
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <section className={card}>
+      <div>
+        <h2 className="text-sm font-semibold text-slate-900">
+          Sheet “Subject” of each rule
+        </h2>
+        <p className="text-xs text-slate-500">
+          The Subject column of the Sheet (its dropdown list). Rules you do not
+          set use the suggestion.
+        </p>
+      </div>
+      {err && <Alert>{err}</Alert>}
+      <div className="max-h-[28rem] overflow-y-auto rounded-lg border border-slate-200">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-slate-50 text-left text-xs text-slate-500">
+            <tr>
+              <th className="px-3 py-2 font-medium">Rule</th>
+              <th className="w-56 px-3 py-2 font-medium">Subject</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {d.rules.map((r) => (
+              <tr key={r.code}>
+                <td className="px-3 py-1.5">
+                  <div className="text-slate-800">{r.title}</div>
+                  <div className="font-mono text-[11px] text-slate-400">
+                    {r.code}
+                  </div>
+                </td>
+                <td className="px-3 py-1.5">
+                  <select
+                    className="h-8 w-full rounded-md border border-slate-300 bg-white px-1.5 text-sm"
+                    value={r.subject ?? ""}
+                    aria-label={`Subject of ${r.title}`}
+                    onChange={async (e) => {
+                      try {
+                        await api("/notify/subjects", {
+                          method: "PUT",
+                          json: { ruleCode: r.code, subject: e.target.value },
+                        });
+                        await onChanged();
+                      } catch (x) {
+                        setErr(errorMessage(x));
+                      }
+                    }}
+                  >
+                    <option value="">Suggested: {r.suggested}</option>
+                    {d.subjects.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+const STATE: Record<
+  string,
+  { text: string; tone: "green" | "amber" | "red" | "slate" | "blue" }
+> = {
+  posted: { text: "Sent", tone: "green" },
+  withdrawn: { text: "Withdrawn", tone: "slate" },
+  sending: { text: "Sending", tone: "blue" },
+  pending: { text: "Waiting", tone: "blue" },
+  skipped: { text: "Not sent", tone: "amber" },
+  failed: { text: "Failed", tone: "red" },
+};
+
+function RecentCard({
+  d,
+  onChanged,
+}: {
+  d: Data;
+  onChanged: () => Promise<void>;
+}) {
+  return (
+    <section className={card}>
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-slate-900">
+          Latest notifications
+        </h2>
+        <Button variant="ghost" onClick={onChanged}>
+          <RefreshCw className="size-4" /> Refresh
+        </Button>
+      </div>
+      {d.recent.length === 0 ? (
+        <p className="text-sm text-slate-500">
+          Nothing sent yet. Confirm a mistake in Chat Monitoring to send one.
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs text-slate-500">
+              <tr>
+                <th className="px-3 py-2 font-medium">Chat date</th>
+                <th className="px-3 py-2 font-medium">Agent</th>
+                <th className="px-3 py-2 font-medium">Mistake</th>
+                <th className="px-3 py-2 font-medium">Status</th>
+                <th className="px-3 py-2 font-medium">Note</th>
+                <th className="px-3 py-2" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {d.recent.map((r) => {
+                const st = STATE[r.state] ?? {
+                  text: r.state,
+                  tone: "slate" as const,
+                };
+                return (
+                  <tr key={r.findingId}>
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-600">
+                      {r.date}
+                    </td>
+                    <td className="px-3 py-2">{r.agent}</td>
+                    <td className="px-3 py-2">
+                      <Link
+                        className="text-brand-700 hover:underline"
+                        to={`/monitoring/${encodeURIComponent(r.chatId)}?seq=${r.seq}`}
+                      >
+                        {r.ruleTitle}
+                      </Link>
+                      {r.brand && (
+                        <div className="text-xs text-slate-500">{r.brand}</div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      <Badge tone={st.tone}>{st.text}</Badge>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        {[r.telegram && "Telegram", r.sheet && "Sheet"]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </td>
+                    <td className="max-w-xs px-3 py-2 text-xs text-slate-600">
+                      {r.note ?? ""}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      {(r.state === "failed" || r.state === "skipped") && (
+                        <Button
+                          variant="ghost"
+                          onClick={async () => {
+                            await api(
+                              `/notify/retry/${encodeURIComponent(r.findingId)}`,
+                              { method: "POST" },
+                            );
+                            await onChanged();
+                          }}
+                        >
+                          Try again
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
