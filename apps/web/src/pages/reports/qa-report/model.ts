@@ -163,10 +163,6 @@ const L = {
     agentSearch: 'Search agent or team',
     agent: 'Agent',
     team: 'Team',
-    status: 'Status',
-    good: 'Good',
-    watch: 'Watch',
-    coach: 'Coach',
     noAgents: 'No agents with chats in this period.',
     log: 'Findings log',
     logIntro: 'Every confirmed mistake and rejected finding of the period, with the reviewer and the reason for a rejection. "Open" opens the chat in the QA system (sign-in needed).',
@@ -191,7 +187,6 @@ const L = {
       ['Per 100 chats', 'Mistakes ÷ chats checked × 100. Compares busy and quiet agents or teams fairly.'],
       ['Pass rate', 'Chats with no confirmed mistake ÷ chats checked.'],
       ['Internal / Outsource', 'Set per team in Agents & Teams. A team without a type shows under All only.'],
-      ['Status', 'Good: under 3 mistakes per 100 chats · Watch: 3 to under 5 · Coach: 5 or more.'],
       ['Previous period', 'The same number of days just before this period; ▲▼ compare with it.'],
     ],
     footer: (g: string) => `Source: HeyVIP QA system (ICX Genie chats and QA reviews). Generated ${g}.`,
@@ -253,10 +248,6 @@ const L = {
     agentSearch: '搜索客服或团队',
     agent: '客服',
     team: '团队',
-    status: '状态',
-    good: '良好',
-    watch: '留意',
-    coach: '需辅导',
     noAgents: '本期没有客服有 chat。',
     log: '错误记录',
     logIntro: '本期所有确认的错误和驳回的记录，含审核人员和驳回原因。点「打开」会在 QA 系统打开该 chat（需要登录）。',
@@ -281,7 +272,6 @@ const L = {
       ['每 100 个 chat', '错误 ÷ 检查的 chat × 100，用来公平比较忙和不忙的客服或团队。'],
       ['通过率', '没有确认错误的 chat ÷ 检查的 chat。'],
       ['内部 / 外包', '在 Agents & Teams 按团队设定。没设定的团队只出现在「全部」。'],
-      ['状态', '良好：每 100 个 chat 少于 3 个错误 · 留意：3 到不满 5 个 · 需辅导：5 个以上。'],
       ['上一期', '这一期之前相同天数的期间；▲▼ 就是和它比较。'],
     ],
     footer: (g: string) => `资料来源：HeyVIP QA 系统（ICX Genie chat 与 QA 审核）。生成时间 ${g}。`,
@@ -530,12 +520,10 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
 
   const agents: Record<string, unknown> = {};
   if (o.sections.includes('agents')) {
-    const status = (p: number) => (p < 3 ? { t: w.good, c: 'pill-good' } : p < 5 ? { t: w.watch, c: 'pill-warn' } : { t: w.coach, c: 'pill-bad' });
     const list = [...perAgent.values()].filter((a) => a.chats || a.conf || a.rej);
     const rows = list
       .map((a) => {
         const p = a.chats ? (a.conf / a.chats) * 100 : 0;
-        const st = status(p);
         const k = akey(a.agentId, a.teamId);
         const mine = fs.filter((f) => f.agentId === a.agentId && (f.teamId ?? '') === (a.teamId ?? ''));
         const mineRules = new Map<string, number>();
@@ -545,7 +533,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
           id: teamName(a.teamId),
           name: agentName(a.agentId),
           team: typeText(a.teamId),
-          status: st,
+          status: { t: '', c: '' },
           tiles: [
             { label: w.chatsChecked, value: fmt(a.chats), deltas: [] },
             { label: w.mistakes, value: fmt(a.conf), deltas: [], note: w.per100(p.toFixed(1)) },
@@ -587,7 +575,6 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
             { t: p.toFixed(2), v: p },
             { t: fmt(a.rej), v: a.rej },
             { t: fmt(a.pend), v: a.pend },
-            { t: st.t, v: p, c: st.c },
           ] as Cell[],
         };
       })
@@ -614,7 +601,6 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
             { label: w.per100Short, right: true },
             { label: w.rejected, right: true },
             { label: w.pending, right: true },
-            { label: w.status },
           ],
           rows: rows.map(({ agent, cells }) => ({ agent, cells })),
         },
