@@ -312,3 +312,16 @@ describe('premature closing with a closing notice', () => {
     expect(run([m(1, 'customer', 'withdrawal', 20), m(2, 'agent', ask, 29), m(3, 'agent', notice, 29, 30), m(4, 'system', '[system_notification]', 29, 35)])).toBe(1);
   });
 });
+
+describe('wrong brand in a link', () => {
+  it('flags another brand\'s domain in a Darazplay chat, not its own', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-17T01:0${seq}:00Z` });
+    const rule = { id: 'wb2', ruleCode: 'SOP-F1-021', title: "Share only the chat's own brand", sopDefined: true, category: 'wrong_information', severity: 'major', ruleType: 'message_hygiene', definition: { checks: ['wrong_brand'] }, recommendedReply: null };
+    const run = (brand: string, t: string) => evaluateChat([rule] as never, [m(1, 'customer', 'testing'), m(2, 'agent', t)] as never, DEFAULT_QA_THRESHOLDS, { brand }).findings.length;
+    expect(run('Darazplay Pakistan', 'Form ke lie is link par click karen: https://www.superbajiply.com/pkr')).toBe(1);
+    expect(run('Darazplay Pakistan', 'Visit https://www.darazplay.com/pkr')).toBe(0);
+    expect(run('Heybaji Pakistan', 'Welcome to Heybaji support')).toBe(0);
+    expect(run('Crickex India', 'link: https://ingo1.com/cxinte')).toBe(0);
+  });
+});

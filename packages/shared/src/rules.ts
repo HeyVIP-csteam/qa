@@ -553,18 +553,44 @@ export const DEFAULT_BRANDS: { name: string; aliases: string[]; code: string }[]
   { name: 'BetJili', aliases: ['betjili', 'bet jili'], code: 'bj' },
   { name: 'Heybaji', aliases: ['heybaji', 'hey baji'], code: 'hb' },
   { name: 'Darazplay', aliases: ['darazplay', 'daraz play'], code: 'dp' },
+  { name: 'Super Baji', aliases: ['superbaji', 'super baji', 'superbajiply'], code: '' },
+  { name: 'Betvisa', aliases: ['betvisa', 'bet visa'], code: '' },
+  { name: 'Baji Live', aliases: ['baji live', 'bajilive', 'baji.live'], code: '' },
+  { name: 'Jeetbuzz', aliases: ['jeetbuzz', 'jeet buzz'], code: '' },
+  { name: 'Six6s', aliases: ['six6s'], code: '' },
+  { name: 'Krikya', aliases: ['krikya'], code: '' },
+  { name: 'Jaya9', aliases: ['jaya9'], code: '' },
+  { name: 'Babu88', aliases: ['babu88'], code: '' },
+  { name: 'Marvelbet', aliases: ['marvelbet'], code: '' },
 ];
 
 /** Wrong brand: an agent message names another brand, or shares another brand's link (its link code). */
 function wrongBrand(agent: readonly ChatMessage[], chatBrand: string, brands: readonly { name: string; aliases: string[]; code: string }[]): RuleHit[] {
   const b = chatBrand.toLowerCase().replace(/\s+/g, '');
-  const own = brands.find((x) => [x.name, ...x.aliases].some((a) => b.includes(a.toLowerCase().replace(/\s+/g, ''))));
+  const flat = (a: string) => a.toLowerCase().replace(/\s+/g, '');
+  // The chat's own brand: the longest matching name ("Heybaji" is not "Baji Live").
+  const own = brands
+    .flatMap((x) => [x.name, ...x.aliases].map((a) => ({ x, a: flat(a) })))
+    .filter((c) => c.a.length >= 4 && b.includes(c.a))
+    .sort((p, q) => q.a.length - p.a.length)[0]?.x;
   if (!own) return []; // brand of the chat unknown: nothing to compare
   const out: RuleHit[] = [];
   for (const m of agent) {
     for (const other of brands) {
       if (other === own) continue;
       let found = findAny(m.content, [other.name, ...other.aliases]);
+      if (!found) {
+        // Inside a link or a domain the name is joined to other letters (e.g. superbajiply.com/pkr).
+        const links = m.content.match(/(?:https?:\/\/|www\.)[^\s<>"')]+|\b[a-z0-9-]+\.(?:com|net|org|live|io|co|vip|xyz|app|bet|in|pk)\b[^\s<>"')]*/gi) ?? [];
+        for (const l of links) {
+          const ll = l.toLowerCase();
+          const hit = [other.name, ...other.aliases].map(flat).find((a) => a.length >= 5 && ll.includes(a) && !(own.aliases.some((o) => flat(o).length >= 5 && ll.includes(flat(o)) && flat(o).includes(a))));
+          if (hit) {
+            found = l;
+            break;
+          }
+        }
+      }
       if (!found && other.code) {
         // A link whose first path part starts with the other brand's code, e.g. ingo1.com/mpinte.
         const re = new RegExp(`https?://[^\\s/]+/(${other.code}[a-z0-9]{1,10})\\b`, 'i');

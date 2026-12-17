@@ -597,5 +597,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- Earlier chats of players: looked for over every day the reading check counts (from the first day read, up to\n-- 31 days), with deeper history. The scan and the automatic missing-chat search start again now.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('earlier_chats_scan', '{}')",
       "DELETE FROM icx_state WHERE key = 'auto_backfill_at'"
     ]
+  },
+  {
+    "name": "0074_wrong_brand_links.sql",
+    "queries": [
+      "-- \"Share only the chat's own brand\": brand names inside links / domains count (e.g. superbajiply.com in a\n-- Darazplay chat), and more brands are known (Super Baji, Betvisa, Baji Live, Jeetbuzz, Six6s, Krikya, Jaya9,\n-- Babu88, Marvelbet). Unreviewed chats of the last 31 days are checked again.\nUPDATE sop_rules\n   SET sop_excerpt = 'Wrong brand information: the agent must not share links or information of another brand (e.g. a Crickex chat with Mostplay or BetJili information, or a Darazplay chat with a Super Baji link such as superbajiply.com; Crickex links are ingo1.com/cx…).',\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND title = 'Share only the chat''s own brand'",
+      "INSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_all_before', strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+    ]
   }
 ];
