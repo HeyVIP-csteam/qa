@@ -1,7 +1,7 @@
-import { Bell, Check, Copy, FileKey2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { Bell, Check, Copy, FileKey2, MessageSquareText, Pencil, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Alert, Badge, Button, Field, Input, PageHeader } from '../../components/ui';
+import { Alert, Badge, Button, Field, Input, Modal, PageHeader } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { cn } from '../../lib/cn';
 
@@ -19,6 +19,8 @@ interface Target {
   sheetId: string | null;
   sheetEnabled: boolean;
   tags: string | null;
+  /** The group's own message; null = the default message. */
+  template: string | null;
   topics: { brand: string; threadId: string }[];
 }
 interface Data {
@@ -101,7 +103,7 @@ export function Notifications() {
       const st = targetStatus(t);
       return { key: id, title: t ? `${t.workspace} · ${typeLabel(t.teamType)}` : id, text: st.text, ok: st.ok, group: i === 0 ? 'Destinations' : undefined };
     }),
-    { key: 'message', title: 'Telegram message', text: d.template === d.defaultTemplate ? 'Default format' : 'Own format', ok: true, group: 'Content' },
+    { key: 'message', title: 'Telegram message', text: `${d.targets.filter((t) => t.template).length} of ${d.targets.length} groups have their own`, ok: true, group: 'Content' },
     { key: 'subjects', title: 'Sheet subject of each rule', text: `${setRules} of ${d.rules.length} set; others suggested`, ok: true },
     { key: 'log', title: 'Latest notifications', text: failed ? `${failed} failed` : `${d.recent.length} recent`, ok: !failed, group: 'Activity' },
   ];
@@ -220,7 +222,7 @@ const DESCRIPTIONS: Record<SectionKey, string> = {
   'INR:outsource': 'Where mistakes of INR Outsource agents go.',
   'PKR:internal': 'Where mistakes of PKR Internal agents go.',
   'PKR:outsource': 'Where mistakes of PKR Outsource agents go.',
-  message: 'How the Telegram message looks.',
+  message: 'The message each group gets. Edit one group, or the default that the others use.',
   subjects: 'The Subject column of the Sheet for each rule.',
   log: 'What was sent, and anything that failed.',
 };
@@ -553,9 +555,9 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
 }
 
 /** Telegram HTML shown roughly as Telegram shows it (only its own tags; everything else as text). */
-function previewHtml(template: string, placeholders: { key: string }[]) {
+function previewHtml(template: string, placeholders: { key: string }[], tags: string | null = null) {
   const example: Record<string, string> = {
-    tags: '@reviewer1 @reviewer2',
+    tags: tags ?? '',
     severity: 'Minor',
     date: '17-12-2026',
     agent: 'Example Agent',
@@ -580,107 +582,148 @@ function previewHtml(template: string, placeholders: { key: string }[]) {
     .replace(/\{([a-z_]+)\}/g, (m, k: string) => (known.has(k) ? esc(example[k] ?? '') : m));
 }
 
+/** One card per group (and the default message): what each group's Telegram message looks like. */
 function TemplateCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
-  const [t, setT] = useState(d.template);
-  const [target, setTarget] = useState(d.targets.find((x) => x.tgChatId)?.id ?? '');
-  const [err, setErr] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Target | 'default' | null>(null);
+  const [note, setNote] = useState<{ id: string; text: string; ok: boolean } | null>(null);
+  const sendExample = async (t: Target) => {
+    try {
+      await api('/notify/template/preview', { method: 'POST', json: { template: t.template || d.template, targetId: t.id } });
+      setNote({ id: t.id, text: 'Example sent to the group.', ok: true });
+    } catch (e) {
+      setNote({ id: t.id, text: errorMessage(e), ok: false });
+      return false;
+    }
+  };
   return (
-    <section className={card}>
-      <h2 className="text-sm font-semibold text-slate-900">Telegram message</h2>
+    <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <textarea
-            value={t}
-            onChange={(e) => setT(e.target.value)}
-            rows={13}
-            spellCheck={false}
-            aria-label="Message template"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs focus:border-brand-500 focus:outline-none"
-          />
-          <p className="text-xs text-slate-500">
-            {'{'}name{'}'} is filled in. Bold &lt;b&gt;…&lt;/b&gt;, italic &lt;i&gt;…&lt;/i&gt;. A withdrawn mistake shows this text struck through under “❌
-            WITHDRAWN”.
-          </p>
-          <details className="text-xs text-slate-600">
-            <summary className="cursor-pointer">Values you can use</summary>
-            <ul className="mt-1 space-y-0.5">
-              {d.placeholders.map((p) => (
-                <li key={p.key}>
-                  <code className="rounded bg-slate-100 px-1">{`{${p.key}}`}</code> {p.text}
-                </li>
-              ))}
-            </ul>
-          </details>
-        </div>
+        {d.targets.map((t) => {
+          const own = !!t.template;
+          return (
+            <article key={t.id} className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div className={cn('flex size-9 items-center justify-center rounded-lg', t.teamType === 'internal' ? 'bg-blue-50 text-blue-700' : 'bg-orange-50 text-orange-700')}>
+                  <MessageSquareText className="size-5" />
+                </div>
+                {t.tgChatId ? <Badge tone="green">Group set</Badge> : <Badge tone="amber">No group</Badge>}
+              </div>
+              <h3 className="mt-3 text-sm font-semibold text-slate-900">
+                {t.workspace} · {typeLabel(t.teamType)}
+              </h3>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className={cn('rounded-full px-2 py-0.5 font-medium', own ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-600')}>
+                  {own ? 'Own message' : 'Default message'}
+                </span>
+                {t.tags && <span className="truncate text-slate-500">{t.tags}</span>}
+              </div>
+              <div className="relative mt-3 max-h-48 flex-1 overflow-hidden rounded-lg bg-slate-50 p-3 text-xs text-slate-800">
+                <div className="whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: previewHtml(t.template || d.template, d.placeholders, t.tags) }} />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-slate-50" />
+              </div>
+              {note?.id === t.id && <p className={cn('mt-2 text-xs', note.ok ? 'text-emerald-700' : 'text-red-700')}>{note.text}</p>}
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <Button onClick={() => sendExample(t)} disabled={!t.tgChatId} doneLabel="Sent" className="justify-center">
+                  <Send className="size-4" /> Send example
+                </Button>
+                <Button onClick={() => setEditing(t)} className="justify-center">
+                  <Pencil className="size-4" /> Edit message
+                </Button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      <article className="flex items-center justify-between gap-4 rounded-xl border border-dashed border-slate-300 bg-white p-4">
         <div>
-          <div className="mb-1 text-xs font-medium text-slate-500">Preview</div>
-          <div
-            className="whitespace-pre-wrap rounded-lg bg-[#e7f1fb] p-3 text-sm text-slate-900"
-            dangerouslySetInnerHTML={{ __html: previewHtml(t, d.placeholders) }}
-          />
+          <h3 className="text-sm font-semibold text-slate-900">Default message</h3>
+          <p className="text-xs text-slate-500">Used by every group that has no message of its own.</p>
+        </div>
+        <Button onClick={() => setEditing('default')}>
+          <Pencil className="size-4" /> Edit default
+        </Button>
+      </article>
+      {editing && (
+        <MessageEditor
+          d={d}
+          target={editing === 'default' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            await onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function MessageEditor({ d, target, onClose, onSaved }: { d: Data; target: Target | null; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [t, setT] = useState(target ? target.template || d.template : d.template);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (value: string) => {
+    try {
+      if (target) await api(`/notify/targets/${encodeURIComponent(target.id)}`, { method: 'PUT', json: { template: value } });
+      else await api('/notify/template', { method: 'PUT', json: { template: value } });
+      await onSaved();
+    } catch (e) {
+      setErr(errorMessage(e));
+      return false;
+    }
+  };
+  return (
+    <Modal title={target ? `Message · ${target.workspace} · ${typeLabel(target.teamType)}` : 'Default message'} onClose={onClose} wide>
+      <div className="space-y-4">
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2">
+            <textarea
+              value={t}
+              onChange={(e) => setT(e.target.value)}
+              rows={16}
+              spellCheck={false}
+              aria-label="Message"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs focus:border-brand-500 focus:outline-none"
+            />
+            <p className="text-xs text-slate-500">
+              Words in {'{'}braces{'}'} are filled in (list below). Bold &lt;b&gt;…&lt;/b&gt;. Tag people by writing @name, or use {'{'}tags{'}'} for the group&apos;s “People to tag”.
+            </p>
+            <details className="text-xs text-slate-600">
+              <summary className="cursor-pointer">Values you can use</summary>
+              <ul className="mt-1 space-y-0.5">
+                {d.placeholders.map((p) => (
+                  <li key={p.key}>
+                    <code className="rounded bg-slate-100 px-1">{`{${p.key}}`}</code> {p.text}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+          <div>
+            <div className="mb-1 text-xs font-medium text-slate-500">Preview</div>
+            <div className="whitespace-pre-wrap rounded-lg bg-[#e7f1fb] p-3 text-sm text-slate-900" dangerouslySetInnerHTML={{ __html: previewHtml(t, d.placeholders, target?.tags ?? null) }} />
+          </div>
+        </div>
+        {err && <Alert>{err}</Alert>}
+        <div className="flex flex-wrap justify-end gap-2">
+          {target?.template && (
+            <Button variant="ghost" onClick={() => save('')}>
+              Use the default message
+            </Button>
+          )}
+          {!target && (
+            <Button variant="ghost" onClick={() => setT(d.defaultTemplate)}>
+              Reset to the standard format
+            </Button>
+          )}
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => save(t)}>
+            Save
+          </Button>
         </div>
       </div>
-      {err && <Alert>{err}</Alert>}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="primary"
-          doneLabel="Saved"
-          onClick={async () => {
-            try {
-              await api('/notify/template', {
-                method: 'PUT',
-                json: { template: t },
-              });
-              setErr(null);
-              await onChanged();
-            } catch (e) {
-              setErr(errorMessage(e));
-              return false;
-            }
-          }}
-        >
-          Save
-        </Button>
-        <Button variant="ghost" onClick={() => setT(d.defaultTemplate)}>
-          Use the default
-        </Button>
-        {d.targets.some((x) => x.tgChatId) && (
-          <>
-            <select
-              className="h-9 rounded-lg border border-slate-300 px-2 text-sm"
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-              aria-label="Group for the example"
-            >
-              {d.targets
-                .filter((x) => x.tgChatId)
-                .map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.workspace} · {typeLabel(x.teamType)}
-                  </option>
-                ))}
-            </select>
-            <Button
-              onClick={async () => {
-                try {
-                  await api('/notify/template/preview', {
-                    method: 'POST',
-                    json: { template: t, targetId: target },
-                  });
-                  setErr(null);
-                } catch (e) {
-                  setErr(errorMessage(e));
-                  return false;
-                }
-              }}
-              doneLabel="Sent"
-            >
-              <Send className="size-4" /> Send an example
-            </Button>
-          </>
-        )}
-      </div>
-    </section>
+    </Modal>
   );
 }
 

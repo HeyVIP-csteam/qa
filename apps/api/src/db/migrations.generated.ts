@@ -651,5 +651,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- People to tag in each group's message ({tags}), e.g. \"@ivenlim4577 @abdullahpkr202\": different per group.\nALTER TABLE notify_targets ADD COLUMN tags TEXT;"
     ]
+  },
+  {
+    "name": "0081_notify_target_template.sql",
+    "queries": [
+      "-- Each group can have its own Telegram message (empty = the default message).\nALTER TABLE notify_targets ADD COLUMN template TEXT;"
+    ]
   }
 ];

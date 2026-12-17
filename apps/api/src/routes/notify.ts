@@ -27,7 +27,7 @@ notifyRoutes.get('/', async (c) => {
     (await db.prepare(`SELECT key, value FROM notify_settings WHERE key IN ('tg_bot', 'google_email')`).all<{ key: string; value: string }>()).results.map((r) => [r.key, r.value]),
   );
   const [targets, topics, brands, subjects, recent] = await db.batch([
-    db.prepare(`SELECT id, workspace, team_type AS teamType, tg_chat_id AS tgChatId, sheet_id AS sheetId, sheet_enabled AS sheetEnabled, tags FROM notify_targets ORDER BY workspace, team_type`),
+    db.prepare(`SELECT id, workspace, team_type AS teamType, tg_chat_id AS tgChatId, sheet_id AS sheetId, sheet_enabled AS sheetEnabled, tags, template FROM notify_targets ORDER BY workspace, team_type`),
     db.prepare(`SELECT target_id AS targetId, brand, thread_id AS threadId FROM notify_topics ORDER BY brand`),
     // Brands seen in the last 30 days, per currency (the topics to set).
     db.prepare(
@@ -170,6 +170,8 @@ const targetInput = z.object({
   sheetEnabled: z.boolean().optional(),
   /** People tagged in this group's messages ({tags}), e.g. "@name1 @name2". */
   tags: z.string().trim().max(500).optional(),
+  /** This group's own message; empty = the default message. */
+  template: z.string().max(3000).optional(),
   topics: z.array(z.object({ brand: z.string().trim().min(1).max(100), threadId: z.string().trim().regex(/^\d{1,12}$/, 'a topic ID is a number') })).max(100).optional(),
 });
 
@@ -186,7 +188,7 @@ notifyRoutes.put('/targets/:id', async (c) => {
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `UPDATE notify_targets SET tg_chat_id = CASE WHEN ?2 = 1 THEN ?3 ELSE tg_chat_id END, sheet_id = CASE WHEN ?4 = 1 THEN ?5 ELSE sheet_id END,
-              sheet_enabled = COALESCE(?6, sheet_enabled), updated_at = ?7, tags = CASE WHEN ?8 = 1 THEN ?9 ELSE tags END WHERE id = ?1`,
+              sheet_enabled = COALESCE(?6, sheet_enabled), updated_at = ?7, tags = CASE WHEN ?8 = 1 THEN ?9 ELSE tags END, template = CASE WHEN ?10 = 1 THEN ?11 ELSE template END WHERE id = ?1`,
     ).bind(
       id,
       input.tgChatId !== undefined ? 1 : 0,
@@ -197,6 +199,8 @@ notifyRoutes.put('/targets/:id', async (c) => {
       new Date().toISOString(),
       input.tags !== undefined ? 1 : 0,
       input.tags || null,
+      input.template !== undefined ? 1 : 0,
+      input.template?.trim() || null,
     ),
   ];
   if (input.topics) {

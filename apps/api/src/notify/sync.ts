@@ -271,9 +271,9 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
     const notes: string[] = [];
     if (post.tg_message_id && post.tg_chat_id && s.tgToken) {
       const tg = new Telegram(s.tgToken, opts.fetch);
-      const tags = await db.prepare(`SELECT tags FROM notify_targets WHERE id = ?1`).bind(post.target_id ?? '').first<{ tags: string | null }>();
-      const v = { ...(await fieldsOf(db, d, s.origin)), tags: tags?.tags ?? '' };
-      await tg.editMessage(post.tg_chat_id, post.tg_message_id, withdrawnMessage(renderMessage(s.template, v), d.decidedBy, d.decisionComment));
+      const tt = await db.prepare(`SELECT tags, template FROM notify_targets WHERE id = ?1`).bind(post.target_id ?? '').first<{ tags: string | null; template: string | null }>();
+      const v = { ...(await fieldsOf(db, d, s.origin)), tags: tt?.tags ?? '' };
+      await tg.editMessage(post.tg_chat_id, post.tg_message_id, withdrawnMessage(renderMessage(tt?.template || s.template, v), d.decidedBy, d.decisionComment));
       notes.push('Telegram: marked WITHDRAWN');
     }
     if (post.sheet_id && post.sheet_tab && s.googleKey) {
@@ -287,9 +287,9 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
   const ws = d.teamWorkspace ?? d.workspace;
   if (!d.teamType) return { state: 'skipped', note: `agent "${d.realName?.trim() || d.agentName}" has no Internal / Outsource type (Agents & Teams → Edit)` };
   const target = await db
-    .prepare(`SELECT id, tg_chat_id, sheet_id, sheet_enabled, tags FROM notify_targets WHERE workspace = ?1 AND team_type = ?2`)
+    .prepare(`SELECT id, tg_chat_id, sheet_id, sheet_enabled, tags, template FROM notify_targets WHERE workspace = ?1 AND team_type = ?2`)
     .bind(ws ?? '', d.teamType)
-    .first<{ id: string; tg_chat_id: string | null; sheet_id: string | null; sheet_enabled: number; tags: string | null }>();
+    .first<{ id: string; tg_chat_id: string | null; sheet_id: string | null; sheet_enabled: number; tags: string | null; template: string | null }>();
   if (!target) return { state: 'skipped', note: `no destination for ${ws ?? '?'} ${d.teamType}` };
   const v = { ...(await fieldsOf(db, d, s.origin)), tags: target.tags ?? '' };
   const notes: string[] = [];
@@ -298,7 +298,7 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
   // Telegram
   if (target.tg_chat_id && s.tgToken) {
     const tg = new Telegram(s.tgToken, opts.fetch);
-    const html = renderMessage(s.template, v);
+    const html = renderMessage(target.template || s.template, v);
     let sent = false;
     if (post.tg_message_id && post.tg_chat_id === target.tg_chat_id) {
       const r = await tg.editMessage(post.tg_chat_id, post.tg_message_id, html);
