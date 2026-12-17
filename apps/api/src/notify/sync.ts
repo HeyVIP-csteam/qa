@@ -312,7 +312,7 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
       if (!topic) notes.push(`no topic set for brand "${d.brand ?? '—'}": sent to the group's General`);
     }
     did = true;
-  } else notes.push(!s.tgToken ? 'Telegram: no bot token' : 'Telegram: no group set');
+  } else if (target.tg_chat_id) notes.push('Telegram: no bot token'); // no group = this team type has no Telegram group: fine
 
   // Google Sheet
   if (target.sheet_enabled && target.sheet_id && s.googleKey) {

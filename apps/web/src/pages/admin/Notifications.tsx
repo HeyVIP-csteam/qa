@@ -83,6 +83,9 @@ export function Notifications() {
   const targetStatus = (t: Target | undefined) => {
     if (!t) return { text: '—', ok: false };
     const tg = !!t.tgChatId;
+    const sheetOn = t.sheetEnabled && !!t.sheetId;
+    // A team type without a Telegram group is fine when its mistakes go to the Sheet.
+    if (!tg && sheetOn) return { text: 'Sheet only (no Telegram group)', ok: true };
     const sheet = !t.sheetEnabled || !!t.sheetId;
     return { text: [tg ? 'Group set' : 'No group', t.sheetEnabled ? (t.sheetId ? 'Sheet set' : 'No Sheet') : ''].filter(Boolean).join(' · '), ok: tg && sheet };
   };
@@ -469,7 +472,7 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
           {t.sheetEnabled && (t.sheetId ? <Badge tone="green">Sheet</Badge> : <Badge tone="amber">No Sheet</Badge>)}
         </div>
       </div>
-      <Field label="Telegram group ID" hint="Starts with -100… (Find groups and topics shows it).">
+      <Field label="Telegram group ID" hint="Starts with -100… (Find groups and topics shows it). Leave empty if this team type has no group: its mistakes then only go to the Sheet.">
         <Input value={chat} onChange={(e) => setChat(e.target.value)} placeholder="-1001234567890" />
       </Field>
       <div className="space-y-1.5">
