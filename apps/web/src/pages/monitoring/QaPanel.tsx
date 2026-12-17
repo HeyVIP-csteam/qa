@@ -315,14 +315,14 @@ function FindingCard({
       {f.human.decision && (
         <p className={cn('flex items-center gap-1 text-xs font-medium', rejected ? 'text-slate-600' : 'text-emerald-700')}>
           {rejected ? <XCircle className="size-3.5" aria-hidden /> : <CheckCircle2 className="size-3.5" aria-hidden />}
-          {rejected ? 'Rejected by reviewer: does not count' : 'Confirmed by reviewer'}
+          {rejected ? (f.reviews.some((r) => r.decision === 'confirmed') ? 'Withdrawn by reviewer: does not count' : 'Rejected by reviewer: does not count') : 'Confirmed by reviewer'}
         </p>
       )}
       {rejected && (() => {
         const last = [...f.reviews].reverse().find((r) => r.decision === 'rejected');
         return last?.comment ? (
           <p className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800">
-            <span className="font-semibold">Why rejected{last.reviewer ? ` (${last.reviewer})` : ''}:</span> {last.comment}
+            <span className="font-semibold">Why {f.reviews.some((r) => r.decision === 'confirmed') ? 'withdrawn' : 'rejected'}{last.reviewer ? ` (${last.reviewer})` : ''}:</span> {last.comment}
           </p>
         ) : null;
       })()}
@@ -360,9 +360,16 @@ function FindingCard({
             tone="red"
             onClick={() => onAction('reject')}
             disabled={rejected}
-            tip={{ title: 'Reject', text: 'Not a mistake. You write why; the finding is crossed out and no longer counts against the agent. The chat is marked as reviewed.' }}
+            tip={
+              confirmed
+                ? {
+                    title: 'Withdraw',
+                    text: 'It was confirmed, but it is not a mistake after all. You write why; it no longer counts, the Telegram message is marked WITHDRAWN and the Google Sheet row is removed.',
+                  }
+                : { title: 'Reject', text: 'Not a mistake. You write why; the finding is crossed out and no longer counts against the agent. The chat is marked as reviewed.' }
+            }
           >
-            <XCircle className="size-3.5" /> Reject
+            <XCircle className="size-3.5" /> {confirmed ? 'Withdraw' : 'Reject'}
           </SmallBtn>
           <SmallBtn
             tone="orange"
@@ -496,8 +503,9 @@ function ActionModal({
   const [severity, setSeverity] = useState<Severity>('finding' in action ? effectiveSeverity(action.finding) : 'major');
   const [status, setStatus] = useState<Exclude<QaStatus, 'pending'>>(aiStatus === 'fail' ? 'pass' : 'fail');
 
+  const withdraw = action.kind === 'reject' && action.finding.human.decision === 'confirmed';
   const title = {
-    reject: 'Reject finding',
+    reject: withdraw ? 'Withdraw mistake' : 'Reject finding',
     confirm: 'Confirm mistake',
     screenshot: 'Screenshot link',
     severity: 'Change severity',
@@ -519,7 +527,7 @@ function ActionModal({
     if (action.kind === 'chat_comment') onSubmit(f, { decision: 'commented', comment: text });
   }
 
-  const textLabel = action.kind === 'reject' ? 'Why is this finding wrong?' : action.kind === 'confirm' ? 'Note (optional, sent with it)' : action.kind === 'override' ? 'Reason (kept in the audit trail)' : action.kind === 'severity' ? 'Note (optional)' : 'Comment';
+  const textLabel = withdraw ? 'Why is it withdrawn? (shown in the Telegram message)' : action.kind === 'reject' ? 'Why is this finding wrong?' : action.kind === 'confirm' ? 'Note (optional, sent with it)' : action.kind === 'override' ? 'Reason (kept in the audit trail)' : action.kind === 'severity' ? 'Note (optional)' : 'Comment';
 
   return (
     <Modal title={title} onClose={onClose}>
@@ -581,7 +589,7 @@ function ActionModal({
             Cancel
           </Button>
           <Button type="submit" variant="primary" loading={busy}>
-            {action.kind === 'confirm' ? 'Confirm' : 'Save'}
+            {action.kind === 'confirm' ? 'Confirm' : withdraw ? 'Withdraw' : 'Save'}
           </Button>
         </div>
       </form>
