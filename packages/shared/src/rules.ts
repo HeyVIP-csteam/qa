@@ -60,6 +60,12 @@ export const RULE_DEFINITION_SCHEMAS = {
   sequence: z.object({
     ...note,
     steps: z.array(z.object({ label: z.string().trim().min(1).max(100), phrases })).min(2).max(8),
+    /**
+     * The last step alone (no earlier step in the chat) is not out of order: e.g. the standard close-chat
+     * message ("as you have received the previous two warnings, I will close the chatroom …") sent to a player
+     * who stopped replying, with no warnings at all.
+     */
+    lastAloneOk: z.boolean().default(false),
   }),
   fact_value: z.object({
     ...note,
@@ -373,6 +379,8 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
       // A message that names a later step ("this is your second warning") is that step, even if it also uses
       // words of an earlier one ("abusive language").
       const firstAt = d.steps.map((s, j) => agent.find((m) => findAny(m.content, s.phrases) && !d.steps.slice(j + 1).some((x) => findAny(m.content, x.phrases))));
+      const last = d.steps.length - 1;
+      if (d.lastAloneOk && firstAt[last] && firstAt.slice(0, last).every((x) => !x)) break;
       for (let k = 1; k < d.steps.length; k++) {
         const later = firstAt[k];
         if (!later) continue;
@@ -510,7 +518,11 @@ export const CLOSE_ASK_HINTS = [
 function earlyClose(messages: readonly ChatMessage[], phrases: readonly string[], minMinutes: number): RuleHit | null {
   // The agent's closing notice ("I see you have been away, so I am closing the chat …") is not the question:
   // it is the close itself, sent after waiting.
-  const isNotice = (m: ChatMessage) => m.sender === 'agent' && !!findAny(m.content, CLOSE_NOTICE_HINTS);
+  const isNotice = (m: ChatMessage) =>
+    m.sender === 'agent' &&
+    (!!findAny(m.content, CLOSE_NOTICE_HINTS) ||
+      // Any wording that says the chat is being closed / ended ("I will temporarily close the chatroom …").
+      /\b(clos(e|ing)|end(ing)?|terminat(e|ing))\b[^.?!]{0,40}\b(chat\s?room|chat|session|conversation)\b|\breopen\b[^.?!]{0,20}\b(chat\s?room|chat)\b/i.test(m.content));
   let at = -1;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
@@ -543,7 +555,7 @@ const CLOSE_NOTICE_HINTS = [
   'closing this chat', 'close this chat', 'closing the chat', 'close the chat', 'end this chat', 'ending this chat', 'end the chat', 'ending the chat',
   'chat session', 'close our chat', 'closing our chat', 'been away', 'no longer responding', 'not responding', 'no response', 'no reply',
   'close kar', 'band kar', 'close kr', 'session close', 'away hain', 'away ho', 'jawab nahi', 'jawab nhi', 'reply nahi', 'reply nhi',
-  'چیٹ بند', 'بند کر', 'चैट बंद', 'बंद कर',
+  'چیٹ بند', 'بند کر', 'चैट बंद', 'बंद कर', 'chatroom', 'chat room band', 'reopen the chat',
 ];
 
 /** Brands with their names and link codes (links look like ingo1.com/cxinte for Crickex). */

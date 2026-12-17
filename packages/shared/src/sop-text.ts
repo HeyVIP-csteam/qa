@@ -169,7 +169,11 @@ export function ruleFromHint(h: RuleHint): RuleFromHint {
     out.ruleType = 'sequence';
     // Two steps in Words 1 / Words 2, or more steps in Words 1 separated by ">".
     const parts = (h.words1 ?? '').includes('>') ? (h.words1 ?? '').split('>').map((x) => list(x)) : [w1, w2];
-    out.definition = { steps: parts.filter((x) => x.length).map((phrases, i) => ({ label: `Step ${i + 1}`, phrases })) };
+    out.definition = {
+      steps: parts.filter((x) => x.length).map((phrases, i) => ({ label: `Step ${i + 1}`, phrases })),
+      // Setting "last alone ok": the last step on its own (e.g. the close-chat message) is not out of order.
+      lastAloneOk: /last alone|close alone|lone last/i.test(h.setting ?? ''),
+    };
   } else if (/correct value|fact/.test(check)) {
     out.ruleType = 'fact_value';
     out.definition = { topics: w1, correctValues: w2, wrongValues: [] };

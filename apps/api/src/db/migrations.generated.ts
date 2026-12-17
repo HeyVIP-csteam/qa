@@ -604,5 +604,13 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- \"Share only the chat's own brand\": brand names inside links / domains count (e.g. superbajiply.com in a\n-- Darazplay chat), and more brands are known (Super Baji, Betvisa, Baji Live, Jeetbuzz, Six6s, Krikya, Jaya9,\n-- Babu88, Marvelbet). Unreviewed chats of the last 31 days are checked again.\nUPDATE sop_rules\n   SET sop_excerpt = 'Wrong brand information: the agent must not share links or information of another brand (e.g. a Crickex chat with Mostplay or BetJili information, or a Darazplay chat with a Super Baji link such as superbajiply.com; Crickex links are ingo1.com/cx…).',\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND title = 'Share only the chat''s own brand'",
       "INSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_all_before', strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
     ]
+  },
+  {
+    "name": "0075_close_message_not_warning.sql",
+    "queries": [
+      "-- The standard close-chat message (\"as you have received the previous two warnings, I will temporarily close the\n-- chatroom …\") is sent to players who stopped replying, with no warnings at all, in many wordings (INR, PKR):\n-- 1. \"Warnings in order\": the last step alone (no earlier warning in the chat) is not out of order.\n-- 2. \"Do not close the chat too early\": that message is the close, not an \"anything else?\" question.\n-- Unreviewed chats with these findings are checked again.\nUPDATE sop_rules\n   SET definition_json = json_set(definition_json, '$.lastAloneOk', json('true'),\n         '$.notMistakeWhen', 'The close-chat message alone (\"as you have received the previous two warnings, I will close the chatroom …\") sent to a player who stopped replying is not a warning out of order. The agent said the warnings in another language (Roman Urdu / Hindi, Urdu, Hindi …).'),\n       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n WHERE status != 'retired' AND rule_type = 'sequence' AND definition_json IS NOT NULL\n   AND (rule_code = 'SOP-F2-001' OR lower(title) LIKE 'warnings in order%')",
+      "INSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules\n WHERE status != 'retired' AND (rule_code = 'SOP-F2-001' OR lower(title) LIKE 'warnings in order%' OR title = 'Do not close the chat too early')\nHAVING COUNT(*) > 0",
+      "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
+    ]
   }
 ];

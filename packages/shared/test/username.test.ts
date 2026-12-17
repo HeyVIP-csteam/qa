@@ -325,3 +325,21 @@ describe('wrong brand in a link', () => {
     expect(run('Crickex India', 'link: https://ingo1.com/cxinte')).toBe(0);
   });
 });
+
+describe('close-chat message after "still connected"', () => {
+  const m = (seq: number, sender: string, content: string, min: number) => ({ seq, sender, senderName: sender, content, sentAt: new Date(Date.UTC(2026, 11, 17, 4, min)).toISOString() });
+  const close = 'Sir, as you have received the previous two warnings, I will temporarily close the chatroom. Please understand that communication in the chatroom must follow basic courtesy and norms. If you have any other questions or need assistance, you can reopen the chatroom, and we will be happy to assist you.';
+  const chat = [m(1, 'customer', 'form fill kiya', 50), m(2, 'agent', 'Sir, are you still connected with us?', 57), m(3, 'agent', close, 60), m(4, 'system', '[system_notification]', 60)];
+  it('is the close, not an early close', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const rule = { id: 'ec', ruleCode: 'SOP-F1-020', title: 'Do not close the chat too early', sopDefined: true, category: 'missing_closing', severity: 'minor', ruleType: 'message_hygiene', definition: { checks: ['early_close'], minCloseMinutes: 1 }, recommendedReply: null };
+    expect(evaluateChat([rule] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(0);
+  });
+  it('is not a warning out of order when no warning was given', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const steps = [{ label: 'Step 1', phrases: ['first warning'] }, { label: 'Step 2', phrases: ['second warning'] }, { label: 'Step 3', phrases: ['previous two warnings'] }];
+    const rule = (lastAloneOk: boolean) => ({ id: 'wq', ruleCode: 'SOP-F2-001', title: 'Warnings in order', sopDefined: true, category: 'incorrect_process', severity: 'major', ruleType: 'sequence', definition: { steps, lastAloneOk }, recommendedReply: null });
+    expect(evaluateChat([rule(true)] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(0);
+    expect(evaluateChat([rule(false)] as never, chat as never, DEFAULT_QA_THRESHOLDS).findings.length).toBe(1);
+  });
+});
