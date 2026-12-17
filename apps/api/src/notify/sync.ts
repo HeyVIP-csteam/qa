@@ -80,7 +80,7 @@ async function loadDetail(db: D1Database, findingId: string): Promise<Detail | n
       `SELECT f.id, f.session_id AS sessionId, f.rule_code AS ruleCode, f.severity, f.reason, f.message_seq AS seq, f.category,
               s.external_chat_id AS externalChatId, s.workspace, s.brand, s.conversation_date AS date, s.icx_team_id AS icxTeamId,
               a.name AS agentName, a.real_name AS realName, a.agent_code AS agentCode,
-              t.name AS teamName, t.team_type AS teamType, t.workspace AS teamWorkspace,
+              t.name AS teamName, a.agent_type AS teamType, t.workspace AS teamWorkspace,
               d.decision, du.name AS decidedBy, d.comment AS decisionComment,
               (SELECT u.name FROM qa_reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.finding_id = f.id AND r.decision = 'confirmed' ORDER BY r.created_at DESC LIMIT 1) AS confirmedBy,
               (SELECT r.comment FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision = 'confirmed' ORDER BY r.created_at DESC LIMIT 1) AS confirmComment,
@@ -283,7 +283,7 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
   }
 
   const ws = d.teamWorkspace ?? d.workspace;
-  if (!d.teamType) return { state: 'skipped', note: `team "${d.teamName ?? 'none'}" has no Internal / Outsource type (Agents & Teams)` };
+  if (!d.teamType) return { state: 'skipped', note: `agent "${d.realName?.trim() || d.agentName}" has no Internal / Outsource type (Agents & Teams → Edit)` };
   const target = await db
     .prepare(`SELECT id, tg_chat_id, sheet_id, sheet_enabled FROM notify_targets WHERE workspace = ?1 AND team_type = ?2`)
     .bind(ws ?? '', d.teamType)

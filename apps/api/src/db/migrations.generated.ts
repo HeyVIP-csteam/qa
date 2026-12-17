@@ -638,5 +638,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "CREATE INDEX idx_finding_posts_updated ON finding_posts (updated_at)",
       "INSERT OR IGNORE INTO notify_targets (id, workspace, team_type, sheet_enabled) VALUES\n  ('INR:internal', 'INR', 'internal', 1), ('INR:outsource', 'INR', 'outsource', 0),\n  ('PKR:internal', 'PKR', 'internal', 1), ('PKR:outsource', 'PKR', 'outsource', 0)"
     ]
+  },
+  {
+    "name": "0079_agent_type.sql",
+    "queries": [
+      "-- Internal / Outsource is set per agent (Agents & Teams → Edit), not per team: a confirmed mistake goes to the\n-- Telegram group (and Sheet) of its agent's currency and type. Every agent starts \"Not set\"; the team setting\n-- is no longer used.\nALTER TABLE agents ADD COLUMN agent_type TEXT CHECK (agent_type IN ('internal', 'outsource'))",
+      "UPDATE teams SET team_type = NULL"
+    ]
   }
 ];

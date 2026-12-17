@@ -6,7 +6,7 @@ export interface QaReportData {
   prev: { from: string; to: string };
   workspace: string | null;
   generatedAt: string;
-  agents: { id: string; name: string; code: string | null }[];
+  agents: { id: string; name: string; code: string | null; agentType: 'internal' | 'outsource' | null }[];
   teams: { id: string; name: string; workspace: string | null; brand: string | null; teamType: 'internal' | 'outsource' | null }[];
   chats: { date: string; agentId: string; teamId: string | null; n: number }[];
   prevChats: { agentId: string; teamId: string | null; n: number }[];
@@ -134,7 +134,7 @@ const L = {
     fAgent: (a: string, n: number) => `Most mistakes: ${a} (${n}).`,
     fTypes: (o: string, i: string) => `Outsource: ${o} mistakes per 100 chats; Internal: ${i}.`,
     fNoMistake: 'No confirmed mistakes in this period.',
-    fUnset: (n: number) => `${n} team${n === 1 ? ' has' : 's have'} no Internal / Outsource type yet (set it in Agents & Teams): ${n === 1 ? 'it shows' : 'they show'} under All only.`,
+    fUnset: (n: number) => `${n} agent${n === 1 ? ' has' : 's have'} no Internal / Outsource type yet (Agents & Teams → Edit): ${n === 1 ? 'it shows' : 'they show'} under All only.`,
     fTrunc: 'Only the latest 5,000 reviewed findings are listed; choose a shorter period for the full log.',
     trend: 'Mistakes per day',
     trendIntro: 'Confirmed mistakes and rejected findings each day (by chat date).',
@@ -145,7 +145,7 @@ const L = {
     typesIntro: 'Mistakes per 100 chats makes teams of different sizes comparable.',
     byCurrency: 'By currency and team type',
     currency: 'Currency',
-    teamType: 'Team type',
+    teamType: 'Internal / Outsource',
     notSet: 'Not set',
     chats: 'Chats',
     rules: 'Mistakes by rule',
@@ -186,7 +186,7 @@ const L = {
       ['Pending review', 'Findings nobody has confirmed or rejected yet; not counted until confirmed.'],
       ['Per 100 chats', 'Mistakes ÷ chats checked × 100. Compares busy and quiet agents or teams fairly.'],
       ['Pass rate', 'Chats with no confirmed mistake ÷ chats checked.'],
-      ['Internal / Outsource', 'Set per team in Agents & Teams. A team without a type shows under All only.'],
+      ['Internal / Outsource', 'Set per agent in Agents & Teams (Edit). An agent without a type shows under All only.'],
       ['Previous period', 'The same number of days just before this period; ▲▼ compare with it.'],
     ],
     footer: (g: string) => `Source: HeyVIP QA system (ICX Genie chats and QA reviews). Generated ${g}.`,
@@ -219,7 +219,7 @@ const L = {
     fAgent: (a: string, n: number) => `错误最多：${a}（${n} 个）。`,
     fTypes: (o: string, i: string) => `外包每 100 个 chat ${o} 个错误；内部 ${i} 个。`,
     fNoMistake: '本期没有确认的错误。',
-    fUnset: (n: number) => `有 ${n} 个团队还没设定内部 / 外包（在 Agents & Teams 设定），只会出现在「全部」。`,
+    fUnset: (n: number) => `有 ${n} 位客服还没设定内部 / 外包（Agents & Teams → Edit），只会出现在「全部」。`,
     fTrunc: '只列出最近 5,000 条已审核记录；要看完整记录请选较短的期间。',
     trend: '每日错误',
     trendIntro: '每天的确认错误和驳回数（按 chat 日期）。',
@@ -230,7 +230,7 @@ const L = {
     typesIntro: '用「每 100 个 chat 的错误数」比较，人数不同的团队也能公平比较。',
     byCurrency: '按币种和团队类型',
     currency: '币种',
-    teamType: '团队类型',
+    teamType: '内部 / 外包',
     notSet: '未设定',
     chats: 'Chat 数',
     rules: '按规则',
@@ -271,7 +271,7 @@ const L = {
       ['待审核', '还没人确认或驳回的记录；确认后才计算。'],
       ['每 100 个 chat', '错误 ÷ 检查的 chat × 100，用来公平比较忙和不忙的客服或团队。'],
       ['通过率', '没有确认错误的 chat ÷ 检查的 chat。'],
-      ['内部 / 外包', '在 Agents & Teams 按团队设定。没设定的团队只出现在「全部」。'],
+      ['内部 / 外包', '在 Agents & Teams 按客服设定（Edit）。没设定的客服只出现在「全部」。'],
       ['上一期', '这一期之前相同天数的期间；▲▼ 就是和它比较。'],
     ],
     footer: (g: string) => `资料来源：HeyVIP QA 系统（ICX Genie chat 与 QA 审核）。生成时间 ${g}。`,
@@ -321,22 +321,23 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
   const w = L[lang];
   const teamById = new Map(d.teams.map((x) => [x.id, x]));
   const agentById = new Map(d.agents.map((x) => [x.id, x]));
-  const typeOf = (teamId: string | null) => teamById.get(teamId ?? '')?.teamType ?? null;
-  const inTeam = (teamId: string | null) => key === 'all' || typeOf(teamId) === (key === 'Internal' ? 'internal' : 'outsource');
+  // Internal / Outsource is set per agent (Agents & Teams → Edit).
+  const typeOf = (agentId: string) => agentById.get(agentId)?.agentType ?? null;
+  const inTeam = (agentId: string) => key === 'all' || typeOf(agentId) === (key === 'Internal' ? 'internal' : 'outsource');
   const akey = (agentId: string, teamId: string | null) => `${agentId}|${teamId ?? ''}`;
   const label = w.vsPrev[o.kind];
 
-  const chats = d.chats.filter((c) => inTeam(c.teamId));
-  const fs = d.findings.filter((f) => inTeam(f.teamId));
+  const chats = d.chats.filter((c) => inTeam(c.agentId));
+  const fs = d.findings.filter((f) => inTeam(f.agentId));
   const conf = fs.filter((f) => f.decision === 'confirmed');
   const rej = fs.filter((f) => f.decision === 'rejected');
-  const pend = d.pending.filter((p) => inTeam(p.teamId)).reduce((a, p) => a + p.n, 0);
+  const pend = d.pending.filter((p) => inTeam(p.agentId)).reduce((a, p) => a + p.n, 0);
   const nChats = chats.reduce((a, c) => a + c.n, 0);
   const affected = new Set(conf.map((f) => f.chatId)).size;
   const pass = nChats ? 1 - affected / nChats : 0;
   const per100 = nChats ? (conf.length / nChats) * 100 : 0;
-  const pChats = d.prevChats.filter((c) => inTeam(c.teamId)).reduce((a, c) => a + c.n, 0);
-  const pf = d.prevFindings.filter((p) => inTeam(p.teamId));
+  const pChats = d.prevChats.filter((c) => inTeam(c.agentId)).reduce((a, c) => a + c.n, 0);
+  const pf = d.prevFindings.filter((p) => inTeam(p.agentId));
   const pConf = pf.reduce((a, p) => a + p.confirmed, 0);
   const pAff = pf.reduce((a, p) => a + p.chatsWithMistake, 0);
   const pPass = pChats ? 1 - pAff / pChats : 0;
@@ -384,7 +385,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
   };
   for (const c of chats) ag(c.agentId, c.teamId).chats += c.n;
   for (const f of fs) f.decision === 'confirmed' ? ag(f.agentId, f.teamId).conf++ : ag(f.agentId, f.teamId).rej++;
-  for (const p of d.pending) if (inTeam(p.teamId)) ag(p.agentId, p.teamId).pend += p.n;
+  for (const p of d.pending) if (inTeam(p.agentId)) ag(p.agentId, p.teamId).pend += p.n;
   const top = [...perAgent.values()].sort((a, b) => b.conf - a.conf)[0];
 
   const findings: string[] = [w.f1(fmt(nChats), fmt(conf.length), per100.toFixed(1), fmt(rej.length), fmt(pend))];
@@ -394,14 +395,14 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
   if (top && top.conf) findings.push(w.fAgent(agentName(top.agentId), top.conf));
   if (key === 'all') {
     const rate = (type: 'internal' | 'outsource') => {
-      const c = d.chats.filter((x) => typeOf(x.teamId) === type).reduce((a, x) => a + x.n, 0);
-      const m = d.findings.filter((x) => x.decision === 'confirmed' && typeOf(x.teamId) === type).length;
+      const c = d.chats.filter((x) => typeOf(x.agentId) === type).reduce((a, x) => a + x.n, 0);
+      const m = d.findings.filter((x) => x.decision === 'confirmed' && typeOf(x.agentId) === type).length;
       return c ? ((m / c) * 100).toFixed(1) : null;
     };
     const oi = rate('outsource');
     const ii = rate('internal');
     if (oi !== null && ii !== null) findings.push(w.fTypes(oi, ii));
-    const unset = new Set(d.chats.filter((x) => x.teamId && !typeOf(x.teamId)).map((x) => x.teamId)).size;
+    const unset = new Set(d.chats.filter((x) => !typeOf(x.agentId)).map((x) => x.agentId)).size;
     if (unset) findings.push(w.fUnset(unset));
   }
   if (d.truncated) findings.push(w.fTrunc);
@@ -436,10 +437,10 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
     const types: ('internal' | 'outsource' | null)[] = key === 'all' ? ['internal', 'outsource', null] : [key === 'Internal' ? 'internal' : 'outsource'];
     for (const cur of curs)
       for (const ty of types) {
-        const inIt = (teamId: string | null) => (teamById.get(teamId ?? '')?.workspace ?? '—') === cur && typeOf(teamId) === ty;
-        const c = d.chats.filter((x) => inIt(x.teamId)).reduce((a, x) => a + x.n, 0);
+        const inIt = (teamId: string | null, agentId: string) => (teamById.get(teamId ?? '')?.workspace ?? '—') === cur && typeOf(agentId) === ty;
+        const c = d.chats.filter((x) => inIt(x.teamId, x.agentId)).reduce((a, x) => a + x.n, 0);
         if (!c) continue;
-        const ms = d.findings.filter((x) => x.decision === 'confirmed' && inIt(x.teamId));
+        const ms = d.findings.filter((x) => x.decision === 'confirmed' && inIt(x.teamId, x.agentId));
         const aff = new Set(ms.map((x) => x.chatId)).size;
         const tyText = ty === 'internal' ? t(lang, 'Internal') : ty === 'outsource' ? t(lang, 'Outsource') : w.notSet;
         rows.push({
@@ -513,8 +514,8 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
     const tm = teamById.get(teamId ?? '');
     return tm ? `${tm.name}${tm.workspace ? ` · ${tm.workspace}` : ''}` : '—';
   };
-  const typeText = (teamId: string | null) => {
-    const ty = typeOf(teamId);
+  const typeText = (agentId: string) => {
+    const ty = typeOf(agentId);
     return ty === 'internal' ? t(lang, 'Internal') : ty === 'outsource' ? t(lang, 'Outsource') : w.notSet;
   };
 
@@ -532,7 +533,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
           key: k,
           id: teamName(a.teamId),
           name: agentName(a.agentId),
-          team: typeText(a.teamId),
+          team: typeText(a.agentId),
           status: { t: '', c: '' },
           tiles: [
             { label: w.chatsChecked, value: fmt(a.chats), deltas: [] },
@@ -569,7 +570,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
           cells: [
             { t: agentName(a.agentId), v: agentName(a.agentId), c: 'strong' },
             { t: teamName(a.teamId), v: teamName(a.teamId) },
-            { t: typeText(a.teamId), v: typeText(a.teamId) },
+            { t: typeText(a.agentId), v: typeText(a.agentId) },
             { t: fmt(a.chats), v: a.chats },
             { t: fmt(a.conf), v: a.conf },
             { t: p.toFixed(2), v: p },

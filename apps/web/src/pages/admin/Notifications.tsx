@@ -6,8 +6,8 @@ import { api, errorMessage } from '../../lib/api';
 import { cn } from '../../lib/cn';
 
 /**
- * Notifications: where a confirmed mistake is posted. Telegram (one group per currency and team type, a topic
- * per brand) and, for Internal teams, the team's Google Sheet. Rejecting it later marks the message WITHDRAWN
+ * Notifications: where a confirmed mistake is posted. Telegram (one group per currency and agent type, a topic
+ * per brand) and, for Internal agents, the Google Sheet. Rejecting it later marks the message WITHDRAWN
  * and removes the Sheet row; a new severity or screenshot link edits both.
  */
 
@@ -182,7 +182,7 @@ export function Notifications() {
                 ))}
               </ol>
               <p className="text-xs text-slate-500">
-                Each team&apos;s Internal / Outsource type and each agent&apos;s real name are set in{' '}
+                Each agent&apos;s Internal / Outsource type and real name are set (Edit) in{' '}
                 <Link className="text-brand-700 hover:underline" to="/agents">
                   Agents &amp; Teams
                 </Link>
@@ -212,13 +212,13 @@ export function Notifications() {
 
 const DESCRIPTIONS: Record<SectionKey, string> = {
   switch:
-    'When a reviewer confirms a mistake it is posted to the team’s Telegram group (brand topic) and, for Internal teams, written to the Google Sheet. Rejected later: the message is marked WITHDRAWN and the row removed.',
+    'When a reviewer confirms a mistake it is posted to the Telegram group of the agent’s currency and type (brand topic) and, for Internal agents, written to the Google Sheet. Rejected later: the message is marked WITHDRAWN and the row removed.',
   telegram: 'The bot that posts the mistakes.',
   google: 'A Google service account (a robot account) writes the Sheet rows.',
-  'INR:internal': 'Where mistakes of INR Internal teams go.',
-  'INR:outsource': 'Where mistakes of INR Outsource teams go.',
-  'PKR:internal': 'Where mistakes of PKR Internal teams go.',
-  'PKR:outsource': 'Where mistakes of PKR Outsource teams go.',
+  'INR:internal': 'Where mistakes of INR Internal agents go.',
+  'INR:outsource': 'Where mistakes of INR Outsource agents go.',
+  'PKR:internal': 'Where mistakes of PKR Internal agents go.',
+  'PKR:outsource': 'Where mistakes of PKR Outsource agents go.',
   message: 'How the Telegram message looks.',
   subjects: 'The Subject column of the Sheet for each rule.',
   log: 'What was sent, and anything that failed.',
@@ -472,7 +472,7 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
           {t.sheetEnabled && (t.sheetId ? <Badge tone="green">Sheet</Badge> : <Badge tone="amber">No Sheet</Badge>)}
         </div>
       </div>
-      <Field label="Telegram group ID" hint="Starts with -100… (Find groups and topics shows it). Leave empty if this team type has no group: its mistakes then only go to the Sheet.">
+      <Field label="Telegram group ID" hint="Starts with -100… (Find groups and topics shows it). Leave empty if these agents have no group: its mistakes then only go to the Sheet.">
         <Input value={chat} onChange={(e) => setChat(e.target.value)} placeholder="-1001234567890" />
       </Field>
       <div className="space-y-1.5">

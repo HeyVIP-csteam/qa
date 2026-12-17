@@ -52,8 +52,8 @@ let reviewer = '';
 beforeAll(async () => {
   await seedTeamAndAgent('nt');
   await env.DB.batch([
-    env.DB.prepare(`UPDATE teams SET workspace = 'INR', team_type = 'internal' WHERE id = 'team-nt'`),
-    env.DB.prepare(`UPDATE agents SET real_name = 'Real Person' WHERE id = 'agent-nt'`),
+    env.DB.prepare(`UPDATE teams SET workspace = 'INR' WHERE id = 'team-nt'`),
+    env.DB.prepare(`UPDATE agents SET real_name = 'Real Person', agent_type = 'internal' WHERE id = 'agent-nt'`),
     await insertSessionStatement({ id: 'nt-1', externalId: 'NT-1', agentId: 'agent-nt' }),
   ]);
   await env.DB.batch([
@@ -146,7 +146,7 @@ describe('mistake notifications', () => {
     expect(await env.DB.prepare(`SELECT state FROM finding_posts WHERE finding_id = 'nf-1'`).first()).toMatchObject({ state: 'withdrawn' });
   });
 
-  it('settings page needs integrations.manage; a team without a type is not sent', async () => {
+  it('settings page needs integrations.manage; an agent without a type is not sent', async () => {
     const admin = await loginAs('super_admin');
     const r = await req(admin.cookie, '/api/notify');
     expect(r.status).toBe(200);
@@ -157,7 +157,7 @@ describe('mistake notifications', () => {
     expect((await req(viewer.cookie, '/api/notify')).status).toBe(403);
 
     await env.DB.batch([
-      env.DB.prepare(`UPDATE teams SET team_type = NULL WHERE id = 'team-nt'`),
+      env.DB.prepare(`UPDATE agents SET agent_type = NULL WHERE id = 'agent-nt'`),
       review('nr-3', 'confirmed', '2026-12-17T03:00:00.000Z'),
       enqueueStmt(env.DB, findingId, 'nt-1'),
     ]);
