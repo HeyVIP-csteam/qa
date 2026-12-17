@@ -32,6 +32,7 @@ interface Team {
   icxTeamId: string | null;
   brand: string | null;
   workspace: string | null;
+  teamType: 'internal' | 'outsource' | null;
   /** Active agents (no bots), and how many of them are online in ICX now. */
   agentCount?: number;
   onlineNow?: number;
@@ -93,6 +94,16 @@ export function Agents() {
       return false;
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function setTeamType(t: Team, teamType: Team['teamType']) {
+    setTeams((all) => all.map((x) => (x.id === t.id ? { ...x, teamType } : x)));
+    try {
+      await api(`/teams/${t.id}`, { method: 'PATCH', json: { teamType } });
+    } catch (e) {
+      setTeams((all) => all.map((x) => (x.id === t.id ? { ...x, teamType: t.teamType } : x)));
+      setError(errorMessage(e));
     }
   }
 
@@ -275,6 +286,7 @@ export function Agents() {
               <tr>
                 <th className="px-3 py-2 font-medium">Team</th>
                 <th className="px-3 py-2 font-medium">Brand</th>
+                <th className="px-3 py-2 font-medium">Type</th>
                 <th className="px-3 py-2 text-right font-medium">Agents</th>
                 <th className="px-3 py-2 text-right font-medium">On duty now</th>
                 <th className="px-3 py-2 font-medium">Leader</th>
@@ -301,6 +313,22 @@ export function Agents() {
                       {t.icxTeamId && <Badge tone="blue">From ICX</Badge>} {t.status === 'inactive' && <Badge>inactive</Badge>}
                     </td>
                     <td className="px-3 py-2 text-slate-600">{t.brand ?? '—'}</td>
+                    <td className="px-3 py-2">
+                      {manage ? (
+                        <select
+                          className="h-8 rounded-md border border-slate-300 bg-white px-1.5 text-sm"
+                          aria-label={`Internal or Outsource: ${t.name}`}
+                          value={t.teamType ?? ''}
+                          onChange={(e) => void setTeamType(t, (e.target.value || null) as Team['teamType'])}
+                        >
+                          <option value="">Not set</option>
+                          <option value="internal">Internal</option>
+                          <option value="outsource">Outsource</option>
+                        </select>
+                      ) : (
+                        <span className="text-slate-600">{t.teamType === 'internal' ? 'Internal' : t.teamType === 'outsource' ? 'Outsource' : '—'}</span>
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums">{t.agentCount ?? t.activeAgents}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-emerald-600">{presenceAt ? (t.onlineNow ?? 0) : '—'}</td>
                     <td className="px-3 py-2 text-slate-600">{t.leaderName ?? '—'}</td>

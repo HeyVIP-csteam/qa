@@ -199,6 +199,15 @@ export function Reports() {
     <div className="flex h-full min-h-0">
       <nav className="w-60 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Report types">
         <div className="px-2 pb-2 text-xs font-semibold text-slate-500">Reports</div>
+        {can('chats.view') && (
+          <Link
+            to="/reports/qa-report"
+            className="block w-full rounded-lg border border-slate-200 bg-slate-900 px-3 py-2 text-left text-white transition-colors hover:bg-slate-800"
+          >
+            <div className="text-sm font-medium">QA mistake report</div>
+            <div className="text-xs text-slate-300">Build a report to download as HTML or save as PDF</div>
+          </Link>
+        )}
         {types.map((t) => (
           <button
             key={t.type}

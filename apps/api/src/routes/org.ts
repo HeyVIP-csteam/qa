@@ -31,7 +31,7 @@ orgRoutes.get('/teams', requirePermission(...READERS), async (c) => {
   }
   const { results } = await c.env.DB.prepare(
     `SELECT t.id, t.name, t.status, t.leader_user_id AS leaderUserId, u.name AS leaderName,
-            t.icx_team_id AS icxTeamId, t.brand, t.workspace,
+            t.icx_team_id AS icxTeamId, t.brand, t.workspace, t.team_type AS teamType,
             (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active') AS activeAgents,
             (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active' AND a.kind <> 'bot') AS agentCount,
             (SELECT COUNT(*) FROM agents a WHERE a.team_id = t.id AND a.status = 'active' AND a.kind <> 'bot' AND a.icx_online = 1) AS onlineNow
@@ -50,6 +50,8 @@ const teamInput = z.object({
   name: z.string().trim().min(1).max(100),
   leaderUserId: z.string().min(1).max(64).nullable().optional(),
   status: z.enum(['active', 'inactive']).optional(),
+  /** Internal (own staff) or Outsource (partner company); null = not set. */
+  teamType: z.enum(['internal', 'outsource']).nullable().optional(),
 });
 
 async function assertLeader(db: D1Database, userId: string | null | undefined) {
@@ -79,21 +81,22 @@ orgRoutes.post('/teams', requirePermission('agents.manage'), async (c) => {
 orgRoutes.patch('/teams/:id', requirePermission('agents.manage'), async (c) => {
   const id = c.req.param('id');
   const input = await body(c, teamInput.partial());
-  const t = await c.env.DB.prepare(`SELECT name, leader_user_id, status FROM teams WHERE id = ?1`)
+  const t = await c.env.DB.prepare(`SELECT name, leader_user_id, status, team_type FROM teams WHERE id = ?1`)
     .bind(id)
-    .first<{ name: string; leader_user_id: string | null; status: string }>();
+    .first<{ name: string; leader_user_id: string | null; status: string; team_type: string | null }>();
   if (!t) throw new HttpError(404, 'TEAM_NOT_FOUND');
   await assertLeader(c.env.DB, input.leaderUserId);
   if (input.name && input.name !== t.name && (await c.env.DB.prepare(`SELECT 1 FROM teams WHERE name = ?1`).bind(input.name).first())) {
     throw new HttpError(409, 'TEAM_NAME_IN_USE');
   }
   await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE teams SET name = ?2, leader_user_id = ?3, status = ?4, updated_at = ?5 WHERE id = ?1`).bind(
+    c.env.DB.prepare(`UPDATE teams SET name = ?2, leader_user_id = ?3, status = ?4, team_type = ?6, updated_at = ?5 WHERE id = ?1`).bind(
       id,
       input.name ?? t.name,
       input.leaderUserId === undefined ? t.leader_user_id : input.leaderUserId,
       input.status ?? t.status,
       nowIso(),
+      input.teamType === undefined ? t.team_type : input.teamType,
     ),
     auditStatement(c, 'team.updated', 'team', id, { before: t, after: input }),
   ]);

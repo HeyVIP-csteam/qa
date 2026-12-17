@@ -289,6 +289,146 @@ reportRoutes.get('/options', async (c) => {
   });
 });
 
+
+/**
+ * QA mistake report (the page "QA mistake report" builds a downloadable HTML report from this).
+ * Mistakes = findings whose latest review is "confirmed"; rejected ones are listed with the reason.
+ * Chats checked come from daily_stats. The previous period of the same length gives the ▲▼ comparison.
+ */
+const qaReportQuery = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  workspace: z.string().max(16).optional(),
+  /** Period to compare with (default: the same number of days just before). */
+  prevFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  prevTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+const QA_REPORT_MAX_FINDINGS = 5000;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+reportRoutes.get('/qa-report', requirePermission('chats.view'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const q = qaReportQuery.parse(c.req.query());
+  const days = Math.round((Date.parse(q.to) - Date.parse(q.from)) / 86_400_000) + 1;
+  if (!(days >= 1) || days > 366) throw new HttpError(422, 'REPORT_RANGE_INVALID');
+  const prev =
+    q.prevFrom && q.prevTo && q.prevFrom <= q.prevTo && q.prevTo < q.from
+      ? { from: q.prevFrom, to: q.prevTo }
+      : { from: isoDay(Date.parse(q.from) - days * 86_400_000), to: isoDay(Date.parse(q.from) - 86_400_000) };
+  const db = c.env.DB;
+
+  // Scope (own team, own currencies) and the currency filter, on a team id expression.
+  const scopeSql = (teamExpr: string, first: number) => {
+    const where: string[] = [];
+    const args: unknown[] = [];
+    const add = (sql: string, v: unknown) => {
+      args.push(v);
+      where.push(sql.replace('?', `?${first + args.length - 1}`));
+    };
+    const scope = teamScope(user);
+    if (!scope.all) add(`${teamExpr} = ?`, scope.teamId ?? '');
+    const cur = currencyScope(user);
+    if (cur) add(`${teamExpr} IN (SELECT id FROM teams WHERE workspace IN (SELECT value FROM json_each(?)))`, JSON.stringify(cur));
+    if (q.workspace) add(`${teamExpr} IN (SELECT id FROM teams WHERE workspace = ?)`, q.workspace);
+    return { sql: where.length ? ` AND ${where.join(' AND ')}` : '', args };
+  };
+
+  const statsScope = scopeSql('d.team_id', 3);
+  const chatsStmt = (from: string, to: string, byDay: boolean) =>
+    db
+      .prepare(
+        `SELECT ${byDay ? 'd.date AS date, ' : ''}d.agent_id AS agentId, d.team_id AS teamId, SUM(d.chats) AS n
+           FROM daily_stats d JOIN agents a ON a.id = d.agent_id
+          WHERE d.date BETWEEN ?1 AND ?2 AND a.kind <> 'bot'${statsScope.sql}
+          GROUP BY ${byDay ? 'd.date, ' : ''}d.agent_id, d.team_id`,
+      )
+      .bind(from, to, ...statsScope.args);
+
+  const fScope = scopeSql('COALESCE(s.team_id, a.team_id)', 3);
+  // Latest confirm / reject decision of each finding (reviews are few; findings are many).
+  const decided = `qa_reviews rv JOIN qa_findings f ON f.id = rv.finding_id JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id
+    WHERE rv.decision IN ('confirmed','rejected')
+      AND NOT EXISTS (SELECT 1 FROM qa_reviews r2 WHERE r2.finding_id = rv.finding_id AND r2.decision IN ('confirmed','rejected')
+                       AND (r2.created_at > rv.created_at OR (r2.created_at = rv.created_at AND r2.id > rv.id)))
+      AND s.conversation_date BETWEEN ?1 AND ?2 AND a.kind <> 'bot'${fScope.sql}`;
+  const findingsStmt = db
+    .prepare(
+      `SELECT f.id, s.conversation_date AS date, s.agent_id AS agentId, COALESCE(s.team_id, a.team_id) AS teamId, s.workspace, s.brand,
+              f.rule_code AS ruleCode, f.severity, f.category, f.reason, f.session_id AS chatId, f.message_seq AS seq,
+              rv.decision, rv.comment, u.name AS reviewer, rv.created_at AS reviewedAt,
+              (SELECT r.new_severity FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision = 'severity_changed' ORDER BY r.created_at DESC LIMIT 1) AS humanSeverity
+         FROM ${decided.replace('WHERE', 'LEFT JOIN users u ON u.id = rv.reviewer_id WHERE')}
+        ORDER BY s.conversation_date DESC, s.ended_at DESC, f.message_seq LIMIT ${QA_REPORT_MAX_FINDINGS + 1}`,
+    )
+    .bind(q.from, q.to, ...fScope.args);
+  const prevStmt = db
+    .prepare(
+      `SELECT s.agent_id AS agentId, COALESCE(s.team_id, a.team_id) AS teamId,
+              SUM(rv.decision = 'confirmed') AS confirmed, SUM(rv.decision = 'rejected') AS rejected,
+              COUNT(DISTINCT CASE WHEN rv.decision = 'confirmed' THEN s.id END) AS chatsWithMistake
+         FROM ${decided} GROUP BY s.agent_id, COALESCE(s.team_id, a.team_id)`,
+    )
+    .bind(prev.from, prev.to, ...fScope.args);
+  // Findings nobody has confirmed or rejected yet.
+  const pendingStmt = db
+    .prepare(
+      `SELECT s.agent_id AS agentId, COALESCE(s.team_id, a.team_id) AS teamId, COUNT(*) AS n
+         FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id
+        WHERE s.conversation_date BETWEEN ?1 AND ?2 AND a.kind <> 'bot'${fScope.sql}
+          AND NOT EXISTS (SELECT 1 FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision IN ('confirmed','rejected'))
+        GROUP BY s.agent_id, COALESCE(s.team_id, a.team_id)`,
+    )
+    .bind(q.from, q.to, ...fScope.args);
+
+  const [chats, prevChats, found, prevFound, pending] = await db.batch<Record<string, unknown>>([
+    chatsStmt(q.from, q.to, true),
+    chatsStmt(prev.from, prev.to, false),
+    findingsStmt,
+    prevStmt,
+    pendingStmt,
+  ]);
+  const rows = (found!.results ?? []).slice(0, QA_REPORT_MAX_FINDINGS);
+  const titles = await ruleTitles(db, [...new Set(rows.map((r) => String(r.ruleCode)))]);
+
+  const agentIds = new Set<string>();
+  const teamIds = new Set<string>();
+  for (const set of [chats, prevChats, found, prevFound, pending])
+    for (const r of set!.results ?? []) {
+      if (r.agentId) agentIds.add(String(r.agentId));
+      if (r.teamId) teamIds.add(String(r.teamId));
+    }
+  const inList = (n: number) => Array.from({ length: n }, (_, i) => `?${i + 1}`).join(',');
+  const agents = agentIds.size
+    ? (await db.prepare(`SELECT id, name, agent_code AS code FROM agents WHERE id IN (${inList(agentIds.size)})`).bind(...agentIds).all()).results
+    : [];
+  const teams = teamIds.size
+    ? (
+        await db
+          .prepare(`SELECT id, name, workspace, brand, team_type AS teamType FROM teams WHERE id IN (${inList(teamIds.size)})`)
+          .bind(...teamIds)
+          .all()
+      ).results
+    : [];
+
+  return c.json({
+    range: { from: q.from, to: q.to },
+    prev,
+    workspace: q.workspace ?? null,
+    generatedAt: new Date().toISOString(),
+    agents,
+    teams,
+    chats: chats!.results,
+    prevChats: prevChats!.results,
+    prevFindings: prevFound!.results,
+    pending: pending!.results,
+    findings: rows.map((r) => {
+      const t = titles.get(String(r.ruleCode));
+      return { ...r, title: t?.title ?? String(r.ruleCode), severity: r.humanSeverity ?? r.severity, categoryLabel: CATEGORY_LABELS[String(r.category)] ?? r.category };
+    }),
+    truncated: (found!.results ?? []).length > QA_REPORT_MAX_FINDINGS,
+  });
+});
+
 reportRoutes.get('/:type', async (c) => {
   const user = mustUser(c.get('user'));
   const type = z.enum(REPORT_TYPES).parse(c.req.param('type'));

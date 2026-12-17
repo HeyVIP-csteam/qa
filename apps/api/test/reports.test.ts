@@ -140,4 +140,37 @@ describe('QA reports', () => {
     const viewer = await loginAs('viewer');
     expect((await req(viewer.cookie, '/api/reports/exports', { method: 'POST', json: { type: 'daily', format: 'pdf', from: '2026-10-01', to: '2026-10-31' } })).status).toBe(403);
   });
+
+  it('QA mistake report: only confirmed findings are mistakes; rejected are listed; team type comes with the team', async () => {
+    const m = await loginAs('qa_manager');
+    await env.DB.prepare(`UPDATE teams SET team_type = 'outsource' WHERE id = 'team-rpa'`).run();
+    const fs = (await env.DB.prepare(`SELECT f.id FROM qa_findings f WHERE f.session_id IN ('rp-1','rp-2') ORDER BY f.session_id`).all<{ id: string }>()).results;
+    expect(fs.length).toBeGreaterThanOrEqual(2);
+    const rev = (id: string, fid: string, decision: string, at: string, comment: string | null = null) =>
+      env.DB.prepare(`INSERT INTO qa_reviews (id, finding_id, session_id, reviewer_id, decision, comment, created_at) VALUES (?1, ?2, (SELECT session_id FROM qa_findings WHERE id = ?2), ?3, ?4, ?5, ?6)`).bind(
+        id, fid, m.id, decision, comment, at,
+      );
+    await env.DB.batch([
+      rev('qr-1', fs[0]!.id, 'confirmed', '2026-10-20T01:00:00.000Z'),
+      // Confirmed, then rejected: the latest decision counts.
+      rev('qr-2', fs[1]!.id, 'confirmed', '2026-10-20T01:00:00.000Z'),
+      rev('qr-3', fs[1]!.id, 'rejected', '2026-10-20T02:00:00.000Z', 'Agent asked in Urdu'),
+    ]);
+    const r = (await (await req(m.cookie, `/api/reports/qa-report?${R}`)).json()) as {
+      findings: { id: string; decision: string; comment: string | null; reviewer: string; title: string }[];
+      teams: { id: string; teamType: string | null }[];
+      chats: { agentId: string; n: number }[];
+      pending: { agentId: string; n: number }[];
+      prev: { from: string; to: string };
+    };
+    expect(r.findings.map((f) => [f.id, f.decision]).sort()).toEqual([[fs[0]!.id, 'confirmed'], [fs[1]!.id, 'rejected']].sort());
+    expect(r.findings.find((f) => f.decision === 'rejected')?.comment).toBe('Agent asked in Urdu');
+    expect(r.findings[0]!.title).toMatch(/^Title SOP-R-/);
+    expect(r.teams.find((t) => t.id === 'team-rpa')?.teamType).toBe('outsource');
+    expect(r.chats.filter((c) => c.agentId === 'agent-rpa').reduce((a, c) => a + c.n, 0)).toBe(3);
+    expect(r.pending.find((p) => p.agentId === 'agent-rpa')?.n).toBeGreaterThan(0);
+    expect(r.prev).toEqual({ from: '2026-08-31', to: '2026-09-30' });
+    const viewer = await loginAs('viewer');
+    expect((await req(viewer.cookie, `/api/reports/qa-report?${R}`)).status).toBe(403);
+  });
 });

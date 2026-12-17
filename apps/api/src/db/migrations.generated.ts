@@ -612,5 +612,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "INSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules\n WHERE status != 'retired' AND (rule_code = 'SOP-F2-001' OR lower(title) LIKE 'warnings in order%' OR title = 'Do not close the chat too early')\nHAVING COUNT(*) > 0",
       "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
     ]
+  },
+  {
+    "name": "0076_team_type.sql",
+    "queries": [
+      "-- Each team is Internal (own staff) or Outsource (partner company). Set per team in Agents & Teams;\n-- QA reports, the Dashboard and the mistake notifications are split by it.\nALTER TABLE teams ADD COLUMN team_type TEXT CHECK (team_type IN ('internal', 'outsource'))"
+    ]
   }
 ];

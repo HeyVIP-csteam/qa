@@ -18,6 +18,7 @@ import { Monitoring } from './pages/monitoring/Monitoring';
 import { SopDocument } from './pages/sop/SopDocument';
 import { SopList } from './pages/sop/SopList';
 import { Reports } from './pages/reports/Reports';
+import { QaReportBuilder } from './pages/reports/QaReportBuilder';
 import { Permissions } from './pages/admin/Permissions';
 import { Settings } from './pages/admin/Settings';
 import { Usage } from './pages/admin/Usage';
@@ -55,6 +56,7 @@ const router = createBrowserRouter([
       { path: 'sop', element: guard(['sop.manage_documents', 'sop.manage_rules', 'sop.approve_rules'], <SopList />) },
       { path: 'sop/:docId', element: guard(['sop.manage_documents', 'sop.manage_rules', 'sop.approve_rules'], <SopDocument />) },
       { path: 'reports', element: guard(['reports.view'], <Reports />) },
+      { path: 'reports/qa-report', element: guard(['chats.view'], <QaReportBuilder />) },
       { path: 'agents', element: guard(['agents.manage', 'chats.view', 'dashboard.view'], <Agents />) },
       { path: 'admin/users', element: guard(['users.manage'], <Users />) },
       { path: 'admin/permissions', element: guard(['permissions.manage'], <Permissions />) },
