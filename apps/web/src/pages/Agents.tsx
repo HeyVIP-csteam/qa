@@ -362,6 +362,7 @@ export function Agents() {
                 <th className="px-4 py-3 font-medium">Type</th>
                 <th className="px-4 py-3 font-medium">Currency</th>
                 <th className="px-4 py-3 font-medium">Team</th>
+                <th className="px-4 py-3 font-medium" title="Set per team: mistakes of Internal and Outsource teams go to different groups and Sheets">Internal / Outsource</th>
                 <th className="px-4 py-3 font-medium">Supervisor</th>
                 <th className="px-4 py-3 font-medium">Last active</th>
                 <th className="px-4 py-3 font-medium">Status</th>
@@ -400,6 +401,32 @@ export function Agents() {
                   </td>
                   <td className="px-4 py-2.5">{a.workspace ?? '—'}</td>
                   <td className="px-4 py-2.5">{a.teamName ?? '—'}</td>
+                  <td className="px-4 py-2">
+                    {(() => {
+                      const team = teams.find((t) => t.id === a.teamId);
+                      if (!team || a.kind === 'bot') return <span className="text-slate-400">—</span>;
+                      return manage ? (
+                        <select
+                          className={cn(
+                            'h-8 rounded-md border px-1.5 text-sm',
+                            team.teamType ? 'border-slate-300 bg-white text-slate-800' : 'border-amber-300 bg-amber-50 text-amber-800',
+                          )}
+                          value={team.teamType ?? ''}
+                          onChange={(e) => void setTeamType(team, (e.target.value || null) as Team['teamType'])}
+                          aria-label={`Internal or Outsource: team ${team.name}`}
+                          title={`Set for the whole team ${team.name}`}
+                        >
+                          <option value="">Not set</option>
+                          <option value="internal">Internal</option>
+                          <option value="outsource">Outsource</option>
+                        </select>
+                      ) : team.teamType ? (
+                        <Badge tone={team.teamType === 'internal' ? 'blue' : 'slate'}>{team.teamType === 'internal' ? 'Internal' : 'Outsource'}</Badge>
+                      ) : (
+                        <span className="text-amber-700">Not set</span>
+                      );
+                    })()}
+                  </td>
                   <td className="px-4 py-2.5">{a.supervisorName ?? '—'}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap">
                     {a.kind === 'bot' ? '—' : a.online === 1 ? <span className="font-medium text-emerald-600">● On duty</span> : lastActiveText(a.lastActive)}
@@ -423,7 +450,7 @@ export function Agents() {
               ))}
               {agents.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
                     No agents found. Agents are also created automatically when chats are imported.
                   </td>
                 </tr>
