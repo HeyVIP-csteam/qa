@@ -399,7 +399,7 @@ reportRoutes.get('/qa-report', requirePermission('chats.view'), async (c) => {
     }
   const inList = (n: number) => Array.from({ length: n }, (_, i) => `?${i + 1}`).join(',');
   const agents = agentIds.size
-    ? (await db.prepare(`SELECT id, name, agent_code AS code FROM agents WHERE id IN (${inList(agentIds.size)})`).bind(...agentIds).all()).results
+    ? (await db.prepare(`SELECT id, COALESCE(NULLIF(real_name, ''), name) AS name, name AS icxName, agent_code AS code FROM agents WHERE id IN (${inList(agentIds.size)})`).bind(...agentIds).all()).results
     : [];
   const teams = teamIds.size
     ? (

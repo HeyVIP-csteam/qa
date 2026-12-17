@@ -10,6 +10,8 @@ interface Agent {
   id: string;
   agentCode: string;
   name: string;
+  /** Real name as in the team's own records (Google Sheet "CS Name"). */
+  realName: string | null;
   email: string | null;
   kind: 'agent' | 'bot';
   teamId: string | null;
@@ -121,6 +123,19 @@ export function Agents() {
       await load();
     } catch (e) {
       setError(errorMessage(e));
+    }
+  }
+
+  async function setRealName(a: Agent, value: string) {
+    const realName = value.trim() || null;
+    if (realName === (a.realName || null)) return true;
+    try {
+      await api(`/agents/${a.id}`, { method: 'PATCH', json: { realName } });
+      setAgents((list) => list.map((x) => (x.id === a.id ? { ...x, realName } : x)));
+      return true;
+    } catch (e) {
+      setError(errorMessage(e));
+      return false;
     }
   }
 
@@ -355,6 +370,7 @@ export function Agents() {
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Name</th>
+                <th className="px-4 py-3 font-medium" title="The agent's real name as in your own records (Google Sheet CS Name)">Real name</th>
                 <th className="px-4 py-3 font-medium">Email</th>
                 <th className="px-4 py-3 font-medium">Type</th>
                 <th className="px-4 py-3 font-medium">Currency</th>
@@ -370,6 +386,13 @@ export function Agents() {
                 <tr key={a.id} className={a.status === 'inactive' ? 'text-slate-400' : ''}>
                   <td className="px-4 py-2.5 font-medium" title={`Agent ID: ${a.agentCode}`}>
                     {a.name}
+                  </td>
+                  <td className="px-4 py-2">
+                    {manage && a.kind !== 'bot' ? (
+                      <RealNameInput agent={a} onSave={(v) => setRealName(a, v)} />
+                    ) : (
+                      <span className="text-slate-600">{a.realName || '—'}</span>
+                    )}
                   </td>
                   <td className="px-4 py-2.5 text-slate-600">{a.email ?? '—'}</td>
                   <td className="px-4 py-2.5">
@@ -417,7 +440,7 @@ export function Agents() {
               ))}
               {agents.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
                     No agents found. Agents are also created automatically when chats are imported.
                   </td>
                 </tr>
@@ -632,5 +655,41 @@ function TeamForm({ team, people, onClose, onSaved }: { team: Team | null; peopl
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** Real name, edited in place: saved when the field is left or Enter is pressed. */
+function RealNameInput({ agent, onSave }: { agent: Agent; onSave: (v: string) => Promise<boolean> }) {
+  const [v, setV] = useState(agent.realName ?? '');
+  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  useEffect(() => setV(agent.realName ?? ''), [agent.realName]);
+  const save = async () => {
+    if (v.trim() === (agent.realName ?? '')) return;
+    setState('saving');
+    const ok = await onSave(v);
+    setState(ok ? 'saved' : 'idle');
+    if (ok) setTimeout(() => setState('idle'), 1500);
+  };
+  return (
+    <div className="flex items-center gap-1.5">
+      <input
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          if (e.key === 'Escape') setV(agent.realName ?? '');
+        }}
+        maxLength={100}
+        placeholder="Add real name"
+        aria-label={`Real name of ${agent.name}`}
+        className={cn(
+          'h-8 w-44 rounded-md border px-2 text-sm placeholder:text-slate-400',
+          v ? 'border-slate-300 bg-white' : 'border-dashed border-slate-300 bg-slate-50',
+        )}
+      />
+      {state === 'saving' && <span className="text-xs text-slate-400">Saving…</span>}
+      {state === 'saved' && <span className="text-xs text-emerald-600">Saved</span>}
+    </div>
   );
 }

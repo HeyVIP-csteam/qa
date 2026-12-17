@@ -169,11 +169,11 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
   if (q.kind) add('a.kind = ?', q.kind);
   if (q.q) {
     args.push(`%${q.q}%`);
-    where.push(`(a.name LIKE ?${args.length} OR a.agent_code LIKE ?${args.length} OR a.email LIKE ?${args.length})`);
+    where.push(`(a.name LIKE ?${args.length} OR a.agent_code LIKE ?${args.length} OR a.email LIKE ?${args.length} OR a.real_name LIKE ?${args.length})`);
   }
 
   const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.agent_code AS agentCode, a.name, a.email, a.kind, a.team_id AS teamId, t.name AS teamName, t.workspace,
+    `SELECT a.id, a.agent_code AS agentCode, a.name, a.real_name AS realName, a.email, a.kind, a.team_id AS teamId, t.name AS teamName, t.workspace,
             a.icx_online AS online, a.icx_last_active AS lastActive,
             a.supervisor_user_id AS supervisorUserId, s.name AS supervisorName, a.status
        FROM agents a
@@ -196,6 +196,8 @@ const agentInput = z.object({
   teamId: z.string().min(1).max(64).nullable().optional(),
   supervisorUserId: z.string().min(1).max(64).nullable().optional(),
   status: z.enum(['active', 'inactive']).optional(),
+  /** Real name as in the team's own records (Google Sheet "CS Name"); empty = not set. */
+  realName: z.string().trim().max(100).nullable().optional(),
 });
 
 async function assertTeam(db: D1Database, teamId: string | null | undefined) {
@@ -223,16 +225,16 @@ orgRoutes.patch('/agents/:id', requirePermission('agents.manage'), async (c) => 
   const id = c.req.param('id');
   // The Agent ID from the source system links imported chats; it cannot be changed here.
   const input = await body(c, agentInput.omit({ agentCode: true }).partial());
-  const a = await c.env.DB.prepare(`SELECT name, team_id, supervisor_user_id, status, kind FROM agents WHERE id = ?1`)
+  const a = await c.env.DB.prepare(`SELECT name, team_id, supervisor_user_id, status, kind, real_name FROM agents WHERE id = ?1`)
     .bind(id)
-    .first<{ name: string; team_id: string | null; supervisor_user_id: string | null; status: string; kind: string }>();
+    .first<{ name: string; team_id: string | null; supervisor_user_id: string | null; status: string; kind: string; real_name: string | null }>();
   if (!a) throw new HttpError(404, 'AGENT_NOT_FOUND');
   await assertTeam(c.env.DB, input.teamId);
   await assertLeader(c.env.DB, input.supervisorUserId);
   const newTeamId = input.teamId === undefined ? a.team_id : input.teamId;
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE agents SET name = ?2, team_id = ?3, supervisor_user_id = ?4, status = ?5, updated_at = ?6, kind = ?7 WHERE id = ?1`,
+      `UPDATE agents SET name = ?2, team_id = ?3, supervisor_user_id = ?4, status = ?5, updated_at = ?6, kind = ?7, real_name = ?8 WHERE id = ?1`,
     ).bind(
       id,
       input.name ?? a.name,
@@ -241,6 +243,7 @@ orgRoutes.patch('/agents/:id', requirePermission('agents.manage'), async (c) => 
       input.status ?? a.status,
       nowIso(),
       input.kind ?? a.kind,
+      input.realName === undefined ? a.real_name : input.realName || null,
     ),
     // Past results stay with the team at the time; only results without a team get the new one.
     c.env.DB.prepare(`UPDATE chat_sessions SET team_id = ?2 WHERE agent_id = ?1 AND team_id IS NULL`).bind(id, newTeamId),

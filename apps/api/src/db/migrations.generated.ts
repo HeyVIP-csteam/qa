@@ -618,5 +618,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Each team is Internal (own staff) or Outsource (partner company). Set per team in Agents & Teams;\n-- QA reports, the Dashboard and the mistake notifications are split by it.\nALTER TABLE teams ADD COLUMN team_type TEXT CHECK (team_type IN ('internal', 'outsource'))"
     ]
+  },
+  {
+    "name": "0077_agent_real_name.sql",
+    "queries": [
+      "-- The agent's real name as the team's own records use it (Google Sheet \"CS Name\"), set by hand in Agents & Teams.\n-- ICX shows a display name (\"Arna\", \"Aishu\"); mistake notifications and the Sheet use the real name when it is set.\nALTER TABLE agents ADD COLUMN real_name TEXT"
+    ]
   }
 ];
