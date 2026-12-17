@@ -138,6 +138,7 @@ describe('rule settings from the Excel template', () => {
     expect(ruleFromHint({ check: 'something else' }).ruleType).toBeUndefined();
     expect(ruleFromHint({ check: 'Steps in order', words1: 'please wait', words2: 'thank you for waiting' }).definition).toEqual({
       steps: [{ label: 'Step 1', phrases: ['please wait'] }, { label: 'Step 2', phrases: ['thank you for waiting'] }],
+      lastAloneOk: false,
     });
     expect(ruleFromHint({ check: 'Steps in order', words1: 'first warning > second warning; 2nd warning > third warning' }).definition).toEqual({
       steps: [
@@ -145,6 +146,7 @@ describe('rule settings from the Excel template', () => {
         { label: 'Step 2', phrases: ['second warning', '2nd warning'] },
         { label: 'Step 3', phrases: ['third warning'] },
       ],
+      lastAloneOk: false,
     });
   });
 });
