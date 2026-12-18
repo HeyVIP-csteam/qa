@@ -147,11 +147,11 @@ export function Notifications() {
 
   return (
     <div className="flex h-full min-h-0">
-      <nav className="w-64 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Notification settings">
-        <div className="px-2 pb-1 text-xs font-semibold text-slate-500">TG &amp; GSheet</div>
+      <nav className="relative w-56 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3 xl:w-64" aria-label="Notification settings">
+        <div className="px-2 pb-1 text-xs font-medium text-slate-400">TG &amp; GSheet</div>
         {items.map((it) => (
           <div key={it.key}>
-            {it.group && <div className="px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{it.group}</div>}
+            {it.group && <div className="px-2 pb-1 pt-3 text-xs font-medium text-slate-400">{it.group}</div>}
             <button
               type="button"
               onClick={() => go(it.key)}
@@ -173,8 +173,8 @@ export function Notifications() {
         ))}
       </nav>
 
-      <div className="min-w-0 flex-1 overflow-y-auto p-8">
-        <div className={cn('space-y-5', current.key === 'buttons' ? 'max-w-6xl' : 'max-w-3xl')}>
+      <div className="relative min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 xl:p-8">
+        <div className="mx-auto max-w-[1400px] space-y-5">
           <PageHeader title={current.title} description={DESCRIPTIONS[current.key]} />
           {error && <Alert>{error}</Alert>}
           {current.key === 'switch' && (
@@ -280,7 +280,7 @@ function TelegramCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void
   return (
     <section className={card}>
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-900">Telegram bot</h2>
+        <h2 className="text-base font-semibold text-slate-900">Telegram bot</h2>
         {d.telegram.set ? <Badge tone="green">@{d.telegram.bot}</Badge> : <Badge tone="amber">Not set</Badge>}
       </div>
       <Field
@@ -328,7 +328,7 @@ function TelegramCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void
               <RefreshCw className="size-4" /> Find groups and topics
             </Button>
             <Button
-              variant="ghost"
+              variant="danger"
               onClick={async () => {
                 await api('/notify/telegram', { method: 'DELETE' });
                 await onChanged();
@@ -339,36 +339,48 @@ function TelegramCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void
           </>
         )}
       </div>
-      {found && (
-        <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-          {found.webhook ? (
-            <p>
-              This bot is used by another system (it has a webhook), so it cannot list its groups here. Type the group IDs yourself, or use a bot only for QA.
-            </p>
-          ) : found.chats.length === 0 ? (
-            <p>No groups seen yet. Add the bot to the groups, write a message in each brand topic, then press again.</p>
-          ) : (
-            <ul className="space-y-2">
-              {found.chats.map((c) => (
-                <li key={c.chatId}>
-                  <div className="font-medium">
-                    {c.title} · <CopyText text={c.chatId} />
-                  </div>
-                  {c.topics.length > 0 && (
-                    <ul className="ml-3 mt-1 space-y-0.5">
-                      {c.topics.map((t) => (
-                        <li key={t.threadId}>
-                          Topic {t.name || '(name not seen)'} · <CopyText text={t.threadId} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      {found &&
+        (found.webhook ? (
+          <Alert tone="info">This bot is used by another system (it has a webhook), so it cannot list its groups here. Type the group IDs yourself, or use a bot only for QA.</Alert>
+        ) : found.chats.length === 0 ? (
+          <Alert tone="info">No groups seen yet. Add the bot to the groups, write a message in each brand topic, then press again.</Alert>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr>
+                  <th className="px-3 py-2">Group</th>
+                  <th className="px-3 py-2">Group ID</th>
+                  <th className="px-3 py-2">Topics (ID)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {found.chats.map((c) => (
+                  <tr key={c.chatId} className="align-top">
+                    <td className="px-3 py-2.5 font-medium text-slate-900">{c.title}</td>
+                    <td className="px-3 py-2.5">
+                      <CopyText text={c.chatId} />
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {c.topics.length === 0 ? (
+                        <span className="text-xs text-slate-400">No topics seen</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {c.topics.map((t) => (
+                            <span key={t.threadId} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 py-0.5 pl-2 pr-1 text-xs text-slate-600">
+                              {t.name || 'Topic'}
+                              <CopyText text={t.threadId} />
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
     </section>
   );
 }
@@ -397,7 +409,7 @@ function GoogleCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> 
   return (
     <section className={card}>
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-900">Google Sheet access</h2>
+        <h2 className="text-base font-semibold text-slate-900">Google Sheet access</h2>
         {d.google.set ? <Badge tone="green">Key saved</Badge> : <Badge tone="amber">Not set</Badge>}
       </div>
       {d.google.email && (
@@ -440,7 +452,7 @@ function GoogleCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> 
       {err && <Alert>{err}</Alert>}
       {d.google.set && (
         <Button
-          variant="ghost"
+          variant="danger"
           onClick={async () => {
             await api('/notify/google', { method: 'DELETE' });
             await onChanged();
@@ -535,7 +547,6 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
                 {b}
               </span>
               <Input
-                className="h-8"
                 inputMode="numeric"
                 value={topics[b] ?? ''}
                 onChange={(e) =>
@@ -551,7 +562,7 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <Input className="h-8" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Another brand name" />
+          <Input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Another brand name" />
           <Button
             variant="ghost"
             disabled={!extra.trim()}
@@ -574,11 +585,11 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
         <div className="space-y-1.5">
           {sheets.map((x, i) => (
             <div key={i} className="flex items-center gap-2">
-              <Input className="h-8 w-20" inputMode="numeric" value={x.year} aria-label="Year" onChange={(e) => setSheets(sheets.map((y, j) => (j === i ? { ...y, year: e.target.value.replace(/\D/g, '').slice(0, 4) } : y)))} />
-              <Input className="h-8" value={x.link} aria-label={`Sheet link ${x.year}`} placeholder="https://docs.google.com/spreadsheets/d/…" onChange={(e) => setSheets(sheets.map((y, j) => (j === i ? { ...y, link: e.target.value } : y)))} />
-              <button type="button" className="text-slate-400 hover:text-red-600" aria-label={`Remove ${x.year}`} onClick={() => setSheets(sheets.filter((_, j) => j !== i))}>
+              <Input className="w-20" inputMode="numeric" value={x.year} aria-label="Year" onChange={(e) => setSheets(sheets.map((y, j) => (j === i ? { ...y, year: e.target.value.replace(/\D/g, '').slice(0, 4) } : y)))} />
+              <Input value={x.link} aria-label={`Sheet link ${x.year}`} placeholder="https://docs.google.com/spreadsheets/d/…" onChange={(e) => setSheets(sheets.map((y, j) => (j === i ? { ...y, link: e.target.value } : y)))} />
+              <Button variant="danger" className="px-2.5" aria-label={`Remove ${x.year}`} onClick={() => setSheets(sheets.filter((_, j) => j !== i))}>
                 <Trash2 className="size-4" />
-              </button>
+              </Button>
             </div>
           ))}
           <Button
@@ -763,11 +774,11 @@ function SubjectsCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void
   return (
     <section className={card}>
       <div>
-        <h2 className="text-sm font-semibold text-slate-900">Sheet “Subject” of each rule</h2>
+        <h2 className="text-base font-semibold text-slate-900">Sheet “Subject” of each rule</h2>
         <p className="text-xs text-slate-500">The Subject column of the Sheet (its dropdown list). Rules you do not set use the suggestion.</p>
       </div>
       {err && <Alert>{err}</Alert>}
-      <div className="max-h-[28rem] overflow-y-auto rounded-lg border border-slate-200">
+      <div className="relative max-h-[28rem] overflow-y-auto rounded-lg border border-slate-200">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-slate-50 text-left text-xs text-slate-500">
             <tr>
@@ -784,7 +795,7 @@ function SubjectsCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void
                 </td>
                 <td className="px-3 py-1.5">
                   <select
-                    className="h-8 w-full rounded-md border border-slate-300 bg-white px-1.5 text-sm"
+                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
                     value={r.subject ?? ''}
                     aria-label={`Subject of ${r.title}`}
                     onChange={async (e) => {
@@ -829,7 +840,7 @@ function RecentCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> 
   return (
     <section className={card}>
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-900">Latest notifications</h2>
+        <h2 className="text-base font-semibold text-slate-900">Latest notifications</h2>
         <Button variant="ghost" onClick={onChanged}>
           <RefreshCw className="size-4" /> Refresh
         </Button>

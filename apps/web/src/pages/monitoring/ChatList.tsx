@@ -270,7 +270,7 @@ export function ChatList({
           )}
         </div>
       )}
-      <ul className="flex-1 divide-y divide-slate-100 overflow-y-auto">
+      <ul className="relative flex-1 divide-y divide-slate-100 overflow-y-auto">
         {error && <li className="p-4 text-sm text-red-700">{error}</li>}
         {!error && !loading && chats.length === 0 && <li className="p-6 text-center text-sm text-slate-500">No chats match these filters.{filters.from && <span className="mt-1 block">To see older chats, choose another date range.</span>}</li>}
         {chats.map((c) => (

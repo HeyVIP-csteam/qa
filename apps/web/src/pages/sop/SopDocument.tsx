@@ -153,7 +153,7 @@ export function SopDocument() {
           <label className="text-xs text-slate-500" htmlFor="ver">
             Version
           </label>
-          <select id="ver" value={versionId ?? ''} onChange={(e) => setVersionId(e.target.value)} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-sm">
+          <select id="ver" value={versionId ?? ''} onChange={(e) => setVersionId(e.target.value)} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm">
             {data.versions.map((v) => (
               <option key={v.id} value={v.id}>
                 v{v.versionNo} · {v.status === 'active' ? 'live' : v.status === 'draft' ? 'not active yet' : 'old'} · {v.fileName}
@@ -210,10 +210,10 @@ export function SopDocument() {
             </label>
             <div className="relative ml-auto">
               <Search className="pointer-events-none absolute left-2 top-2 size-4 text-slate-400" aria-hidden />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the SOP" aria-label="Search the SOP" className="h-8 w-60 rounded-md border border-slate-300 pl-7 pr-2 text-sm" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the SOP" aria-label="Search the SOP" className="h-9 w-60 rounded-lg border border-slate-300 bg-white pl-7 pr-2 text-sm" />
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto px-6 py-4">
+          <div className="relative flex-1 overflow-y-auto px-6 py-4">
             {!text && <p className="text-sm text-slate-500">Loading the text…</p>}
             {text && shown.length === 0 && <p className="text-sm text-slate-500">Nothing to show. Untick “Only sentences that look like rules” to see the whole document.</p>}
             <ol className="space-y-1.5">
@@ -261,8 +261,8 @@ export function SopDocument() {
         </section>
 
         {/* Rules of this version */}
-        <aside className="w-96 shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-4" aria-label="Rules">
-          <h2 className="text-sm font-semibold">Rules in {label}</h2>
+        <aside className="relative w-96 shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-4" aria-label="Rules">
+          <h2 className="text-base font-semibold text-slate-900">Rules in {label}</h2>
           <p className="mb-3 text-xs text-slate-500">
             {rules.filter((r) => r.status === 'approved').length} in effect{version?.status !== 'active' ? ' once this version is live' : ''} ·{' '}
             {rules.filter((r) => r.status === 'draft').length} waiting for approval · {rules.filter((r) => r.status === 'candidate').length} candidates

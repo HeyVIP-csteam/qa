@@ -61,7 +61,7 @@ export function SopList() {
   }, [load]);
 
   return (
-    <div className="space-y-6 p-8">
+    <div className="space-y-6 p-4 sm:p-6 xl:p-8">
       <PageHeader
         title="SOP Management"
         description="Upload SOP documents, turn their sentences into checkable rules, and approve them. Every rule quotes the SOP sentence it comes from."

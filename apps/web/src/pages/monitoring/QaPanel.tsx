@@ -56,7 +56,7 @@ export function QaPanel({
   const [jumpedId, setJumpedId] = useState<string | null>(null);
 
   return (
-    <aside className="flex w-96 shrink-0 flex-col overflow-y-auto border-l border-slate-200 bg-white" aria-label="QA detection">
+    <aside className="relative flex w-96 shrink-0 flex-col overflow-y-auto border-l border-slate-200 bg-white" aria-label="QA detection">
       {/* AI result */}
       <section className="space-y-3 border-b border-slate-200 p-4">
         <SourceLabel icon={<Bot className="size-3.5" />} text="QA result (rule check)" />

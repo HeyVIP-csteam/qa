@@ -84,7 +84,7 @@ export function Users() {
   };
 
   return (
-    <div className="space-y-6 p-8">
+    <div className="space-y-6 p-4 sm:p-6 xl:p-8">
       <PageHeader
         title="Users & Roles"
         description="Create accounts, assign roles and teams, and send activation or password reset links."
@@ -98,7 +98,7 @@ export function Users() {
 
       {requests.length > 0 && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-          <h2 className="text-sm font-semibold text-amber-900">Password reset requests</h2>
+          <h2 className="text-base font-semibold text-amber-900">Password reset requests</h2>
           <ul className="mt-2 divide-y divide-amber-200">
             {requests.map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-4 py-2 text-sm">

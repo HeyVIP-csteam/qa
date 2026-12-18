@@ -40,7 +40,7 @@ export function AuditLogs() {
   useEffect(() => void load(), [load]);
 
   return (
-    <div className="space-y-6 p-8">
+    <div className="space-y-6 p-4 sm:p-6 xl:p-8">
       <PageHeader title="Activity logs" description="Every sign-in, user change, permission change and review action. Entries can never be edited or deleted." />
       <div className="max-w-xs">
         <Input placeholder="Filter by action, e.g. auth. or user." value={action} onChange={(e) => setAction(e.target.value)} />

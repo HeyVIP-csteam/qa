@@ -41,7 +41,7 @@ export function Account() {
         </div>
       </div>
       <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="text-sm font-semibold">Change password</h2>
+        <h2 className="text-base font-semibold text-slate-900">Change password</h2>
         <Field label="Current password">
           <Input type="password" autoComplete="current-password" value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} />
         </Field>

@@ -33,7 +33,7 @@ function Section({ title, description, children }: { title: string; description:
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
       <div>
-        <h2 className="text-sm font-semibold">{title}</h2>
+        <h2 className="text-base font-semibold text-slate-900">{title}</h2>
         <p className="text-xs text-slate-500">{description}</p>
       </div>
       {children}
@@ -50,7 +50,7 @@ export function Settings({ embedded = false }: { embedded?: boolean } = {}) {
   }, []);
 
   return (
-    <div className="space-y-6 p-8">
+    <div className="space-y-6 p-4 sm:p-6 xl:p-8">
       {!embedded && <PageHeader title="Settings" description="Every change is recorded in the activity log." />}
       {error && <Alert>{error}</Alert>}
       {data && (

@@ -172,7 +172,7 @@ export function QaReportBuilder() {
 
   return (
     <div className="flex h-full min-h-0">
-      <aside className="w-72 shrink-0 space-y-5 overflow-y-auto border-r border-slate-200 bg-white p-5" aria-label="Report settings">
+      <aside className="relative w-72 shrink-0 space-y-5 overflow-y-auto border-r border-slate-200 bg-white p-5" aria-label="Report settings">
         <div>
           <Link to="/reports" className="text-xs text-brand-700 hover:underline">
             ‹ QA Reports

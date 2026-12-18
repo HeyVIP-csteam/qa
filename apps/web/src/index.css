@@ -10,9 +10,9 @@
   --color-brand-50: #eef3fd;
   --color-brand-100: #d9e4fa;
   --color-brand-300: #9db8ef;
-  --color-brand-500: #2f6be0;
-  --color-brand-600: #1e5bd8;
-  --color-brand-700: #1747ab;
+  --color-brand-500: #2f7bf5;
+  --color-brand-600: #1f6ae6;
+  --color-brand-700: #1753c2;
   /* Cool, slightly blue neutrals: ink, lines and the page canvas. */
   --color-slate-50: #f4f6f9;
   --color-slate-100: #eceff4;
@@ -88,55 +88,83 @@
 }
 
 /*
- * Dark theme. The neutral scale is mirrored, so every existing slate-* class works in both themes;
- * white surfaces and the few tinted status colours are remapped below.
+ * Dark theme: "QA Monitoring" night blue. Deep navy canvas with a soft blue glow, panels a shade
+ * lighter with a blue hairline, one electric-blue accent and a cyan-green for good states.
+ * The neutral scale is mirrored, so every existing slate-* class works in both themes.
  */
 .dark {
   color-scheme: dark;
-  --color-slate-50: #0b1220;
-  --color-slate-100: #172133;
-  --color-slate-200: #263247;
-  --color-slate-300: #374359;
-  --color-slate-400: #66748a;
-  --color-slate-500: #94a3b8;
-  --color-slate-600: #aeb9c9;
-  --color-slate-700: #cbd5e1;
-  --color-slate-800: #e2e8f0;
-  --color-slate-900: #f1f5f9;
-  --color-slate-950: #f8fafc;
-  --color-brand-50: #12284d;
-  --color-brand-100: #183463;
+  --color-slate-50: #061031;
+  --color-slate-100: #0d1d4a;
+  --color-slate-200: #1a3270;
+  --color-slate-300: #274590;
+  --color-slate-400: #5f78b4;
+  --color-slate-500: #8fa5d6;
+  --color-slate-600: #b0c2e8;
+  --color-slate-700: #cdd9f3;
+  --color-slate-800: #e2eafa;
+  --color-slate-900: #f2f6ff;
+  --color-slate-950: #ffffff;
+  --color-brand-50: #0f2b6e;
+  --color-brand-100: #15398c;
+  --color-brand-300: #2f6fe0;
+  --color-brand-500: #2f8bff;
+  --color-brand-600: #1f7aff;
+  --color-brand-700: #59a8ff;
+  --surface: #0a1a45;
+  --surface-2: #0c2058;
 
-  --chart-surface: #111a2b;
-  --chart-accent: #4f9bf0;
-  --chart-track: #1e3354;
-  --chart-ink: #e8edf5;
-  --chart-ink-2: #9aa6b8;
-  --chart-grid: #263247;
-  /* Ordinal severity ramp on dark: brightest = most severe (passes --ordinal on #111a2b). */
-  --sev-critical: #f87171;
-  --sev-major: #fb923c;
-  --sev-minor: #facc15;
-  --sev-ofi: #64748b;
+  --chart-surface: #0a1a45;
+  --chart-accent: #3d9bff;
+  --chart-track: #17306e;
+  --chart-ink: #eaf1ff;
+  --chart-ink-2: #9fb2dc;
+  --chart-grid: #1a3270;
+  --sev-critical: #ff6b81;
+  --sev-major: #ff9f43;
+  --sev-minor: #ffd43b;
+  --sev-ofi: #6b80b3;
 }
+.dark body {
+  background:
+    radial-gradient(1200px 600px at 60% -10%, rgb(31 122 255 / 0.22), transparent 60%),
+    radial-gradient(900px 500px at 0% 100%, rgb(34 211 238 / 0.08), transparent 60%),
+    #050d29;
+  background-attachment: fixed;
+}
+/* Panels are solid navy with a blue edge. */
+.dark .bg-slate-50 { background-color: #071539; }
+.dark .bg-white,
+.dark .hover\:bg-white:hover {
+  background-color: var(--surface);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 40%);
+}
+.dark .rounded-xl.border.bg-white { box-shadow: 0 0 0 1px rgb(47 139 255 / 0.06), 0 8px 30px rgb(2 8 30 / 0.55); }
+.dark aside.bg-white, .dark header.bg-white { background-color: rgb(7 19 56 / 0.92); background-image: none; backdrop-filter: blur(8px); }
+.dark .bg-slate-900 { background-color: #030920; }
+.dark .text-brand-700, .dark .text-brand-600 { color: #6cb6ff; }
+.dark .border-brand-300, .dark .border-brand-400 { border-color: #2f6fe0; }
+.dark .border-brand-500 { border-color: #3d9bff; box-shadow: 0 0 0 1px rgb(61 155 255 / 0.35), 0 0 18px rgb(31 122 255 / 0.35); }
+.dark .bg-brand-600 { background-image: linear-gradient(180deg, #3d95ff, #1f6fff); box-shadow: 0 0 18px rgb(31 122 255 / 0.45); }
+.dark .text-white { color: #ffffff; }
 
-.dark .bg-white { background-color: #111a2b; }
-.dark .hover\:bg-white:hover { background-color: #111a2b; }
-.dark .bg-slate-900 { background-color: #060b14; }
-.dark .text-brand-700, .dark .text-brand-600 { color: #8cbcf5; }
-.dark .border-brand-300, .dark .border-brand-400 { border-color: #2f5fa8; }
+.dark .bg-emerald-50 { background-color: rgb(34 229 160 / 0.13); }
+.dark .bg-emerald-100 { background-color: rgb(34 229 160 / 0.2); }
+.dark .bg-emerald-500 { background-color: #22e5a0; box-shadow: 0 0 10px rgb(34 229 160 / 0.6); }
+.dark .text-emerald-700, .dark .text-emerald-600, .dark .text-emerald-800 { color: #4ff0b8; }
+.dark .border-emerald-200, .dark .border-emerald-300 { border-color: rgb(34 229 160 / 0.35); }
+.dark .bg-red-50 { background-color: rgb(255 107 129 / 0.13); }
+.dark .text-red-700, .dark .text-red-600, .dark .text-red-800 { color: #ff8a9c; }
+.dark .border-red-200, .dark .border-red-300 { border-color: rgb(255 107 129 / 0.4); }
+.dark .bg-amber-50, .dark .bg-amber-50\/60 { background-color: rgb(255 196 61 / 0.12); }
+.dark .bg-amber-100 { background-color: rgb(255 196 61 / 0.2); }
+.dark .text-amber-700, .dark .text-amber-800, .dark .text-amber-900 { color: #ffd166; }
+.dark .border-amber-200 { border-color: rgb(255 196 61 / 0.35); }
+.dark .border-amber-400 { border-color: rgb(255 196 61 / 0.6); }
+.dark .bg-brand-50\/60 { background-color: rgb(31 122 255 / 0.16); }
 
-.dark .bg-emerald-50 { background-color: rgb(16 185 129 / 0.14); }
-.dark .text-emerald-700, .dark .text-emerald-600, .dark .text-emerald-800 { color: #6ee7b7; }
-.dark .bg-red-50 { background-color: rgb(239 68 68 / 0.14); }
-.dark .text-red-700, .dark .text-red-600, .dark .text-red-800 { color: #fca5a5; }
-.dark .border-red-200 { border-color: rgb(239 68 68 / 0.35); }
-.dark .bg-amber-50, .dark .bg-amber-50\/60 { background-color: rgb(245 158 11 / 0.13); }
-.dark .bg-amber-100 { background-color: rgb(245 158 11 / 0.22); }
-.dark .text-amber-800, .dark .text-amber-900 { color: #fcd34d; }
-.dark .border-amber-200 { border-color: rgb(245 158 11 / 0.35); }
-.dark .border-amber-400 { border-color: rgb(245 158 11 / 0.6); }
-.dark .bg-brand-50\/60 { background-color: rgb(37 87 230 / 0.16); }
+/* Light theme: white panels lift off the canvas with one soft shadow, the same everywhere. */
+.rounded-xl.border.bg-white { box-shadow: 0 1px 2px rgb(16 32 64 / 0.04), 0 2px 8px rgb(16 32 64 / 0.04); }
 
 /* Smooth switch between themes. */
 html.theme-ready body * { transition: background-color 0.15s, border-color 0.15s; }

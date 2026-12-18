@@ -197,7 +197,7 @@ export function Reports() {
 
   return (
     <div className="flex h-full min-h-0">
-      <nav className="w-60 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Report types">
+      <nav className="relative w-60 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Report types">
         <div className="px-2 pb-2 text-xs font-semibold text-slate-500">Reports</div>
         {can('chats.view') && (
           <Link
@@ -224,7 +224,7 @@ export function Reports() {
         ))}
       </nav>
 
-      <div className="min-w-0 flex-1 space-y-5 overflow-y-auto p-8">
+      <div className="relative min-w-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6 xl:p-8">
         <PageHeader
           title={data?.title ?? 'QA Reports'}
           description={DESCRIPTIONS[type]}

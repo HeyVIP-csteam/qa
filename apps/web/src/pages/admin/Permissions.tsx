@@ -67,7 +67,7 @@ export function Permissions() {
   };
 
   return (
-    <div className="space-y-6 p-8">
+    <div className="space-y-6 p-4 sm:p-6 xl:p-8">
       <PageHeader title="Role permissions" description="What each role can do. Changes are recorded in the activity log." />
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">

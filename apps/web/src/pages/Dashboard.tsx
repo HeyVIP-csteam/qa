@@ -131,7 +131,7 @@ function StatTile({
 function Card({ title, subtitle, children, className }: { title: string; subtitle?: string; children: ReactNode; className?: string }) {
   return (
     <section className={cn('rounded-xl border border-slate-200 bg-white p-5', className)}>
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <h2 className="text-base font-semibold text-slate-900">{title}</h2>
       {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
       <div className="mt-4">{children}</div>
     </section>
@@ -245,7 +245,7 @@ export function Dashboard() {
   const ticks = chartTrend.length > 14 ? Math.ceil(chartTrend.length / 8) - 1 : 0;
 
   return (
-    <div className="space-y-6 p-8">
+    <div className="space-y-6 p-4 sm:p-6 xl:p-8">
       <PageHeader
         title="Dashboard"
         description={`${singleDay ? longDay(range.from) : `${longDay(range.from)} – ${longDay(range.to)}`} · ${user?.role === 'team_leader' ? 'your team only' : workspace || (currencies.length === 1 ? currencies[0] : 'all currencies')} · dates in GMT+8`}

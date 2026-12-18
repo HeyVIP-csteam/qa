@@ -21,10 +21,10 @@ export function SettingsHub() {
   if (!current) return null;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-slate-200 bg-white px-8 pt-6">
-        <h1 className="text-xl font-semibold text-slate-900">Settings</h1>
+      <div className="border-b border-slate-200 bg-white px-4 pt-5 sm:px-6 xl:px-8 xl:pt-6">
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Settings</h1>
         <p className="mt-0.5 text-sm text-slate-500">Every change is recorded in the activity log.</p>
-        <nav className="-mb-px mt-4 flex gap-1" aria-label="Settings sections">
+        <nav className="-mb-px mt-4 flex gap-1 overflow-x-auto" aria-label="Settings sections">
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -32,7 +32,7 @@ export function SettingsHub() {
               onClick={() => setParams({ tab: t.key }, { replace: true })}
               aria-current={t.key === current.key ? 'page' : undefined}
               className={cn(
-                'flex items-center gap-2 rounded-t-lg border border-b-0 px-4 py-2 text-sm font-medium transition-colors',
+                'flex shrink-0 items-center gap-2 rounded-t-lg border border-b-0 px-4 py-2 text-sm font-medium transition-colors',
                 t.key === current.key ? 'border-slate-200 bg-slate-50 text-brand-700 shadow-[inset_0_2px_0_0] shadow-brand-600' : 'border-transparent text-slate-600 hover:text-slate-900',
               )}
             >
@@ -42,7 +42,7 @@ export function SettingsHub() {
           ))}
         </nav>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50">
+      <div className="relative min-h-0 flex-1 overflow-y-auto bg-slate-50">
         {current.key === 'general' && <Settings embedded />}
         {current.key === 'icx' && <IcxConnection />}
         {current.key === 'notifications' && <Notifications />}

@@ -274,7 +274,7 @@ export function RuleEditor({
                   {new Set(test.hits.map((h) => h.chat.id)).size} of {test.chats} recent chats would get a finding ({test.hits.length} in total).
                   {test.chats === 0 && ' No chats have been read yet.'}
                 </p>
-                <ul className="max-h-60 divide-y divide-slate-100 overflow-y-auto">
+                <ul className="relative max-h-60 divide-y divide-slate-100 overflow-y-auto">
                   {test.hits.slice(0, 30).map((h, i) => (
                     <li key={i} className="py-1.5 text-xs">
                       <Link to={`/monitoring/${h.chat.id}?seq=${h.seq}`} target="_blank" className="font-medium text-brand-700 hover:underline">

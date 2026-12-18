@@ -49,12 +49,13 @@ export function Button({
       disabled={props.disabled || working}
       aria-busy={working || undefined}
       className={cn(
-        'inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium transition-colors disabled:cursor-not-allowed',
+        'inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium transition-colors disabled:cursor-not-allowed',
         !working && !done && 'disabled:opacity-50',
         !working && !done && variant === 'primary' && 'bg-brand-600 text-white hover:bg-brand-700',
         !working && !done && variant === 'secondary' && 'border border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50',
-        !working && !done && variant === 'danger' && 'border border-red-300 bg-white text-red-700 hover:bg-red-50',
-        !working && !done && variant === 'ghost' && 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+        !working && !done && variant === 'danger' && 'border border-red-200 bg-white text-red-700 hover:border-red-300 hover:bg-red-50',
+        !working && !done && // Quiet, but still clearly a button: same height and outline as the others.
+        !working && !done && variant === 'ghost' && 'border border-slate-200 bg-transparent text-slate-700 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900',
         working && 'border border-red-300 bg-red-50 text-red-700',
         done && 'border border-brand-300 bg-brand-50 text-brand-700',
         className,

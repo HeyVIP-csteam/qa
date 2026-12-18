@@ -25,7 +25,7 @@ export function SystemStatus() {
 
   return (
     <div className="max-w-xl p-8">
-      <h1 className="text-xl font-semibold tracking-tight">System status</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-slate-900">System status</h1>
       <div className="mt-6 rounded-xl border border-slate-200 bg-white px-5">
         {error && <Row label="API" ok={false} value={`Unreachable (${error})`} />}
         {!health && !error && <p className="py-4 text-sm text-slate-500">Checking…</p>}

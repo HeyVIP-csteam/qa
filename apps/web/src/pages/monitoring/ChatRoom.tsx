@@ -193,7 +193,7 @@ export function ChatRoom({
         {can('chats.translate') && <TranslateBar chatId={chat.id} state={tr} setState={setTr} />}
       </header>
 
-      <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
+      <div ref={listRef} className="relative flex-1 space-y-2 overflow-y-auto px-5 py-4">
         {chat.archived && (
           <p className="flex items-center gap-2 rounded-md bg-white p-3 text-sm text-slate-600">
             <Info className="size-4" aria-hidden /> This chat was archived; its messages are no longer kept in the database.

@@ -104,7 +104,7 @@ export function AppShell() {
   );
 
   return (
-    <div className="flex h-screen">
+    <div className="flex h-screen overflow-hidden">
       {/* Wide screens (1280 px and more): the full menu is always shown. */}
       <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white xl:flex">{sidebar}</aside>
       {/* Narrower screens: the menu is folded away and opens from the ☰ button. */}
@@ -132,7 +132,7 @@ export function AppShell() {
           }
         />
         <UsageBanner />
-        <main className="flex-1 overflow-y-auto">
+        <main className="relative min-h-0 flex-1 overflow-y-auto">
           <Outlet />
         </main>
         <ReadingPopup />

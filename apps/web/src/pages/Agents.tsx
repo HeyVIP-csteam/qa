@@ -155,7 +155,7 @@ export function Agents() {
   }, [manage]);
 
   return (
-    <div className="space-y-8 p-8">
+    <div className="space-y-6 p-4 sm:p-6 xl:p-8">
       <PageHeader
         title="Agents & Teams"
         description="The customer-service agents whose chats are quality-checked. Each agent’s QA results are in QA Reports → Agent performance."
@@ -398,7 +398,7 @@ export function Agents() {
                         <Button variant="ghost" onClick={() => setEditAgent(a)} title="Edit" aria-label={`Edit ${a.name}`}>
                           <Pencil className="size-4" />
                         </Button>
-                        <Button variant="ghost" className="hover:text-red-600" onClick={() => void deleteAgent(a)} title="Delete" aria-label={`Delete ${a.name}`}>
+                        <Button variant="danger" onClick={() => void deleteAgent(a)} title="Delete" aria-label={`Delete ${a.name}`}>
                           <Trash2 className="size-4" />
                         </Button>
                       </div>

@@ -120,7 +120,7 @@ export function Setup() {
 
       {dbReady && !status.hasSuperAdmin && (
         <form onSubmit={createAdmin} className="space-y-3 border-t border-slate-200 pt-4">
-          <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
             <ShieldCheck className="size-4 text-brand-600" /> Create the Owner account
           </h2>
           {activation ? (

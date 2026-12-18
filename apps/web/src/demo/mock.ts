@@ -79,6 +79,15 @@ export function installDemoApi() {
     const path = url.pathname.slice(4);
     const method = (init?.method ?? 'GET').toUpperCase();
     await new Promise((r) => setTimeout(r, 120));
+    if (method === 'POST' && path.endsWith('/notify/telegram/discover'))
+      return json({
+        webhook: false,
+        chats: [
+          { chatId: '-1003293157822', title: 'Mistake Reports INR', topics: [{ threadId: '6', name: 'Jeetway' }] },
+          { chatId: '-1003760608059', title: 'Team B INR Monitoring Chat Review Report', topics: [{ threadId: '10', name: '' }, { threadId: '8', name: 'SBJ' }] },
+          { chatId: '-1003374544688', title: 'Team B PKR Monitoring Chat Review Report', topics: [] },
+        ],
+      });
     if (method !== 'GET') return json({ ok: true, preview: true });
     if (path in DATA) return json(DATA[path]);
     return json({ error: 'PREVIEW' }, 404);
