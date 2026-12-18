@@ -46,7 +46,7 @@ export function ConfirmHost() {
   }
   if (!p) return null;
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-slate-900/40 p-4 pt-[18vh]" onMouseDown={() => close(false)}>
+    <div className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-900/40 p-4 pt-[18vh]" onMouseDown={() => close(false)}>
       <div
         role="alertdialog"
         aria-modal="true"

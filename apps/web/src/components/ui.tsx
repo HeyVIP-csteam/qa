@@ -132,13 +132,20 @@ export function Badge({ tone = 'slate', children }: { tone?: 'slate' | 'green' |
 
 export function Modal({ title, onClose, children, wide, xwide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** For tables: almost the full window width. */ xwide?: boolean }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Esc closes only this dialog, not the window it was opened from (e.g. the chat review).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // An open drop-down inside the dialog closes first.
+      if ((e.target as HTMLElement | null)?.closest?.('[aria-expanded="true"]')) return;
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
   // Drawn at the top of the page (not inside the panel that opened it), so no panel can clip or trap it.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-24" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-24" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
