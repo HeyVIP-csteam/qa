@@ -705,5 +705,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- Groups and topics the bot has seen (to copy their IDs once the bot receives updates itself).\nCREATE TABLE tg_seen (\n  chat_id     TEXT NOT NULL,\n  thread_id   TEXT NOT NULL DEFAULT '',\n  title       TEXT,\n  topic       TEXT,\n  seen_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  PRIMARY KEY (chat_id, thread_id)\n)",
       "-- Withdrawals made in Telegram are recorded under this account (it cannot sign in).\nINSERT OR IGNORE INTO users (id, email, name, role, status, must_change_pwd) VALUES ('user-telegram', 'telegram@system.invalid', 'Telegram', 'viewer', 'disabled', 0)"
     ]
+  },
+  {
+    "name": "0087_manual_mistakes.sql",
+    "queries": [
+      "-- Mistakes added by a reviewer that no SOP rule finds (Wrong Information, Angry With Player …).\n-- Each is a qa_findings row (rule_code MANUAL-<SUBJECT>, sop_defined 0, category other) confirmed at once by the\n-- person who added it, so it goes to Telegram and the Google Sheet like any confirmed mistake.\n-- The review makes it permanent: a chat with reviewed findings is never checked or replaced again.\nCREATE TABLE manual_findings (\n  finding_id  TEXT PRIMARY KEY REFERENCES qa_findings(id) ON DELETE CASCADE,\n  subject     TEXT NOT NULL,\n  created_by  TEXT NOT NULL REFERENCES users(id),\n  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "-- The mistake list (the Sheet's Subject drop-down), editable in Notifications.\nINSERT OR IGNORE INTO notify_settings (key, value, updated_at)\nVALUES ('subjects', '[\"No Reply\",\"No Follow SOP\",\"Late Reply\",\"Wrong Information\",\"Angry With Player\",\"No solution\",\"No explanation\",\"Warning letter\",\"Verbal warning\"]', strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+    ]
   }
 ];

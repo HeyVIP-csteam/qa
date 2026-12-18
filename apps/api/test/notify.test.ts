@@ -249,4 +249,44 @@ describe('mistake notifications', () => {
     expect(texts.some((t) => t.includes('in the QA system'))).toBe(false);
     expect(t3.calls.some((c) => c.url.endsWith('/editMessageText') && (c.body as { text: string }).text.includes('WITHDRAWN'))).toBe(true);
   });
+
+  it('a mistake added by hand is confirmed at once and sent like a rule finding', async () => {
+    const admin = await loginAs('super_admin');
+    await env.DB.batch([await insertSessionStatement({ id: 'nt-2', externalId: 'NT-2', agentId: 'agent-nt' })]);
+    await env.DB.prepare(`UPDATE chat_sessions SET workspace = 'INR', brand = 'Crickex', team_id = 'team-nt', qa_status = 'pass' WHERE id = 'nt-2'`).run();
+
+    // A message that is not in the chat is refused; the list of choices comes with the chat.
+    expect((await req(admin.cookie, '/api/chats/nt-2/manual-findings', { method: 'POST', json: { subject: 'Wrong Information', severity: 'major', messageSeq: 999, remark: 'Gave the wrong deposit limit.' } })).status).toBe(422);
+    const chat = (await (await req(admin.cookie, '/api/chats/nt-2')).json()) as { mistakeSubjects: string[] };
+    expect(chat.mistakeSubjects).toContain('Angry With Player');
+
+    const r = await req(admin.cookie, '/api/chats/nt-2/manual-findings', {
+      method: 'POST',
+      json: { subject: 'Wrong Information', severity: 'major', remark: 'Told the player the deposit limit is 500; it is 1,000.', screenshotUrl: 'https://prnt.sc/manual' },
+    });
+    expect(r.status).toBe(201);
+    const { id } = (await r.json()) as { id: string };
+    const f = await env.DB.prepare(`SELECT rule_code, sop_defined, category, severity, message_seq FROM qa_findings WHERE id = ?1`).bind(id).first();
+    expect(f).toMatchObject({ rule_code: 'MANUAL-WRONG-INFORMATION', sop_defined: 0, category: 'other', severity: 'major', message_seq: 0 });
+    expect(await env.DB.prepare(`SELECT decision FROM qa_reviews WHERE finding_id = ?1`).bind(id).first()).toMatchObject({ decision: 'confirmed' });
+
+    // The chat shows it as added by hand.
+    const after = (await (await req(admin.cookie, '/api/chats/nt-2')).json()) as { findings: { id: string; manual: { subject: string } | null; human: { decision: string } }[] };
+    expect(after.findings.find((x) => x.id === id)).toMatchObject({ manual: { subject: 'Wrong Information' }, human: { decision: 'confirmed' } });
+
+    // Sent: subject and remark in the Telegram message and the Sheet row.
+    const svc = fakeServices();
+    await env.DB.batch([enqueueStmt(env.DB, id, 'nt-2')]);
+    await processNotifications(env, { fetch: svc.fetch });
+    const text = (svc.calls.find((c) => c.url.endsWith('/sendMessage'))!.body as { text: string }).text;
+    expect(text).toContain('Wrong Information');
+    expect(text).toContain('deposit limit is 500');
+    expect(text).toContain('https://prnt.sc/manual');
+    const row = (svc.calls.find((c) => c.method === 'PUT')!.body as { values: string[][] }).values[0]!;
+    expect(row[2]).toBe('Wrong Information');
+
+    // The mistake list can be changed (Notifications).
+    const put = await req(admin.cookie, '/api/notify/subject-list', { method: 'PUT', json: { subjects: ['Wrong Information', 'Rude Tone', 'wrong information'] } });
+    expect(((await put.json()) as { subjects: string[] }).subjects).toEqual(['Wrong Information', 'Rude Tone']);
+  });
 });

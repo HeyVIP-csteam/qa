@@ -1,14 +1,15 @@
-import { Bot, CheckCircle2, Sparkles, BookOpen, ChevronDown, MessageSquarePlus, PencilLine, RefreshCw, ShieldAlert, User, XCircle } from 'lucide-react';
+import { Bot, CheckCircle2, Sparkles, BookOpen, ChevronDown, MessageSquarePlus, PencilLine, Plus, RefreshCw, ShieldAlert, User, UserPen, XCircle } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode, useRef } from 'react';
 import { SEVERITY_LABELS, type Severity } from '@icx/shared';
-import { Alert, Button, Field, Modal, Select } from '../../components/ui';
+import { Alert, Button, Field, Input, Modal, Select } from '../../components/ui';
 import { api, errorMessage, ApiError } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { categoryLabel, counts, effectiveSeverity, SEVERITY_ORDER, SeverityTag, StatusBadge, type ChatDetail, type Finding, type QaStatus, type ReviewEntry } from './shared';
 
 type Action =
   | { kind: 'reject' | 'severity' | 'comment' | 'confirm' | 'screenshot'; finding: Finding }
-  | { kind: 'override' | 'chat_comment' };
+  | { kind: 'override' | 'chat_comment' }
+  | { kind: 'add' };
 
 export function QaPanel({
   detail,
@@ -168,11 +169,18 @@ export function QaPanel({
           <h3 className="text-sm font-semibold">
             Findings{selectedSeq != null ? ` on message #${selectedSeq}` : ''} ({shown.length})
           </h3>
-          {selectedSeq != null && (
-            <button className="text-xs text-brand-700 hover:underline" onClick={() => onSelectSeq(null)}>
-              Show all
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {selectedSeq != null && (
+              <button className="text-xs text-brand-700 hover:underline" onClick={() => onSelectSeq(null)}>
+                Show all
+              </button>
+            )}
+            {can.review && ai.status !== 'pending' && (
+              <Button className="h-8 px-3 text-xs" variant="primary" onClick={() => setAction({ kind: 'add' })}>
+                <Plus className="size-3.5" /> Add mistake
+              </Button>
+            )}
+          </div>
         </div>
         {shown.length === 0 && <p className="text-sm text-slate-500">{ai.status === 'pending' ? 'No findings until the chat is checked.' : 'No findings: the chat follows every rule in effect.'}</p>}
         {shown.map((f) => (
@@ -192,7 +200,20 @@ export function QaPanel({
         ))}
       </section>
 
-      {action && (
+      {action?.kind === 'add' && (
+        <AddMistakeModal
+          detail={detail}
+          seq={selectedSeq}
+          busy={!!busy}
+          error={error}
+          onClose={() => {
+            setAction(null);
+            setError(null);
+          }}
+          onSubmit={(json) => post('/manual-findings', json, 'modal')}
+        />
+      )}
+      {action && action.kind !== 'add' && (
         <ActionModal
           action={action}
           aiStatus={ai.status}
@@ -266,19 +287,39 @@ function FindingCard({
               </>
             )}
           </div>
-          <div className="font-medium text-slate-900">{f.evidence?.ruleTitle && f.evidence.ruleTitle !== f.ruleCode ? f.evidence.ruleTitle : categoryLabel(f.category)}</div>
-          {f.evidence?.ruleTitle && f.evidence.ruleTitle !== f.ruleCode && <div className="text-xs text-slate-500">{categoryLabel(f.category)}</div>}
+          {f.manual ? (
+            <div className="font-medium text-slate-900">{f.manual.subject}</div>
+          ) : (
+            <>
+              <div className="font-medium text-slate-900">{f.evidence?.ruleTitle && f.evidence.ruleTitle !== f.ruleCode ? f.evidence.ruleTitle : categoryLabel(f.category)}</div>
+              {f.evidence?.ruleTitle && f.evidence.ruleTitle !== f.ruleCode && <div className="text-xs text-slate-500">{categoryLabel(f.category)}</div>}
+            </>
+          )}
         </div>
-        <button onClick={onGoto} className="shrink-0 text-xs text-brand-700 hover:underline">
-          Message #{f.messageSeq}
-        </button>
+        {f.messageSeq > 0 ? (
+          <button onClick={onGoto} className="shrink-0 text-xs text-brand-700 hover:underline">
+            Message #{f.messageSeq}
+          </button>
+        ) : (
+          <span className="shrink-0 text-xs text-slate-500">Whole chat</span>
+        )}
       </div>
 
-      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
-        {f.sopDefined ? <span className="font-mono">{f.ruleCode}</span> : <span className="font-medium text-amber-800">Not Defined in SOP</span>}
-        <span>{TYPE_LABEL[f.findingType]}</span>
-        <span>Confidence {Math.round(f.confidence * 100)}%</span>
-      </div>
+      {f.manual ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+          <span className="inline-flex items-center gap-1 rounded-full border border-brand-300 bg-brand-50 px-2 py-0.5 font-medium text-brand-700">
+            <UserPen className="size-3" aria-hidden /> Added by hand
+          </span>
+          {f.manual.by && <span>by {f.manual.by}</span>}
+          <span>Not in SOP</span>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+          {f.sopDefined ? <span className="font-mono">{f.ruleCode}</span> : <span className="font-medium text-amber-800">Not Defined in SOP</span>}
+          <span>{TYPE_LABEL[f.findingType]}</span>
+          <span>Confidence {Math.round(f.confidence * 100)}%</span>
+        </div>
+      )}
 
       {f.matchedText && <blockquote className="border-l-2 border-slate-300 pl-2 text-xs italic text-slate-600">“{f.matchedText}”</blockquote>}
       <p className="text-slate-700">{f.reason}</p>
@@ -483,6 +524,114 @@ function History({ entries, aiCreatedAt, aiSeverity }: { entries: ReviewEntry[];
   );
 }
 
+const OTHER = '__other__';
+
+/** A mistake no SOP rule finds: confirmed at once, sent to Telegram and the Google Sheet. */
+function AddMistakeModal({
+  detail,
+  seq,
+  busy,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  detail: ChatDetail;
+  seq: number | null;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (json: unknown) => Promise<boolean>;
+}) {
+  const subjects = detail.mistakeSubjects?.length ? detail.mistakeSubjects : ['Wrong Information'];
+  const [subject, setSubject] = useState(subjects[0]!);
+  const [other, setOther] = useState('');
+  const [severity, setSeverity] = useState<Severity>('major');
+  const [messageSeq, setMessageSeq] = useState(String(seq ?? 0));
+  const [remark, setRemark] = useState('');
+  const [shot, setShot] = useState('');
+  const chosen = subject === OTHER ? other.trim() : subject;
+  const agentMsgs = detail.messages.filter((m) => m.sender === 'agent');
+  const short = (t: string) => (t.length > 70 ? `${t.slice(0, 70)}…` : t);
+  const ok = chosen.length > 0 && remark.trim().length >= 3;
+
+  return (
+    <Modal title="Add mistake" onClose={onClose} wide>
+      <form
+        className="space-y-4"
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          if (!ok) return;
+          void onSubmit({ subject: chosen, severity, messageSeq: Number(messageSeq), remark: remark.trim(), ...(shot.trim() ? { screenshotUrl: shot.trim() } : {}) });
+        }}
+      >
+        <p className="text-sm leading-relaxed text-slate-600">
+          For a mistake no SOP rule finds. It is confirmed by you at once: it is sent to the Telegram group and written to the Google Sheet like any confirmed mistake, and it counts in the
+          reports. It can be withdrawn later.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Mistake">
+            <Select value={subject} onChange={(e) => setSubject(e.target.value)}>
+              {subjects.map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
+              <option value={OTHER}>Other (type it)</option>
+            </Select>
+          </Field>
+          <Field label="Severity">
+            <Select value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
+              {SEVERITY_ORDER.map((s) => (
+                <option key={s} value={s}>
+                  {SEVERITY_LABELS[s]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        {subject === OTHER && (
+          <Field label="Mistake name" hint="As it should appear in Telegram and the Sheet's Subject column.">
+            <Input value={other} onChange={(e) => setOther(e.target.value)} maxLength={60} placeholder="e.g. Rude tone" autoFocus />
+          </Field>
+        )}
+        <Field label="Message" hint="The agent message it is about, or the whole chat.">
+          <Select value={messageSeq} onChange={(e) => setMessageSeq(e.target.value)}>
+            <option value="0">Whole chat</option>
+            {agentMsgs.map((m) => (
+              <option key={m.seq} value={String(m.seq)}>
+                #{m.seq} · {m.senderName}: {short(m.content.replace(/\s+/g, ' '))}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Remark" hint="What was wrong. Shown in Telegram and in the Sheet's Detailed Remark.">
+          <textarea
+            value={remark}
+            onChange={(e) => setRemark(e.target.value)}
+            rows={4}
+            maxLength={2000}
+            required
+            className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
+            placeholder="e.g. Told the player the minimum deposit is 500; it is 1,000."
+          />
+        </Field>
+        <Field label="Screenshot link (optional)">
+          <Input value={shot} onChange={(e) => setShot(e.target.value)} placeholder="https://prnt.sc/…" inputMode="url" />
+        </Field>
+        {error && <Alert>{error}</Alert>}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!ok}>
+            <Plus className="size-4" /> Add and send
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function ActionModal({
   action,
   aiStatus,
@@ -491,7 +640,7 @@ function ActionModal({
   onClose,
   onSubmit,
 }: {
-  action: Action;
+  action: Exclude<Action, { kind: 'add' }>;
   aiStatus: QaStatus;
   busy: boolean;
   error: string | null;

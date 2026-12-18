@@ -1,4 +1,4 @@
-import { Bell, Check, Copy, FileKey2, MessageSquareText, Pencil, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { Bell, Check, Copy, FileKey2, MessageSquareText, Pencil, Plus, RefreshCw, Send, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Alert, Badge, Button, Field, Input, Modal, PageHeader, Select } from '../../components/ui';
@@ -46,6 +46,7 @@ export interface Data {
   targets: Target[];
   brands: Record<string, string[]>;
   subjects: string[];
+  defaultSubjects?: string[];
   rules: {
     code: string;
     title: string;
@@ -132,7 +133,7 @@ export function Notifications() {
       text: !d.tg.connected ? 'Not connected' : d.tg.settings.tg_buttons === '1' ? 'Confirm / Withdraw on' : 'Buttons off',
       ok: d.tg.connected || d.tg.settings.tg_buttons !== '1',
     },
-    { key: 'subjects', title: 'Sheet subject of each rule', text: `${setRules} of ${d.rules.length} set; others suggested`, ok: true },
+    { key: 'subjects', title: 'Mistake list & subjects', text: `${d.subjects.length} mistakes · ${setRules} of ${d.rules.length} rules set`, ok: true },
     { key: 'log', title: 'Latest notifications', text: failed ? `${failed} failed` : `${d.recent.length} recent`, ok: !failed, group: 'Activity' },
   ];
   const current = items.find((x) => x.key === sel) ?? items[0]!;
@@ -241,7 +242,12 @@ export function Notifications() {
           )}
           {current.key === 'message' && <TemplateCard d={d} onChanged={load} />}
           {current.key === 'buttons' && <ButtonsCard d={d} onChanged={load} />}
-          {current.key === 'subjects' && <SubjectsCard d={d} onChanged={load} />}
+          {current.key === 'subjects' && (
+            <>
+              <MistakeListCard key={d.subjects.join('|')} d={d} onChanged={load} />
+              <SubjectsCard d={d} onChanged={load} />
+            </>
+          )}
           {current.key === 'log' && <RecentCard d={d} onChanged={load} />}
         </div>
       </div>
@@ -261,7 +267,7 @@ const DESCRIPTIONS: Record<SectionKey, string> = {
   message: 'The message each group gets. Edit one group, or the default that the others use.',
   buttons:
     'Second check in the group: Confirm / Withdraw under each mistake. After a press the buttons go away; only the QA system can change it afterwards.',
-  subjects: 'The Subject column of the Sheet for each rule.',
+  subjects: 'The mistake list (the Sheet’s Subject choices, also used by “Add mistake”), and the Subject of each rule.',
   log: 'What was sent, and anything that failed.',
 };
 
@@ -766,6 +772,82 @@ function MessageEditor({ d, target, onClose, onSaved }: { d: Data; target: Targe
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** The Sheet's Subject choices: used for the rules and for mistakes added by hand in Chat Monitoring. */
+function MistakeListCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
+  const [list, setList] = useState(d.subjects);
+  const [add, setAdd] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const changed = list.join('|') !== d.subjects.join('|');
+  const addOne = () => {
+    const v = add.trim();
+    if (v && !list.some((x) => x.toLowerCase() === v.toLowerCase())) setList([...list, v]);
+    setAdd('');
+  };
+  return (
+    <section className={card}>
+      <div>
+        <h2 className="text-base font-semibold text-slate-900">Mistake list</h2>
+        <p className="text-xs text-slate-500">
+          The choices of the Sheet’s Subject column. Reviewers pick from this list with “Add mistake” in Chat Monitoring, and each rule below uses one of them. Keep the names the same as in the
+          Sheet’s drop-down.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {list.map((x) => (
+          <span key={x} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 py-1 pl-3 pr-1 text-sm text-slate-800">
+            {x}
+            <button
+              type="button"
+              aria-label={`Remove ${x}`}
+              disabled={list.length <= 1}
+              onClick={() => setList(list.filter((y) => y !== x))}
+              className="grid size-6 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+            >
+              <X className="size-3.5" />
+            </button>
+          </span>
+        ))}
+      </div>
+      <form
+        className="flex flex-wrap gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          addOne();
+        }}
+      >
+        <Input className="w-64" value={add} maxLength={60} onChange={(e) => setAdd(e.target.value)} placeholder="Another mistake, e.g. Rude tone" aria-label="New mistake" />
+        <Button type="submit" disabled={!add.trim()}>
+          <Plus className="size-4" /> Add
+        </Button>
+      </form>
+      {err && <Alert>{err}</Alert>}
+      <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4">
+        {d.defaultSubjects && (
+          <Button variant="ghost" onClick={() => setList(d.defaultSubjects!)}>
+            Use the Sheet’s list
+          </Button>
+        )}
+        <Button
+          variant="primary"
+          disabled={!changed}
+          onClick={async () => {
+            try {
+              await api('/notify/subject-list', { method: 'PUT', json: { subjects: list } });
+              setErr(null);
+              await onChanged();
+            } catch (e) {
+              setErr(errorMessage(e));
+              return false;
+            }
+          }}
+        >
+          Save
+        </Button>
+      </div>
+    </section>
   );
 }
 

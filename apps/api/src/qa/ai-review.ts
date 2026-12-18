@@ -30,7 +30,8 @@ async function load(db: D1Database, chatId: string): Promise<Loaded | null> {
   const s = await db.prepare(`SELECT id, messages_json FROM chat_sessions WHERE id = ?1`).bind(chatId).first<{ id: string; messages_json: string | null }>();
   if (!s?.messages_json) return null;
   const [findings, media, sop] = await db.batch([
-    db.prepare(`SELECT id, message_seq, rule_id, rule_code, severity, reason FROM qa_findings WHERE session_id = ?1 ORDER BY message_seq, created_at LIMIT 12`).bind(chatId),
+    // Mistakes added by hand are a person's decision: not given to the AI.
+    db.prepare(`SELECT id, message_seq, rule_id, rule_code, severity, reason FROM qa_findings f WHERE session_id = ?1 AND NOT EXISTS (SELECT 1 FROM manual_findings mf WHERE mf.finding_id = f.id) ORDER BY message_seq, created_at LIMIT 12`).bind(chatId),
     db.prepare(`SELECT url, text FROM media_texts WHERE session_id = ?1`).bind(chatId),
     db.prepare(
       `SELECT r.rule_code, r.sop_excerpt FROM sop_rules r WHERE r.id IN (SELECT rule_id FROM qa_findings WHERE session_id = ?1 AND rule_id IS NOT NULL)`,

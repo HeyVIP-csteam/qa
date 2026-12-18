@@ -1,5 +1,6 @@
 import { Check, Copy, Loader2, X } from 'lucide-react';
 import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '../lib/cn';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
@@ -135,7 +136,8 @@ export function Modal({ title, onClose, children, wide, xwide }: { title: string
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  return (
+  // Drawn at the top of the page (not inside the panel that opened it), so no panel can clip or trap it.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-24" onMouseDown={onClose}>
       <div
         role="dialog"
@@ -152,7 +154,8 @@ export function Modal({ title, onClose, children, wide, xwide }: { title: string
         </div>
         <div className="space-y-4 p-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

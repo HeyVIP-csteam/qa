@@ -7,7 +7,7 @@ import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
 import { ICX_WEB_ORIGIN, getReaderConfig, icxChatLink } from '../icx/config';
 import { enqueueStmt, processNotifications } from '../notify/sync';
-import { setStmt } from '../notify/settings';
+import { manualRuleCode, setStmt, subjectList } from '../notify/settings';
 import { latestRuleSet, recheckChat, statsStatement } from '../qa/run';
 import { hasUnnamedText, rereadNow } from '../icx/sync';
 import { reviewChat } from '../qa/ai-review';
@@ -247,6 +247,8 @@ interface FindingRow {
   created_at: string;
   ai_verdict: 'mistake' | 'not_mistake' | null;
   ai_reason: string | null;
+  manual_subject: string | null;
+  manual_by: string | null;
 }
 interface ReviewRow {
   id: string;
@@ -316,7 +318,9 @@ chatRoutes.get('/:id', async (c) => {
   }
   const [findings, reviews, media, posts] = await c.env.DB.batch([
     c.env.DB.prepare(
-      `SELECT f.*, v.verdict AS ai_verdict, v.reason AS ai_reason FROM qa_findings f LEFT JOIN ai_finding_reviews v ON v.finding_id = f.id
+      `SELECT f.*, v.verdict AS ai_verdict, v.reason AS ai_reason, mf.subject AS manual_subject, mu.name AS manual_by
+         FROM qa_findings f LEFT JOIN ai_finding_reviews v ON v.finding_id = f.id
+         LEFT JOIN manual_findings mf ON mf.finding_id = f.id LEFT JOIN users mu ON mu.id = mf.created_by
         WHERE f.session_id = ?1 ORDER BY f.message_seq, f.created_at`,
     ).bind(s.id),
     c.env.DB.prepare(
@@ -430,6 +434,8 @@ chatRoutes.get('/:id', async (c) => {
         aiReview: f.ai_verdict ? { verdict: f.ai_verdict, reason: f.ai_reason ?? '' } : null,
         ruleSetVersion: f.rule_set_version,
         createdAt: f.created_at,
+        /** Added by a reviewer (not found by a rule). */
+        manual: f.manual_subject ? { subject: f.manual_subject, by: f.manual_by } : null,
         human: humanState(history),
         reviews: history.map(view),
         screenshotUrl: postBy.get(f.id)?.screenshot ?? null,
@@ -461,6 +467,8 @@ chatRoutes.get('/:id', async (c) => {
       aiReview: user.permissions.includes('chats.translate'),
     },
     reviewedFindings: allReviews.some((r) => !!r.finding_id),
+    /** Choices for "Add mistake" (the Sheet's Subject list). */
+    mistakeSubjects: user.permissions.includes('qa.review') ? await subjectList(c.env.DB) : [],
   });
 });
 
@@ -526,6 +534,60 @@ chatRoutes.post('/:id/findings/:findingId/reviews', requirePermission('qa.review
   ]);
   if (input.decision !== 'commented') background(c, processNotifications(c.env, { limit: 3 }));
   return c.json({ id }, 201);
+});
+
+const manualMistake = z.object({
+  subject: z.string().trim().min(1).max(60),
+  severity: z.enum(SEVERITIES),
+  /** The message it is about; 0 or missing = the whole chat. */
+  messageSeq: z.number().int().min(0).optional(),
+  remark: z.string().trim().min(3).max(2000),
+  screenshotUrl: z.string().trim().max(500).url().optional().or(z.literal('')),
+});
+
+/**
+ * A mistake no SOP rule finds, added by a reviewer. It is confirmed at once by that person, so it is sent to
+ * Telegram and written to the Google Sheet exactly like a confirmed rule finding, and counts in the reports.
+ */
+chatRoutes.post('/:id/manual-findings', requirePermission('qa.review'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const s = await loadSession(c.env.DB, user, c.req.param('id'));
+  const input = await body(c, manualMistake);
+  if (s.qa_status === 'pending') throw new HttpError(409, 'CHAT_NOT_CHECKED', 'This chat has not been checked yet. Try again in a minute.');
+  const seq = input.messageSeq ?? 0;
+  if (seq > 0) {
+    let msgs: { seq?: number }[] = [];
+    try {
+      msgs = s.messages_json ? (JSON.parse(s.messages_json) as { seq?: number }[]) : [];
+    } catch {
+      msgs = [];
+    }
+    if (!msgs.some((m) => m.seq === seq)) throw new HttpError(422, 'MESSAGE_NOT_FOUND');
+  }
+  const findingId = crypto.randomUUID();
+  const reviewId = crypto.randomUUID();
+  const now = nowIso();
+  const db = c.env.DB;
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO qa_findings (id, session_id, message_seq, rule_id, rule_code, sop_defined, category, severity, finding_type, confidence,
+                                  matched_text, reason, evidence_json, recommended_reply, rule_set_version, created_at)
+         VALUES (?1, ?2, ?3, NULL, ?4, 0, 'other', ?5, 'confirmed', 1, NULL, ?6, ?7, NULL, ?8, ?9)`,
+      )
+      .bind(findingId, s.id, seq, manualRuleCode(input.subject), input.severity, input.remark, JSON.stringify({ manual: true }), s.rule_set_version ?? 0, now),
+    db.prepare(`INSERT INTO manual_findings (finding_id, subject, created_by, created_at) VALUES (?1, ?2, ?3, ?4)`).bind(findingId, input.subject, user.id, now),
+    db
+      .prepare(`INSERT INTO qa_reviews (id, finding_id, session_id, reviewer_id, decision, new_severity, comment, created_at) VALUES (?1, ?2, ?3, ?4, 'confirmed', NULL, NULL, ?5)`)
+      .bind(reviewId, findingId, s.id, user.id, now),
+    markReviewed(db, s.id, user.id, now, true),
+    auditStatement(c, 'qa.finding_added', 'qa_finding', findingId, { sessionId: s.id, chat: s.external_chat_id, subject: input.subject, severity: input.severity, messageSeq: seq }),
+    ...(input.screenshotUrl ? [screenshotStmt(db, findingId, input.screenshotUrl, user.id)] : []),
+    enqueueStmt(db, findingId, s.id),
+    setStmt(db, 'origin', new URL(c.req.url).origin),
+  ]);
+  background(c, processNotifications(c.env, { limit: 3 }));
+  return c.json({ id: findingId }, 201);
 });
 
 /** Work after the answer (the page does not wait for Telegram / Google). */

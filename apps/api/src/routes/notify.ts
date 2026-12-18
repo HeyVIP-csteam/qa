@@ -5,7 +5,7 @@ import { mustUser, requireAuth, requirePermission } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body } from '../lib/http';
 import { latestRuleSet } from '../qa/run';
-import { DEFAULT_SUBJECTS, DEFAULT_TEMPLATE, PLACEHOLDERS, TG_DEFAULTS, TG_KEYS, defaultSubject, loadSettings, sealedStmt, setStmt } from '../notify/settings';
+import { DEFAULT_SUBJECTS, DEFAULT_TEMPLATE, subjectList, PLACEHOLDERS, TG_DEFAULTS, TG_KEYS, defaultSubject, loadSettings, sealedStmt, setStmt } from '../notify/settings';
 import { Sheets, SheetsError, parseServiceAccountKey, sheetIdFrom } from '../notify/sheets';
 import { Telegram, TelegramError } from '../notify/telegram';
 import { enqueueStmt, mapHeader, processNotifications, renderMessage } from '../notify/sync';
@@ -39,8 +39,10 @@ notifyRoutes.get('/', async (c) => {
     db.prepare(
       `SELECT p.finding_id AS findingId, p.session_id AS chatId, p.state, p.note, p.tg_state AS tgState, p.tg_by AS tgBy, p.tg_username AS tgUsername, p.tg_at AS tgAt, p.tg_reason AS tgReason, p.next_at AS nextAt, p.attempts, p.updated_at AS updatedAt,
               p.tg_message_id AS tg, p.sheet_row AS sheetRow, p.sheet_tab AS sheetTab, p.target_id AS targetId,
-              f.rule_code AS ruleCode, f.message_seq AS seq, COALESCE(NULLIF(a.real_name, ''), a.name) AS agent, s.brand, s.conversation_date AS date
+              f.rule_code AS ruleCode, f.message_seq AS seq, COALESCE(NULLIF(a.real_name, ''), a.name) AS agent, s.brand, s.conversation_date AS date,
+              mf.subject AS manualSubject
          FROM finding_posts p JOIN qa_findings f ON f.id = p.finding_id JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id
+         LEFT JOIN manual_findings mf ON mf.finding_id = f.id
         ORDER BY p.updated_at DESC LIMIT 50`,
     ),
     db.prepare(`SELECT target_id AS targetId, year, sheet_id AS sheetId FROM notify_sheets ORDER BY year`),
@@ -69,7 +71,8 @@ notifyRoutes.get('/', async (c) => {
       topics: (topics!.results as { targetId: string; brand: string; threadId: string }[]).filter((x) => x.targetId === t.id).map(({ brand, threadId }) => ({ brand, threadId })),
     })),
     brands: brandsBy,
-    subjects: DEFAULT_SUBJECTS,
+    subjects: await subjectList(db),
+    defaultSubjects: DEFAULT_SUBJECTS,
     rules: rules
       .filter((r) => r.sopDefined !== false)
       .map((r) => ({ code: r.ruleCode, title: r.title, subject: chosen.get(r.ruleCode) ?? null, suggested: defaultSubject(r.title, r.category) }))
@@ -77,7 +80,7 @@ notifyRoutes.get('/', async (c) => {
     recent: (recent!.results as Record<string, unknown>[]).map((r) => ({
       ...r,
       actions: (actions!.results as { findingId: string }[]).filter((a) => a.findingId === r.findingId),
-      ruleTitle: rules.find((x) => x.ruleCode === r.ruleCode)?.title ?? r.ruleCode,
+      ruleTitle: r.manualSubject ? `${String(r.manualSubject)} (added by hand)` : (rules.find((x) => x.ruleCode === r.ruleCode)?.title ?? r.ruleCode),
       state: r.nextAt ? 'sending' : r.state,
       telegram: !!r.tg,
       sheet: !!r.sheetRow,
@@ -376,6 +379,15 @@ const EXAMPLE: Record<string, string> = {
   screenshot: 'https://prnt.sc/example',
   pic: 'Reviewer',
 };
+
+/** The mistake list: the Sheet's Subject choices, used for rules and for mistakes added by hand. */
+notifyRoutes.put('/subject-list', async (c) => {
+  const { subjects } = await body(c, z.object({ subjects: z.array(z.string().trim().min(1).max(60)).min(1).max(40) }));
+  const seen = new Set<string>();
+  const list = subjects.filter((x) => !seen.has(x.toLowerCase()) && !!seen.add(x.toLowerCase()));
+  await c.env.DB.batch([setStmt(c.env.DB, 'subjects', JSON.stringify(list)), auditStatement(c, 'notify.subject_list', 'settings', 'notify', { subjects: list })]);
+  return c.json({ subjects: list });
+});
 
 notifyRoutes.put('/subjects', async (c) => {
   const { ruleCode, subject } = await body(c, z.object({ ruleCode: z.string().max(60), subject: z.string().trim().max(60) }));

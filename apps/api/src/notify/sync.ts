@@ -91,8 +91,8 @@ async function loadDetail(db: D1Database, findingId: string): Promise<Detail | n
               (SELECT r.comment FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision = 'confirmed' ORDER BY r.created_at DESC LIMIT 1) AS confirmComment,
               (SELECT r.new_severity FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision = 'severity_changed' ORDER BY r.created_at DESC LIMIT 1) AS humanSeverity,
               sc.url AS screenshot,
-              (SELECT title FROM sop_rules WHERE rule_code = f.rule_code ORDER BY created_at DESC LIMIT 1) AS ruleTitle,
-              rs.subject
+              COALESCE((SELECT title FROM sop_rules WHERE rule_code = f.rule_code ORDER BY created_at DESC LIMIT 1), mf.subject) AS ruleTitle,
+              COALESCE(mf.subject, rs.subject) AS subject
          FROM qa_findings f
          JOIN chat_sessions s ON s.id = f.session_id
          JOIN agents a ON a.id = s.agent_id
@@ -101,6 +101,7 @@ async function loadDetail(db: D1Database, findingId: string): Promise<Detail | n
          LEFT JOIN users du ON du.id = d.reviewer_id
          LEFT JOIN finding_screenshots sc ON sc.finding_id = f.id
          LEFT JOIN rule_subjects rs ON rs.rule_code = f.rule_code
+         LEFT JOIN manual_findings mf ON mf.finding_id = f.id
         WHERE f.id = ?1`,
     )
     .bind(findingId)

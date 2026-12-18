@@ -164,6 +164,18 @@ async function ruleTitles(db: D1Database, codes: string[]): Promise<Map<string, 
     .bind(...codes)
     .all<{ rule_code: string; title: string; default_severity: string; doc: string | null }>();
   for (const r of results) m.set(r.rule_code, { title: r.title, severity: r.default_severity, doc: r.doc }); // latest version wins
+  // Mistakes added by hand (MANUAL-…): their subject is the title.
+  const manual = codes.filter((c) => c.startsWith('MANUAL-') && !m.has(c));
+  if (manual.length) {
+    const { results: subj } = await db
+      .prepare(
+        `SELECT f.rule_code, mf.subject FROM manual_findings mf JOIN qa_findings f ON f.id = mf.finding_id
+          WHERE f.rule_code IN (${manual.map((_, i) => `?${i + 1}`).join(',')}) GROUP BY f.rule_code`,
+      )
+      .bind(...manual)
+      .all<{ rule_code: string; subject: string }>();
+    for (const r of subj) m.set(r.rule_code, { title: `${r.subject} (added by hand)`, severity: 'minor', doc: null });
+  }
   return m;
 }
 

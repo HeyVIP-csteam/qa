@@ -89,6 +89,8 @@ export interface Finding {
   reviews: ReviewEntry[];
   /** Screenshot link added by the reviewer (sent with the notification). */
   screenshotUrl?: string | null;
+  /** Added by a reviewer (a mistake no SOP rule finds). */
+  manual?: { subject: string; by: string | null } | null;
   /** Telegram / Google Sheet notification of this finding. */
   notify?: {
     state: string;
@@ -128,6 +130,8 @@ export interface ChatDetail {
   chatReviews: ReviewEntry[];
   can: { review: boolean; override: boolean; recheck: boolean; aiReview?: boolean };
   reviewedFindings: boolean;
+  /** Choices for "Add mistake" (the Sheet's Subject list). */
+  mistakeSubjects?: string[];
 }
 
 export const SEVERITY_ORDER: Severity[] = ['critical', 'major', 'minor', 'opportunity_for_improvement'];

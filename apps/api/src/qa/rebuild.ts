@@ -34,7 +34,8 @@ export async function rebuildDailyStats(db: D1Database): Promise<number> {
     const { results: findings } = await db
       .prepare(
         `SELECT session_id, severity, category, rule_code AS ruleCode, sop_defined FROM qa_findings
-          WHERE session_id IN (${chats.map((_, i) => `?${i + 1}`).join(',')})`,
+          WHERE session_id IN (${chats.map((_, i) => `?${i + 1}`).join(',')})
+            AND NOT EXISTS (SELECT 1 FROM manual_findings mf WHERE mf.finding_id = qa_findings.id)`,
       )
       .bind(...chats.map((c) => c.id))
       .all<{ session_id: string; severity: string; category: string; ruleCode: string; sop_defined: number }>();

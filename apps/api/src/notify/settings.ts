@@ -39,6 +39,23 @@ export const PLACEHOLDERS: { key: string; text: string }[] = [
 /** The Sheet's subject list (its "Dropdown" tab, column Subject). */
 export const DEFAULT_SUBJECTS = ['No Reply', 'No Follow SOP', 'Late Reply', 'Wrong Information', 'Angry With Player', 'No solution', 'No explanation', 'Warning letter', 'Verbal warning'];
 
+/** The mistake list in use (Notifications → Mistake list), else the Sheet's default list. */
+export async function subjectList(db: D1Database): Promise<string[]> {
+  const row = await db.prepare(`SELECT value FROM notify_settings WHERE key = 'subjects'`).first<{ value: string }>();
+  try {
+    const v = row ? (JSON.parse(row.value) as unknown) : null;
+    if (Array.isArray(v) && v.length && v.every((x) => typeof x === 'string')) return v as string[];
+  } catch {
+    /* default */
+  }
+  return DEFAULT_SUBJECTS;
+}
+
+/** Rule code of a mistake added by hand: MANUAL-WRONG-INFORMATION. */
+export function manualRuleCode(subject: string): string {
+  return `MANUAL-${subject.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'OTHER'}`;
+}
+
 /** A first guess of the subject of a rule, from its title and mistake category; changed in Notifications. */
 export function defaultSubject(title: string, category: string): string {
   const t = title.toLowerCase();

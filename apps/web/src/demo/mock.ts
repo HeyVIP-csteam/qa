@@ -84,13 +84,38 @@ const DATA: Record<string, unknown> = {
     recent: [],
   },
 };
-return { now, DEMO_AGENTS, DATA };
+const msgs = [
+  { seq: 1, sender: 'customer', senderName: 'mahmoodk123', content: 'Mera deposit abhi tak add nahi hua', sentAt: '2026-12-18T06:49:00Z' },
+  { seq: 2, sender: 'agent', senderName: 'Yousuf Raza', content: 'Sir aap ka deposit 5 minute mein add ho jayega, minimum deposit 500 hai.', sentAt: '2026-12-18T06:52:00Z' },
+  { seq: 3, sender: 'customer', senderName: 'mahmoodk123', content: '1000 se kam nahi hota?', sentAt: '2026-12-18T06:55:00Z' },
+  { seq: 4, sender: 'agent', senderName: 'Yousuf Raza', content: 'Aap bar bar same sawal kyun pooch rahe ho? Main ne bata diya.', sentAt: '2026-12-18T06:59:00Z' },
+  { seq: 5, sender: 'customer', senderName: 'mahmoodk123', content: 'ok', sentAt: '2026-12-18T07:03:00Z' },
+];
+const finding = {
+  id: 'f-rule', messageSeq: 4, ruleCode: 'SOP-F1-008', sopDefined: true, category: 'poor_customer_handling', severity: 'minor', findingType: 'confirmed', confidence: 0.95,
+  matchedText: null, reason: 'Reply took 4 min after message #3; the limit is 3 min.', recommendedReply: null, notMistakeWhen: null, aiReview: null,
+  evidence: { ruleTitle: 'Later replies within 3 minutes' }, ruleSetVersion: 44, createdAt: now, human: { decision: null, severity: null }, reviews: [], screenshotUrl: null, notify: null, manual: null,
+};
+const chat = {
+  chat: { id: 'demo-chat', externalChatId: '0ab7230d-a210-4f2d-b14c-be97fdcc94c9', source: 'icx', workspace: 'PKR', brand: 'Crickex Pakistan', channel: 'live-chat', customerRef: null, customerUsername: 'mahmoodk123',
+    startedAt: '2026-12-18T06:49:00Z', endedAt: '2026-12-18T07:03:00Z', language: 'ur', messageCount: 5, archived: false, agent: { id: 'a1', name: 'Yousuf Raza', code: 'YR', team: 'CX&MP&BJ', kind: 'agent' }, icxLink: null },
+  messages: msgs, mediaTexts: {},
+  ai: { status: 'review', score: 95, findingCount: 1, criticalCount: 0, ruleSetVersion: 44, evaluatedAt: now, sampled: false, aiReviewedAt: null },
+  human: { status: null, reviewedAt: null, reviewedBy: null },
+  findings: [finding] as Record<string, unknown>[], chatReviews: [], can: { review: true, override: true, recheck: true, aiReview: true }, reviewedFindings: false,
+  mistakeSubjects: ['No Reply', 'No Follow SOP', 'Late Reply', 'Wrong Information', 'Angry With Player', 'No solution', 'No explanation', 'Warning letter', 'Verbal warning'],
+};
+DATA['/chats/demo-chat'] = chat;
+DATA['/chats/facets'] = { workspaces: ['INR', 'PKR'], agents: [], needsReview: 1 };
+DATA['/chats'] = { nextCursor: null, chats: [{ id: 'demo-chat', externalChatId: chat.chat.externalChatId, source: 'icx', workspace: 'PKR', brand: 'Crickex Pakistan', channel: 'live-chat', startedAt: chat.chat.startedAt, endedAt: chat.chat.endedAt, language: 'ur', messageCount: 5, qaStatus: 'review', qaScore: 95, findingCount: 1, criticalCount: 0, majorCount: 0, minorCount: 1, ofiCount: 0, humanStatus: null, reviewedAt: null, sampled: false, agentId: 'a1', agentName: 'Yousuf Raza', agentCode: 'YR', customerUsername: 'mahmoodk123', preview: 'ok' }] };
+DATA['/chats/demo-chat/translation'] = { target: 'en', targets: ['en'], translations: {}, skipped: {}, remaining: 100 };
+return { now, DEMO_AGENTS, DATA, chat };
 }
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 
 export function installDemoApi() {
-  const { now, DEMO_AGENTS, DATA } = demoData();
+  const { now, DEMO_AGENTS, DATA, chat } = demoData();
   if (location.pathname === '/' || location.pathname.endsWith('index.html')) history.replaceState(null, '', '/admin/settings');
   const real = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -108,6 +133,17 @@ export function installDemoApi() {
           { chatId: '-1003374544688', title: 'Team B PKR Monitoring Chat Review Report', topics: [] },
         ],
       });
+    if (method === 'POST' && path === '/chats/demo-chat/manual-findings') {
+      // Preview: the mistake is shown in the chat as it would be (nothing is sent).
+      const b = JSON.parse(String(init?.body ?? '{}')) as { subject: string; severity: string; messageSeq?: number; remark: string; screenshotUrl?: string };
+      chat.findings.push({
+        id: `m-${chat.findings.length}`, messageSeq: b.messageSeq ?? 0, ruleCode: 'MANUAL', sopDefined: false, category: 'other', severity: b.severity, findingType: 'confirmed', confidence: 1,
+        matchedText: null, reason: b.remark, recommendedReply: null, evidence: {}, ruleSetVersion: 44, createdAt: new Date().toISOString(),
+        human: { decision: 'confirmed', severity: null }, reviews: [{ id: 'r', decision: 'confirmed', newSeverity: null, newStatus: null, comment: null, overrideReason: null, reviewer: 'Owner (preview)', at: new Date().toISOString() }],
+        screenshotUrl: b.screenshotUrl ?? null, notify: { state: 'sending', note: null, telegram: false, sheet: false, tg: null }, manual: { subject: b.subject, by: 'Owner (preview)' },
+      });
+      return json({ id: 'm' }, 201);
+    }
     if (method !== 'GET') return json({ ok: true, preview: true });
     if (path in DATA) return json(DATA[path]);
     if (path === '/agents') return json({ agents: DEMO_AGENTS });
