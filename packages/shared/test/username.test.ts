@@ -324,6 +324,23 @@ describe('wrong brand in a link', () => {
     expect(run('Heybaji Pakistan', 'Welcome to Heybaji support')).toBe(0);
     expect(run('Crickex India', 'link: https://ingo1.com/cxinte')).toBe(0);
   });
+
+  it('knows every brand the agents handle (seen in ICX), not only the listed ones', async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS, brandBase } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-17T01:0${seq}:00Z` });
+    const rule = { id: 'wb3', ruleCode: 'SOP-F1-021', title: "Share only the chat's own brand", sopDefined: true, category: 'wrong_information', severity: 'major', ruleType: 'message_hygiene', definition: { checks: ['wrong_brand'] }, recommendedReply: null };
+    const knownBrands = ['SBJ66 Pakistan', 'KV8 Pakistan', 'JeetWin Pakistan', 'Darazplay Pakistan', 'Superbaji Pakistan'];
+    const run = (brand: string, t: string) => evaluateChat([rule] as never, [m(1, 'customer', 'hi'), m(2, 'agent', t)] as never, DEFAULT_QA_THRESHOLDS, { brand, knownBrands }).findings.length;
+    expect(brandBase('SBJ66 Pakistan')).toBe('SBJ66');
+    // An SBJ66 chat is now checked: another brand's link is a mistake, its own is not.
+    expect(run('SBJ66 Pakistan', 'Form: https://www.superbajiply.com/pkr')).toBe(1);
+    expect(run('SBJ66 Pakistan', 'Welcome to SBJ66, visit https://www.sbj66.com/pkr')).toBe(0);
+    // Other brands are found in other chats too.
+    expect(run('Darazplay Pakistan', 'Please use JeetWin app')).toBe(1);
+    expect(run('Darazplay Pakistan', 'Download from https://jeetwin.com/app')).toBe(1);
+    expect(run('Darazplay Pakistan', 'KV8 par login karein')).toBe(1);
+    expect(run('KV8 Pakistan', 'KV8 par login karein')).toBe(0);
+  });
 });
 
 describe('close-chat message after "still connected"', () => {

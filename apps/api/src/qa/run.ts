@@ -182,7 +182,7 @@ export async function runEngine(env: Env, opts: { now?: number; limit?: number }
   if (!lock.meta.changes) return { ...out, reason: 'locked' };
 
   try {
-    const [thresholds, chats] = await Promise.all([
+    const [thresholds, chats, brands] = await Promise.all([
       getQaThresholds(db),
       db
         .prepare(
@@ -193,6 +193,7 @@ export async function runEngine(env: Env, opts: { now?: number; limit?: number }
         )
         .bind(opts.limit ?? ENGINE_BATCH)
         .all<ChatRow>(),
+      knownBrands(db),
     ]);
     if (chats.results.length === 0) return { ...out, ran: true, reason: 'nothing_to_do', ruleSetVersion: rs.version, remaining: 0 };
     const iso = new Date(now).toISOString();
@@ -204,7 +205,7 @@ export async function runEngine(env: Env, opts: { now?: number; limit?: number }
       } catch {
         continue;
       }
-      const result = evaluateChat(rs.rules, messages, thresholds, { workspace: chat.workspace, channel: chat.channel ?? null, brand: chat.brand ?? null });
+      const result = evaluateChat(rs.rules, messages, thresholds, { workspace: chat.workspace, channel: chat.channel ?? null, brand: chat.brand ?? null, knownBrands: brands });
       stmts.push(...resultStatements(db, chat, rs, result, thresholds.passSampleRate, iso));
       out.checked++;
       out[result.status]++;
@@ -222,6 +223,17 @@ export async function runEngine(env: Env, opts: { now?: number; limit?: number }
  * Check one chat again with the current rules (after rules changed). Not allowed once a person has
  * reviewed any of its findings: their review must stay attached to the findings it was about.
  */
+// Brands seen in ICX chats (the brands the agents handle): read once every 6 hours per Worker instance.
+let brandCache: { at: number; list: string[] } | null = null;
+export async function knownBrands(db: D1Database): Promise<string[]> {
+  if (brandCache && Date.now() - brandCache.at < 6 * 3_600_000) return brandCache.list;
+  const { results } = await db
+    .prepare(`SELECT DISTINCT brand FROM chat_sessions WHERE brand IS NOT NULL AND brand <> '' AND conversation_date >= date('now', '-60 days')`)
+    .all<{ brand: string }>();
+  brandCache = { at: Date.now(), list: results.map((r) => r.brand) };
+  return brandCache.list;
+}
+
 export async function recheckChat(env: Env, chatId: string): Promise<{ status: string; score: number; findings: number; ruleSetVersion: number }> {
   const db = env.DB;
   const rs = await latestRuleSet(db);
@@ -250,8 +262,8 @@ export async function recheckChat(env: Env, chatId: string): Promise<{ status: s
     stmts.push(db.prepare(`DELETE FROM ai_finding_reviews WHERE session_id = ?1`).bind(chatId));
     stmts.push(db.prepare(`DELETE FROM qa_findings WHERE session_id = ?1`).bind(chatId));
   }
-  const thresholds = await getQaThresholds(db);
-  const result = evaluateChat(rs.rules, JSON.parse(chat.messages_json) as ChatMessage[], thresholds, { workspace: chat.workspace, channel: chat.channel ?? null, brand: chat.brand ?? null });
+  const [thresholds, brands] = await Promise.all([getQaThresholds(db), knownBrands(db)]);
+  const result = evaluateChat(rs.rules, JSON.parse(chat.messages_json) as ChatMessage[], thresholds, { workspace: chat.workspace, channel: chat.channel ?? null, brand: chat.brand ?? null, knownBrands: brands });
   stmts.push(...resultStatements(db, chat, rs, result, thresholds.passSampleRate, new Date().toISOString()));
   await db.batch(stmts);
   return { status: result.status, score: result.score, findings: result.findings.length, ruleSetVersion: rs.version };

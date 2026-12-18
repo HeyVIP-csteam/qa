@@ -657,5 +657,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Each group can have its own Telegram message (empty = the default message).\nALTER TABLE notify_targets ADD COLUMN template TEXT;"
     ]
+  },
+  {
+    "name": "0082_wrong_brand_known_brands.sql",
+    "queries": [
+      "-- \"Share only the chat's own brand\" now knows every brand the agents handle (seen in ICX, e.g. SBJ66, KV8,\n-- JeetWin), not only the listed ones: check the chats again so those brands are found.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_all_before', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
+    ]
   }
 ];

@@ -272,6 +272,8 @@ export interface ChatContext {
   brand?: string | null;
   /** ICX channel (telegram, livechat …). */
   channel?: string | null;
+  /** Every brand name seen in ICX chats ("SBJ66 Pakistan" …): the brands the agents handle, besides the configured list. */
+  knownBrands?: readonly string[];
 }
 /** Romanised Hindi and Urdu are the same words: the workspace tells which one the customer speaks. */
 export const WORKSPACE_HINDI_URDU: Record<string, 'hi' | 'ur'> = { INR: 'hi', PKR: 'ur' };
@@ -496,7 +498,7 @@ export function evaluateRule(rule: Pick<ExecutableRule, 'ruleType' | 'definition
         const hit = earlyClose(messages, d.closeAskPhrases?.length ? d.closeAskPhrases : CLOSE_ASK_HINTS, d.minCloseMinutes ?? 2);
         if (hit) hits.push(hit);
       }
-      if (d.checks.includes('wrong_brand')) hits.push(...wrongBrand(agent, ctx.brand ?? '', d.brands?.length ? d.brands : DEFAULT_BRANDS));
+      if (d.checks.includes('wrong_brand')) hits.push(...wrongBrand(agent, ctx.brand ?? '', withKnownBrands(d.brands?.length ? d.brands : DEFAULT_BRANDS, ctx.knownBrands ?? [])));
       break;
     }
   }
@@ -576,15 +578,45 @@ export const DEFAULT_BRANDS: { name: string; aliases: string[]; code: string }[]
   { name: 'Marvelbet', aliases: ['marvelbet'], code: '' },
 ];
 
+/** A brand name as ICX gives it, without the country / currency ("SBJ66 Pakistan" → "SBJ66"). */
+export function brandBase(name: string): string {
+  return name
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(pakistan|india|bangladesh|nepal|sri ?lanka|pkr|inr|bdt|npr|lkr|pk|in|bd)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The configured brands plus every other brand the agents handle (seen in ICX), so none is left out. */
+export function withKnownBrands(
+  brands: readonly { name: string; aliases: string[]; code: string }[],
+  known: readonly string[],
+): { name: string; aliases: string[]; code: string }[] {
+  const flat = (a: string) => a.toLowerCase().replace(/[\s._-]+/g, '');
+  const out = brands.map((x) => ({ ...x, aliases: [...x.aliases] }));
+  for (const k of known) {
+    const base = brandBase(k);
+    const f = flat(base);
+    // Short plain words could be ordinary words: a brand needs 4+ letters, or a digit (KV8).
+    if (f.length < 3 || (f.length < 4 && !/\d/.test(f))) continue;
+    if (out.some((x) => [x.name, ...x.aliases].some((a) => flat(a) === f))) continue;
+    out.push({ name: base, aliases: [f], code: '' });
+  }
+  return out;
+}
+
 /** Wrong brand: an agent message names another brand, or shares another brand's link (its link code). */
 function wrongBrand(agent: readonly ChatMessage[], chatBrand: string, brands: readonly { name: string; aliases: string[]; code: string }[]): RuleHit[] {
   const b = chatBrand.toLowerCase().replace(/\s+/g, '');
   const flat = (a: string) => a.toLowerCase().replace(/\s+/g, '');
-  // The chat's own brand: the longest matching name ("Heybaji" is not "Baji Live").
-  const own = brands
-    .flatMap((x) => [x.name, ...x.aliases].map((a) => ({ x, a: flat(a) })))
-    .filter((c) => c.a.length >= 4 && b.includes(c.a))
-    .sort((p, q) => q.a.length - p.a.length)[0]?.x;
+  const base = flat(brandBase(chatBrand)).replace(/[._-]+/g, '');
+  // The chat's own brand: its exact name without the country, else the longest matching name ("Heybaji" is not "Baji Live").
+  const own =
+    brands.find((x) => base && [x.name, ...x.aliases].some((a) => flat(a).replace(/[._-]+/g, '') === base)) ??
+    brands
+      .flatMap((x) => [x.name, ...x.aliases].map((a) => ({ x, a: flat(a) })))
+      .filter((c) => c.a.length >= 4 && b.includes(c.a))
+      .sort((p, q) => q.a.length - p.a.length)[0]?.x;
   if (!own) return []; // brand of the chat unknown: nothing to compare
   const out: RuleHit[] = [];
   for (const m of agent) {
