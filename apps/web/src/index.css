@@ -95,9 +95,9 @@
 .dark {
   color-scheme: dark;
   --color-slate-50: #061031;
-  --color-slate-100: #0d1d4a;
-  --color-slate-200: #1a3270;
-  --color-slate-300: #274590;
+  --color-slate-100: #10245a;
+  --color-slate-200: #25428a;
+  --color-slate-300: #3152a3;
   --color-slate-400: #5f78b4;
   --color-slate-500: #8fa5d6;
   --color-slate-600: #b0c2e8;
@@ -162,6 +162,19 @@
 .dark .border-amber-200 { border-color: rgb(255 196 61 / 0.35); }
 .dark .border-amber-400 { border-color: rgb(255 196 61 / 0.6); }
 .dark .bg-brand-50\/60 { background-color: rgb(31 122 255 / 0.16); }
+
+/* Dark tables and lists: every row and column line clearly visible on navy. */
+.dark tbody tr,
+.dark thead th { border-bottom-color: #2a4a96; }
+.dark th + th,
+.dark td + td { border-left-color: #22407f; }
+.dark tbody tr:hover { background-color: rgb(47 139 255 / 0.06); }
+.dark .divide-slate-100 > :not(:last-child),
+.dark .divide-slate-200 > :not(:last-child) { border-color: #2a4a96; }
+.dark .border-slate-100 { border-color: #22407f; }
+
+/* Light tables: a faint row tint on hover so long rows are easy to follow. */
+tbody tr:hover { background-color: rgb(30 91 216 / 0.03); }
 
 /* Light theme: white panels lift off the canvas with one soft shadow, the same everywhere. */
 .rounded-xl.border.bg-white { box-shadow: 0 1px 2px rgb(16 32 64 / 0.04), 0 2px 8px rgb(16 32 64 / 0.04); }

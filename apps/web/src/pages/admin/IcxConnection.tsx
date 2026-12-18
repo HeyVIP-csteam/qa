@@ -562,35 +562,139 @@ function ProblemsCard({ status, onChanged }: { status: StatusResponse; onChanged
         </>
       }
     >
-      {status.errors.length === 0 ? (
-        <p className="text-sm text-slate-500">No problems in the last 30 days.</p>
-      ) : (
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-slate-500">
-            <tr>
-              <th className="py-1.5 pr-3 font-medium">Time</th>
-              <th className="py-1.5 pr-3 font-medium">Type</th>
-              <th className="py-1.5 pr-3 font-medium">Workspace</th>
-              <th className="py-1.5 pr-3 font-medium">ICX chat</th>
-              <th className="py-1.5 font-medium">Details</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {status.errors.map((e) => (
-              <tr key={e.id}>
-                <td className="whitespace-nowrap py-1.5 pr-3 text-slate-500">{formatDateTime(e.at)}</td>
-                <td className="py-1.5 pr-3">
-                  <Badge tone={e.kind === 'conflict' ? 'amber' : 'red'}>{e.kind}</Badge>
-                </td>
-                <td className="py-1.5 pr-3">{e.workspace ?? '—'}</td>
-                <td className="py-1.5 pr-3 font-mono text-xs">{e.sessionId ?? '—'}</td>
-                <td className="py-1.5 text-slate-700">{e.reason}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <ProblemList errors={status.errors} />
     </Card>
+  );
+}
+
+/** One row per chat and problem: the same chat is often reported again each day. */
+type ProblemRow = { key: string; kind: string; workspace: string | null; sessionId: string | null; reason: string; last: string; first: string; times: number };
+
+function groupProblems(errors: StatusResponse['errors']): ProblemRow[] {
+  const map = new Map<string, ProblemRow>();
+  for (const e of errors) {
+    const key = `${e.kind}|${e.sessionId ?? ''}|${e.reason}`;
+    const r = map.get(key);
+    if (!r) map.set(key, { key, kind: e.kind, workspace: e.workspace, sessionId: e.sessionId, reason: e.reason, last: e.at, first: e.at, times: 1 });
+    else {
+      r.times++;
+      if (e.at > r.last) r.last = e.at;
+      if (e.at < r.first) r.first = e.at;
+    }
+  }
+  // Real failures first, then the newest.
+  return [...map.values()].sort((x, y) => Number(x.kind === 'conflict') - Number(y.kind === 'conflict') || (x.last < y.last ? 1 : -1));
+}
+
+const PROBLEM_PAGE = 8;
+
+function ProblemList({ errors }: { errors: StatusResponse['errors'] }) {
+  const [filter, setFilter] = useState<'all' | 'failed' | 'conflict'>('all');
+  const [showAll, setShowAll] = useState(false);
+  if (errors.length === 0)
+    return (
+      <div className="flex items-center gap-2 text-sm text-slate-600">
+        <CheckCircle2 className="size-4 text-emerald-600" /> No problems in the last 30 days.
+      </div>
+    );
+  const rows = groupProblems(errors);
+  const conflicts = rows.filter((r) => r.kind === 'conflict').length;
+  const failed = rows.length - conflicts;
+  const shown = rows.filter((r) => filter === 'all' || (filter === 'conflict' ? r.kind === 'conflict' : r.kind !== 'conflict'));
+  const visible = showAll ? shown : shown.slice(0, PROBLEM_PAGE);
+  const tabs = [
+    { key: 'all' as const, label: `All (${rows.length})` },
+    { key: 'failed' as const, label: `Errors (${failed})` },
+    { key: 'conflict' as const, label: `Kept original (${conflicts})` },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-lg border border-slate-200 p-0.5" role="tablist" aria-label="Problem type">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={filter === t.key}
+              onClick={() => {
+                setFilter(t.key);
+                setShowAll(false);
+              }}
+              className={cn('rounded-md px-3 py-1.5 text-sm font-medium transition-colors', filter === t.key ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:text-slate-900')}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">Last 30 days · the same chat is shown once, with how many times it happened.</p>
+      </div>
+      {conflicts > 0 && filter !== 'failed' && (
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
+          <b className="font-semibold text-slate-800">Kept original</b> is not an error: ICX changed a chat that someone had already reviewed, so the reviewed version was kept. Nothing needs to be done.
+        </p>
+      )}
+      {shown.length === 0 ? (
+        <p className="py-4 text-center text-sm text-slate-500">Nothing of this type.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr>
+                <th className="px-4 py-2.5">Last seen</th>
+                <th className="px-4 py-2.5">Type</th>
+                <th className="px-4 py-2.5">Workspace</th>
+                <th className="px-4 py-2.5">ICX chat</th>
+                <th className="px-4 py-2.5 text-right">Times</th>
+                <th className="px-4 py-2.5">Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((r) => (
+                <tr key={r.key}>
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatDateTime(r.last)}</td>
+                  <td className="whitespace-nowrap px-4 py-3">
+                    <Badge tone={r.kind === 'conflict' ? 'slate' : 'red'}>{r.kind === 'conflict' ? 'Kept original' : r.kind.charAt(0).toUpperCase() + r.kind.slice(1)}</Badge>
+                  </td>
+                  <td className="px-4 py-3">{r.workspace ?? '—'}</td>
+                  <td className="whitespace-nowrap px-4 py-3">{r.sessionId ? <ChatId id={r.sessionId} /> : '—'}</td>
+                  <td className="px-4 py-3 text-right tabular-nums" title={r.times > 1 ? `First ${formatDateTime(r.first)}` : undefined}>
+                    {r.times}
+                  </td>
+                  <td className="min-w-64 px-4 py-3 text-slate-700">{r.kind === 'conflict' ? 'ICX has a newer version; the reviewed one is kept.' : r.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {shown.length > PROBLEM_PAGE && (
+        <div className="flex justify-center">
+          <Button variant="ghost" onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Show fewer' : `Show all ${shown.length}`}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A long chat id: the first part, with the full id on hover and a copy button. */
+function ChatId({ id }: { id: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      title={`${id} (copy)`}
+      onClick={() => {
+        void navigator.clipboard.writeText(id);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+      className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2 py-0.5 font-mono text-xs text-slate-700 hover:bg-slate-50"
+    >
+      {id.slice(0, 8)}…{done ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3 text-slate-400" />}
+    </button>
   );
 }
 

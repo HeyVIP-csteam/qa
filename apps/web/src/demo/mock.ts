@@ -41,7 +41,11 @@ const DATA: Record<string, unknown> = {
       { workspaceId: 'cd812f84', highWaterMs: Date.now(), scanOffset: 0, lastListAt: now, lastOkAt: now, lastError: null, lastErrorAt: null },
       { workspaceId: 'ab12cd34', highWaterMs: Date.now(), scanOffset: 0, lastListAt: now, lastOkAt: now, lastError: null, lastErrorAt: null },
     ],
-    errors: [],
+    errors: [
+      ...Array.from({ length: 10 }, (_, i) => ({ id: i + 1, sessionId: i % 2 ? '61e050ba-5f2a-4130-8902-6d908123519e' : '94acd9aa-897f-4907-afdf-c28b5ec2fafd', workspace: 'INR', kind: 'conflict', reason: 'ICX has a newer version, but the stored chat was already reviewed: original kept', at: `2026-12-${18 - Math.floor(i / 2)}T0${i % 2 ? 6 : 8}:15:00Z` })),
+      ...['258fb7bd-c911-42c4-9854-69640a59170f', 'ba6504ff-8844-4582-bb14-21a310a97dab', 'dd597ed0-b6a6-4e88-93a1-2e55d6bb1431', '8c18e36e-7caf-4b5f-94e7-5f8681c6f1dc', '15cd8dff-0dfe-4579-8854-6e3bb3ef8c62'].map((sid, i) => ({ id: 20 + i, sessionId: sid, workspace: i ? 'INR' : 'PKR', kind: 'conflict', reason: 'ICX has a newer version, but the stored chat was already reviewed: original kept', at: `2026-12-13T0${i + 1}:12:00Z` })),
+      { id: 40, sessionId: '7d2e1a90-1111-4c2b-9a77-0c4e5b6d7f80', workspace: 'PKR', kind: 'failed', reason: 'ICX returned 502 three times; will retry on the next run', at: '2026-12-17T03:40:00Z' },
+    ],
     failed: [],
   },
   '/icx/bot-chats': { count: 0, deleting: false, deleted: 0 },
