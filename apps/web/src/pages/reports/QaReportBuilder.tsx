@@ -1,7 +1,7 @@
-import { Download, Printer } from 'lucide-react';
+import { ArrowLeft, Download, Printer } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Alert, Button } from '../../components/ui';
+import { Alert, Button, linkButton } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import {
@@ -174,10 +174,10 @@ export function QaReportBuilder() {
     <div className="flex h-full min-h-0">
       <aside className="relative w-72 shrink-0 space-y-5 overflow-y-auto border-r border-slate-200 bg-white p-5" aria-label="Report settings">
         <div>
-          <Link to="/reports" className="text-xs text-brand-700 hover:underline">
-            ‹ QA Reports
+          <Link to="/reports" className={cn(linkButton, 'h-8 px-3 text-xs')}>
+            <ArrowLeft className="size-3.5" aria-hidden /> QA Reports
           </Link>
-          <h1 className="mt-1 text-lg font-semibold text-slate-900">QA mistake report</h1>
+          <h1 className="mt-3 text-lg font-semibold text-slate-900">QA mistake report</h1>
           <p className="text-xs text-slate-500">Choose the period and what goes in; the preview is the file you download.</p>
         </div>
 

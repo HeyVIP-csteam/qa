@@ -146,7 +146,7 @@ type Bubble =
 function Chat({ bubbles, template, tags, className }: { bubbles: Bubble[]; template: string; tags: string; className?: string }) {
   const mistakeHtml = previewHtml(template, PH, tags);
   return (
-    <div className={cn('space-y-2 rounded-xl bg-[#9db7d3] p-3', className)}>
+    <div className={cn('tg-light space-y-2 rounded-xl bg-[#9db7d3] p-3', className)}>
       <div className="flex items-center justify-between rounded-lg bg-white/90 px-3 py-1.5 text-xs">
         <span className="font-semibold text-slate-800">INR Internal</span>
         <span className="text-slate-500">Topic · Crickex India</span>
@@ -487,7 +487,7 @@ function Demo({ v, template, tags, start, onClose }: { v: TgSettings; template: 
           ))}
         </div>
 
-        <div ref={box} className="relative h-[28rem] overflow-hidden rounded-xl bg-[#9db7d3]">
+        <div ref={box} className="tg-light relative h-[28rem] overflow-hidden rounded-xl bg-[#9db7d3]">
           <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-white/95 px-3 py-2 text-xs shadow-sm">
             <span className="font-semibold text-slate-800">INR Internal</span>
             <span className="text-slate-500">{typing ? <span className="text-sky-600">QA Monitoring is typing…</span> : 'Topic · Crickex India'}</span>

@@ -19,6 +19,17 @@ const T = (id: string, ws: string, ty: string, g: string | null, sheets: { year:
 const now = new Date().toISOString();
 const day = now.slice(0, 10);
 
+const DEMO_AGENTS = [
+  ['AD', 'Allaundi', 'PKR', 'CX&MP&BJ', 'internal', '5 min'],
+  ['Abdullah Shafique', 'Abdullah Shafique', 'PKR', 'CX&MP&BJ', 'outsource', null],
+  ['Adrena Mikela', 'Adrena Mikela', 'INR', 'India', 'outsource', null],
+  ['Aishu', 'Sivaraj Krishna Kumar', 'INR', 'CX', 'internal', 'on'],
+  ['Aizal', 'Aizal Ahad', 'PKR', 'SBJ&KV&SB&HB&DP', 'outsource', null],
+  ['Akhila', 'Manoharan Akilan', 'INR', 'CX', 'internal', 'on'],
+].map(([name, real, ws, team, ty, on], i) => ({
+  id: `a${i}`, agentCode: `A${i}`, name, realName: real, agentType: ty, email: `${String(name).toLowerCase().replace(/\W+/g, '.')}@example.com`, kind: 'agent', teamId: null, teamName: team, supervisorUserId: null, supervisorName: null, status: 'active', workspace: ws, online: on === 'on' ? 1 : 0, lastActive: new Date(Date.now() - (i + 1) * 3_600_000).toISOString(),
+}));
+
 const DATA: Record<string, unknown> = {
   '/auth/me': { user: { id: 'demo', email: 'owner@example.com', name: 'Owner (preview)', role: 'super_admin', teamId: null, permissions: PERMISSIONS } },
   '/settings': {
@@ -94,6 +105,21 @@ export function installDemoApi() {
       });
     if (method !== 'GET') return json({ ok: true, preview: true });
     if (path in DATA) return json(DATA[path]);
+    if (path === '/agents') return json({ agents: DEMO_AGENTS });
+    if (path === '/teams')
+      return json({
+        presenceAt: now,
+        presenceError: null,
+        teams: [
+          { id: 't1', name: 'CX', status: 'active', leaderUserId: null, leaderName: null, activeAgents: 14, icxTeamId: 'a', brand: null, workspace: 'INR', teamType: null, agentCount: 14, onlineNow: 3 },
+          { id: 't2', name: 'India', status: 'active', leaderUserId: null, leaderName: null, activeAgents: 15, icxTeamId: 'b', brand: null, workspace: 'INR', teamType: null, agentCount: 15, onlineNow: 2 },
+          { id: 't3', name: 'S10', status: 'active', leaderUserId: null, leaderName: null, activeAgents: 10, icxTeamId: 'c', brand: null, workspace: 'INR', teamType: null, agentCount: 10, onlineNow: 1 },
+          { id: 't4', name: 'CX&MP&BJ', status: 'active', leaderUserId: null, leaderName: null, activeAgents: 20, icxTeamId: 'd', brand: null, workspace: 'PKR', teamType: null, agentCount: 20, onlineNow: 2 },
+          { id: 't5', name: 'SBJ&KV&SB&HB&DP', status: 'active', leaderUserId: null, leaderName: null, activeAgents: 12, icxTeamId: 'e', brand: null, workspace: 'PKR', teamType: null, agentCount: 12, onlineNow: 1 },
+          { id: 't6', name: 'JW', status: 'active', leaderUserId: null, leaderName: null, activeAgents: 7, icxTeamId: 'f', brand: null, workspace: 'PKR', teamType: null, agentCount: 7, onlineNow: 1 },
+        ],
+      });
+    if (path === '/people') return json({ people: [] });
     return json({ error: 'PREVIEW' }, 404);
   };
 }

@@ -2,6 +2,7 @@ import { ArrowLeft, ExternalLink, Loader2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../../lib/api';
+import { linkButton } from '../../components/ui';
 import { ChatRoom } from './ChatRoom';
 import { QaPanel } from './QaPanel';
 import type { ChatDetail } from './shared';
@@ -94,9 +95,9 @@ export function ChatReviewModal({
           <Link
             to={`/monitoring/${chatId}${selectedSeq ? `?seq=${selectedSeq}` : ''}`}
             target="_blank"
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm text-brand-700 hover:bg-slate-50"
+            className={linkButton}
           >
-            Open in Chat Monitoring <ExternalLink className="size-3.5" aria-hidden />
+            <ExternalLink className="size-4" aria-hidden /> Open in Chat Monitoring
           </Link>
           <button type="button" onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
             <X className="size-5" />

@@ -73,6 +73,10 @@ export function Button({
   );
 }
 
+/** The look of a secondary Button, for links that act as buttons (Back, Open in …). */
+export const linkButton =
+  'inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-50';
+
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block text-sm">

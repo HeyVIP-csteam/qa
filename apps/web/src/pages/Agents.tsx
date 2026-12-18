@@ -1,5 +1,5 @@
 import { confirmDialog } from '../components/Feedback';
-import { Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Pencil, Plus, RefreshCw, Search, Trash2, Users } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Field, Input, Modal, PageHeader, Select, FilterField, FilterPanel, formatDateTime } from '../components/ui';
 import { cn } from '../lib/cn';
@@ -234,34 +234,32 @@ export function Agents() {
             const online = list.reduce((n, t) => n + (t.onlineNow ?? 0), 0);
             const selected = filters.workspace === w && w !== '';
             return (
-              <button
-                key={w || 'none'}
-                type="button"
-                onClick={() => {
-                  if (w) apply({ ...draft, workspace: w, teamId: '' });
-                  setTeamsOf(w);
-                }}
-                className={cn('rounded-xl border bg-white p-4 text-left transition hover:border-brand-300', selected ? 'border-brand-500 ring-1 ring-brand-500' : 'border-slate-200')}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-900">{w || 'No currency'}</span>
-                  <span className="text-xs text-brand-700">View teams ›</span>
+              <div key={w || 'none'} className={cn('rounded-xl border bg-white p-4', selected ? 'border-brand-500 ring-1 ring-brand-500' : 'border-slate-200')}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-base font-semibold text-slate-900">{w || 'No currency'}</span>
+                  <Button
+                    className="h-8 px-3 text-xs"
+                    onClick={() => {
+                      if (w) apply({ ...draft, workspace: w, teamId: '' });
+                      setTeamsOf(w);
+                    }}
+                  >
+                    <Users className="size-3.5" /> View teams
+                  </Button>
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-2">
-                  <div>
-                    <div className="text-xs text-slate-500">Agents</div>
-                    <div className="text-2xl font-semibold tabular-nums text-slate-900">{agentsN}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500">Teams</div>
-                    <div className="text-2xl font-semibold tabular-nums text-slate-900">{list.length}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500">On duty now</div>
-                    <div className="text-2xl font-semibold tabular-nums text-emerald-600">{presenceAt ? online : '—'}</div>
-                  </div>
+                  {[
+                    { label: 'Agents', value: agentsN, tone: 'text-slate-900' },
+                    { label: 'Teams', value: list.length, tone: 'text-slate-900' },
+                    { label: 'On duty now', value: presenceAt ? online : '—', tone: 'text-emerald-600' },
+                  ].map((x) => (
+                    <div key={x.label} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                      <div className="text-xs text-slate-500">{x.label}</div>
+                      <div className={cn('mt-0.5 text-2xl font-semibold tabular-nums', x.tone)}>{x.value}</div>
+                    </div>
+                  ))}
                 </div>
-              </button>
+              </div>
             );
           })}
           {teams.length === 0 && <p className="text-sm text-slate-500">No teams yet. {manage && 'Press "Sync teams from ICX" to read them from ICX Genie.'}</p>}

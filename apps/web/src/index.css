@@ -176,6 +176,29 @@
 /* Light tables: a faint row tint on hover so long rows are easy to follow. */
 tbody tr:hover { background-color: rgb(30 91 216 / 0.03); }
 
+/* Dimmed backdrops behind dialogs and menus stay dark (the neutral scale is mirrored in dark mode). */
+.dark .bg-slate-900\/30, .dark .bg-slate-900\/40, .dark .bg-slate-900\/50 { background-color: rgb(1 5 20 / 0.65); }
+
+/* The Telegram look-alike (previews and the animated demo) always looks like Telegram's light theme. */
+.dark .tg-light {
+  color-scheme: light;
+  --color-slate-50: #f4f6f9;
+  --color-slate-100: #eceff4;
+  --color-slate-200: #dde3ea;
+  --color-slate-300: #c9d1dc;
+  --color-slate-400: #95a1b2;
+  --color-slate-500: #657286;
+  --color-slate-600: #4a5568;
+  --color-slate-700: #333d4d;
+  --color-slate-800: #222b38;
+  --color-slate-900: #18212f;
+  color: #18212f;
+}
+.dark .tg-light .bg-white { background-color: #ffffff; background-image: none; }
+.dark .tg-light .bg-slate-50 { background-color: #f4f6f9; }
+.dark .tg-light .text-emerald-700 { color: #047857; }
+.dark .tg-light tbody tr:hover { background-color: transparent; }
+
 /* Light theme: white panels lift off the canvas with one soft shadow, the same everywhere. */
 .rounded-xl.border.bg-white { box-shadow: 0 1px 2px rgb(16 32 64 / 0.04), 0 2px 8px rgb(16 32 64 / 0.04); }
 
