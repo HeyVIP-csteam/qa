@@ -4,6 +4,8 @@ import { Link, useSearchParams } from 'react-router';
 import { Alert, Badge, Button, Field, Input, Modal, PageHeader } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { cn } from '../../lib/cn';
+import { previewHtml } from './notify-preview';
+import { ButtonsCard } from './TgButtons';
 
 /**
  * Notifications: where a confirmed mistake is posted. Telegram (one group per currency and agent type, a topic
@@ -11,7 +13,7 @@ import { cn } from '../../lib/cn';
  * and removes the Sheet row; a new severity or screenshot link edits both.
  */
 
-interface Target {
+export interface Target {
   id: string;
   workspace: string;
   teamType: 'internal' | 'outsource';
@@ -25,7 +27,7 @@ interface Target {
   sheets: { year: number; sheetId: string }[];
   topics: { brand: string; threadId: string }[];
 }
-type TgSettings = Record<string, string>;
+export type TgSettings = Record<string, string>;
 interface TgAction {
   action: string;
   byName: string | null;
@@ -33,7 +35,7 @@ interface TgAction {
   reason: string | null;
   at: string;
 }
-interface Data {
+export interface Data {
   enabled: boolean;
   tg: { settings: TgSettings; defaults: TgSettings; connected: boolean };
   telegram: { set: boolean; bot: string | null };
@@ -165,7 +167,7 @@ export function Notifications() {
       </nav>
 
       <div className="min-w-0 flex-1 overflow-y-auto p-8">
-        <div className="max-w-3xl space-y-5">
+        <div className={cn('space-y-5', current.key === 'buttons' ? 'max-w-6xl' : 'max-w-3xl')}>
           <PageHeader title={current.title} description={DESCRIPTIONS[current.key]} />
           {error && <Alert>{error}</Alert>}
           {current.key === 'switch' && (
@@ -604,34 +606,6 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
   );
 }
 
-/** Telegram HTML shown roughly as Telegram shows it (only its own tags; everything else as text). */
-function previewHtml(template: string, placeholders: { key: string }[], tags: string | null = null) {
-  const example: Record<string, string> = {
-    tags: tags ?? '',
-    severity: 'Minor',
-    date: '17-12-2026',
-    agent: 'Example Agent',
-    icx_name: 'Example',
-    team: 'CX',
-    team_type: 'Internal',
-    currency: 'INR',
-    brand: 'Crickex',
-    subject: 'Late Reply',
-    rule: 'Later replies within 3 minutes',
-    rule_code: 'SOP-F1-008',
-    remark: 'Reply took 4 min 10 s; the limit is 3 min.',
-    chat_link: 'https://cs002.icxglobal.ai/…',
-    qa_link: 'https://csteam-qa.pages.dev/monitoring/…',
-    screenshot: 'https://prnt.sc/example',
-    pic: 'Reviewer',
-  };
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const known = new Set(placeholders.map((p) => p.key));
-  return esc(template)
-    .replace(/&lt;(\/?)(b|i|u|s|code)&gt;/g, '<$1$2>')
-    .replace(/\{([a-z_]+)\}/g, (m, k: string) => (known.has(k) ? esc(example[k] ?? '') : m));
-}
-
 /** One card per group (and the default message): what each group's Telegram message looks like. */
 function TemplateCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
   const [editing, setEditing] = useState<Target | 'default' | null>(null);
@@ -774,179 +748,6 @@ function MessageEditor({ d, target, onClose, onSaved }: { d: Data; target: Targe
         </div>
       </div>
     </Modal>
-  );
-}
-
-const TZ_CHOICES: { tz: string; label: string }[] = [
-  { tz: 'Asia/Colombo', label: 'Sri Lanka time' },
-  { tz: 'Asia/Taipei', label: 'GMT+8' },
-  { tz: 'Asia/Kolkata', label: 'India time' },
-  { tz: 'Asia/Karachi', label: 'Pakistan time' },
-  { tz: 'Asia/Dhaka', label: 'Bangladesh time' },
-  { tz: 'UTC', label: 'UTC' },
-];
-
-const TEXT_FIELDS: { key: string; label: string; hint: string; area?: boolean }[] = [
-  { key: 'btn_confirm', label: 'Confirm button', hint: 'Text on the button.' },
-  { key: 'btn_withdraw', label: 'Withdraw button', hint: 'Text on the button.' },
-  { key: 'ask_sure', label: 'Question after Withdraw', hint: 'Shown at the top of the chat when Withdraw is pressed.' },
-  { key: 'btn_yes', label: '“Yes” button', hint: 'Withdraw for sure: the bot then asks for the reason.' },
-  { key: 'btn_no', label: '“No” button', hint: 'Back to Confirm / Withdraw.' },
-  { key: 'msg_confirmed', label: 'Message after Confirm', hint: '{name} who pressed, {time}, {date}, {tz}.', area: true },
-  { key: 'msg_ask_reason', label: 'Asking for the reason', hint: '{mention} tags who pressed. The reason is their reply to this message.', area: true },
-  { key: 'msg_withdrawn', label: 'Message after Withdraw', hint: '{name}, {reason}, {time}, {date}, {tz}.', area: true },
-  { key: 'remark_confirmed', label: 'Line added to the Sheet’s Detailed Remark', hint: '{name}, {date}, {time}, {tz}.', area: true },
-  { key: 'msg_reminder', label: 'Reminder', hint: '{tags} = the group’s “People to tag”.', area: true },
-  { key: 'msg_web_withdrawn', label: 'Withdrawn later in the QA system', hint: '{name} reviewer, {reason}, {time}, {tz}.', area: true },
-  { key: 'msg_web_confirmed', label: 'Confirmed again in the QA system', hint: '{name} reviewer, {time}, {tz}.', area: true },
-];
-
-/** Telegram buttons: connection, on / off, time zone, reminders and every text the bot writes. */
-function ButtonsCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
-  const [v, setV] = useState<TgSettings>({ ...d.tg.settings });
-  const [err, setErr] = useState<string | null>(null);
-  const set = (k: string, x: string) => setV({ ...v, [k]: x });
-  const save = async () => {
-    try {
-      await api('/notify/tg', { method: 'PUT', json: v });
-      setErr(null);
-      await onChanged();
-    } catch (e) {
-      setErr(errorMessage(e));
-      return false;
-    }
-  };
-  const Switch = ({ k, label, hint }: { k: string; label: string; hint: string }) => (
-    <label className="flex items-start justify-between gap-4">
-      <span>
-        <span className="block text-sm font-medium text-slate-800">{label}</span>
-        <span className="block text-xs text-slate-500">{hint}</span>
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={v[k] === '1'}
-        aria-label={label}
-        onClick={() => set(k, v[k] === '1' ? '0' : '1')}
-        className={cn('relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors', v[k] === '1' ? 'bg-emerald-500' : 'bg-slate-300')}
-      >
-        <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', v[k] === '1' ? 'left-[22px]' : 'left-0.5')} />
-      </button>
-    </label>
-  );
-  return (
-    <div className="space-y-5">
-      <section className={card}>
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">Connection</h2>
-          {d.tg.connected ? <Badge tone="green">Receiving presses</Badge> : <Badge tone="amber">Not connected</Badge>}
-        </div>
-        <p className="text-xs text-slate-500">
-          {d.tg.connected
-            ? 'The bot sends every press and reply to the QA system. Groups and topics it sees are listed under Telegram bot → Find groups and topics.'
-            : 'Connect so the bot can receive presses. Until then mistakes are sent without buttons. Use a bot only for QA (not the attendance bot).'}
-        </p>
-        {err && <Alert>{err}</Alert>}
-        {d.tg.connected ? (
-          <Button
-            onClick={async () => {
-              try {
-                await api('/notify/telegram/disconnect', { method: 'POST' });
-                await onChanged();
-              } catch (e) {
-                setErr(errorMessage(e));
-                return false;
-              }
-            }}
-          >
-            Disconnect
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            disabled={!d.telegram.set}
-            onClick={async () => {
-              try {
-                await api('/notify/telegram/connect', { method: 'POST' });
-                await onChanged();
-              } catch (e) {
-                setErr(errorMessage(e));
-                return false;
-              }
-            }}
-          >
-            Connect
-          </Button>
-        )}
-      </section>
-
-      <section className={card}>
-        <h2 className="text-sm font-semibold text-slate-900">Options</h2>
-        <Switch k="tg_buttons" label="Confirm / Withdraw buttons" hint="Under each new mistake message in the groups." />
-        <Switch k="tg_reminder" label="Reminders" hint="When nobody pressed a button, the bot reminds the group." />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Remind every (days)">
-            <Input inputMode="numeric" value={v.reminder_days ?? ''} onChange={(e) => set('reminder_days', e.target.value.replace(/\D/g, '').slice(0, 3))} />
-          </Field>
-          <Field label="Time zone of the bot’s times">
-            <select
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
-              value={v.tz}
-              onChange={(e) => {
-                const c = TZ_CHOICES.find((x) => x.tz === e.target.value);
-                setV({ ...v, tz: e.target.value, tz_label: c?.label ?? v.tz_label ?? '' });
-              }}
-            >
-              {TZ_CHOICES.map((x) => (
-                <option key={x.tz} value={x.tz}>
-                  {x.label} ({x.tz})
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Time zone name in the texts ({tz})">
-            <Input value={v.tz_label ?? ''} onChange={(e) => set('tz_label', e.target.value)} />
-          </Field>
-        </div>
-      </section>
-
-      <section className={card}>
-        <h2 className="text-sm font-semibold text-slate-900">Texts</h2>
-        <div className="space-y-4">
-          {TEXT_FIELDS.map((f) => (
-            <Field key={f.key} label={f.label} hint={f.hint}>
-              <div className="flex items-start gap-2">
-                {f.area ? (
-                  <textarea
-                    rows={3}
-                    value={v[f.key] ?? ''}
-                    onChange={(e) => set(f.key, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
-                  />
-                ) : (
-                  <Input value={v[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)} />
-                )}
-                {v[f.key] !== d.tg.defaults[f.key] && (
-                  <button type="button" className="mt-2 shrink-0 text-xs text-brand-700 hover:underline" onClick={() => set(f.key, d.tg.defaults[f.key] ?? '')}>
-                    Default
-                  </button>
-                )}
-              </div>
-            </Field>
-          ))}
-        </div>
-      </section>
-
-      <div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-200 bg-slate-50/90 py-3 backdrop-blur">
-        {err && <span className="mr-auto self-center text-sm text-red-700">{err}</span>}
-        <Button variant="ghost" onClick={() => setV({ ...d.tg.settings })}>
-          Undo changes
-        </Button>
-        <Button variant="primary" doneLabel="Saved" onClick={save}>
-          Save
-        </Button>
-      </div>
-    </div>
   );
 }
 
