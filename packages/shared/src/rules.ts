@@ -587,6 +587,15 @@ export function brandBase(name: string): string {
     .trim();
 }
 
+/** Words agents write every day: an ICX brand made only of these is not treated as a brand. */
+const NOT_BRAND_WORDS = new Set(
+  (
+    'welcome hello hi support service services customer customers help helpdesk desk live livechat chat chats test testing demo default general ' +
+    'official team vip bot bots telegram whatsapp facebook messenger website web app online agent agents cs care center centre global main new old ' +
+    'sports sport casino games game bet betting club pro plus max ok deposit withdrawal withdraw payment bonus promo promotion account login register'
+  ).split(' '),
+);
+
 /** The configured brands plus every other brand the agents handle (seen in ICX), so none is left out. */
 export function withKnownBrands(
   brands: readonly { name: string; aliases: string[]; code: string }[],
@@ -599,6 +608,8 @@ export function withKnownBrands(
     const f = flat(base);
     // Short plain words could be ordinary words: a brand needs 4+ letters, or a digit (KV8).
     if (f.length < 3 || (f.length < 4 && !/\d/.test(f))) continue;
+    // An ICX "brand" that is an everyday word (a bot or desk named "Welcome", "Support" …) is not a brand.
+    if (base.toLowerCase().split(/\s+/).every((w) => NOT_BRAND_WORDS.has(w))) continue;
     if (out.some((x) => [x.name, ...x.aliases].some((a) => flat(a) === f))) continue;
     // Its links carry the name too, e.g. https://pkgo1.com/SBJ66PKR, https://pkgo1.com/KV8PKR.
     out.push({ name: base, aliases: [f], code: f });

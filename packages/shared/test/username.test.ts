@@ -329,7 +329,7 @@ describe('wrong brand in a link', () => {
     const { evaluateChat, DEFAULT_QA_THRESHOLDS, brandBase } = await import('../src');
     const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-17T01:0${seq}:00Z` });
     const rule = { id: 'wb3', ruleCode: 'SOP-F1-021', title: "Share only the chat's own brand", sopDefined: true, category: 'wrong_information', severity: 'major', ruleType: 'message_hygiene', definition: { checks: ['wrong_brand'] }, recommendedReply: null };
-    const knownBrands = ['SBJ66 Pakistan', 'KV8 Pakistan', 'JeetWin Pakistan', 'Darazplay Pakistan', 'Superbaji Pakistan'];
+    const knownBrands = ['SBJ66 Pakistan', 'KV8 Pakistan', 'JeetWin Pakistan', 'Darazplay Pakistan', 'Superbaji Pakistan', 'Welcome', 'Live Chat Support'];
     const run = (brand: string, t: string) => evaluateChat([rule] as never, [m(1, 'customer', 'hi'), m(2, 'agent', t)] as never, DEFAULT_QA_THRESHOLDS, { brand, knownBrands }).findings.length;
     expect(brandBase('SBJ66 Pakistan')).toBe('SBJ66');
     // An SBJ66 chat is now checked: another brand's link is a mistake, its own is not.
@@ -340,6 +340,8 @@ describe('wrong brand in a link', () => {
     expect(run('Darazplay Pakistan', 'Download from https://jeetwin.com/app')).toBe(1);
     expect(run('Darazplay Pakistan', 'KV8 par login karein')).toBe(1);
     expect(run('KV8 Pakistan', 'KV8 par login karein')).toBe(0);
+    // An ICX brand that is an everyday word is not a brand.
+    expect(run('Crickex India', 'Welcome to Crickex! How can I help? Live chat support is here.')).toBe(0);
     // Brand links: pkgo1.com/<brand><currency>.
     expect(run('SBJ66 Pakistan', 'Link: https://pkgo1.com/SBJ66PKR')).toBe(0);
     expect(run('Darazplay Pakistan', 'Link: https://pkgo1.com/SBJ66PKR')).toBe(1);
