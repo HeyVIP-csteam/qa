@@ -1,5 +1,5 @@
 import { Pause, Play, RotateCcw } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, Field, Input, Modal } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { cn } from '../../lib/cn';
@@ -229,100 +229,243 @@ function bubblesFor(state: string, v: TgSettings, connected: boolean): Bubble[] 
 }
 
 // ------------------------------------------------------------------ animated demo
-interface Step {
-  caption: string;
-  bubbles: Bubble[];
+/** A message in the demo chat. */
+interface DMsg {
+  id: string;
+  from: 'bot' | 'user';
+  name: string;
+  /** HTML (bot) or text (user). */
+  html: string;
+  replyTo?: string;
+  buttons?: string[];
+  struck?: boolean;
+  head?: string;
+  mistake?: boolean;
 }
-function scenarios(v: TgSettings): { key: string; label: string; steps: Step[] }[] {
+type Action =
+  | { do: 'say'; text: string }
+  | { do: 'typing'; ms: number }
+  | { do: 'post'; msg: DMsg }
+  | { do: 'edit'; id: string; patch: Partial<DMsg> }
+  | { do: 'point'; id: string; button: number }
+  | { do: 'click'; id: string; button: number; toast?: string }
+  | { do: 'type'; name: string; text: string; replyTo: string }
+  | { do: 'wait'; ms: number };
+
+function scripts(v: TgSettings, mistakeHtml: string): { key: string; label: string; actions: Action[] }[] {
   const btns = [v.btn_confirm ?? '', v.btn_withdraw ?? ''];
-  const m = (extra: Partial<Extract<Bubble, { kind: 'mistake' }>> = {}): Bubble => ({ kind: 'mistake', ...extra });
-  const confirmed = { kind: 'bot', html: sample(v.msg_confirmed ?? '', v), reply: true } as Bubble;
+  const yesNo = [v.btn_yes ?? '', v.btn_no ?? ''];
+  const mistake: DMsg = { id: 'm', from: 'bot', name: 'QA Monitoring', html: mistakeHtml, buttons: btns, mistake: true };
+  const intro: Action[] = [
+    { do: 'say', text: 'A reviewer confirms a mistake in the QA system. The bot posts it in the group, with the two buttons.' },
+    { do: 'typing', ms: 1200 },
+    { do: 'post', msg: mistake },
+    { do: 'wait', ms: 1400 },
+  ];
+  const askReason: DMsg = { id: 'ask', from: 'bot', name: 'QA Monitoring', html: sample(v.msg_ask_reason ?? '', v), replyTo: 'm' };
+  const withdrawTo = (who: string): Action[] => [
+    { do: 'say', text: `${who} presses “${v.btn_withdraw}”.` },
+    { do: 'point', id: 'm', button: 1 },
+    { do: 'click', id: 'm', button: 1, toast: v.ask_sure },
+    { do: 'edit', id: 'm', patch: { buttons: yesNo } },
+    { do: 'wait', ms: 900 },
+    { do: 'say', text: `Telegram asks “${v.ask_sure}” — ${who} presses “${v.btn_yes}”.` },
+    { do: 'point', id: 'm', button: 0 },
+    { do: 'click', id: 'm', button: 0 },
+    { do: 'edit', id: 'm', patch: { buttons: btns } },
+    { do: 'say', text: `The bot asks ${who} for the reason.` },
+    { do: 'typing', ms: 1000 },
+    { do: 'post', msg: askReason },
+    { do: 'wait', ms: 900 },
+  ];
   return [
     {
       key: 'confirm',
       label: `Press "${v.btn_confirm}"`,
-      steps: [
-        { caption: 'A reviewer confirms a mistake in the QA system: the bot posts it in the group with the two buttons.', bubbles: [m({ buttons: btns })] },
-        { caption: `Ben presses "${v.btn_confirm}".`, bubbles: [m({ buttons: btns }), { kind: 'toast', text: 'Confirmed' }] },
-        { caption: 'The buttons go away and the bot records who confirmed and when. The line is added to the Sheet’s Detailed Remark.', bubbles: [m(), confirmed] },
+      actions: [
+        ...intro,
+        { do: 'say', text: `Ben checks the chat and presses “${v.btn_confirm}”.` },
+        { do: 'point', id: 'm', button: 0 },
+        { do: 'click', id: 'm', button: 0, toast: 'Confirmed' },
+        { do: 'edit', id: 'm', patch: { buttons: [] } },
+        { do: 'say', text: 'The buttons go away. The bot records who confirmed and when; the line is added to the Sheet’s Detailed Remark.' },
+        { do: 'typing', ms: 1000 },
+        { do: 'post', msg: { id: 'c', from: 'bot', name: 'QA Monitoring', html: sample(v.msg_confirmed ?? '', v), replyTo: 'm' } },
+        { do: 'wait', ms: 2500 },
       ],
     },
     {
       key: 'withdraw',
       label: `Press "${v.btn_withdraw}"`,
-      steps: [
-        { caption: 'The mistake is posted with the two buttons.', bubbles: [m({ buttons: btns })] },
-        { caption: `Ben presses "${v.btn_withdraw}": the bot asks if he is sure.`, bubbles: [{ kind: 'toast', text: v.ask_sure ?? '' }, m({ buttons: [v.btn_yes ?? '', v.btn_no ?? ''] })] },
-        { caption: `He presses "${v.btn_yes}": the bot asks him for the reason.`, bubbles: [m({ buttons: btns }), { kind: 'bot', html: sample(v.msg_ask_reason ?? '', v), reply: true }] },
-        {
-          caption: 'Ben replies with the reason.',
-          bubbles: [m({ buttons: btns }), { kind: 'bot', html: sample(v.msg_ask_reason ?? '', v), reply: true }, { kind: 'user', name: 'Ben', text: 'Agent asked first', reply: 'please reply…' }],
-        },
-        {
-          caption: 'The mistake is withdrawn: the message is struck through, the Sheet row removed and the QA system updated.',
-          bubbles: [
-            m({ struck: true, head: '❌ WITHDRAWN · Withdrawn on Telegram by Ben (@ben): Agent asked first' }),
-            { kind: 'user', name: 'Ben', text: 'Agent asked first', reply: 'please reply…' },
-            { kind: 'bot', html: sample(v.msg_withdrawn ?? '', v), reply: true },
-          ],
-        },
+      actions: [
+        ...intro,
+        ...withdrawTo('Ben'),
+        { do: 'say', text: 'Ben replies to that message with the reason.' },
+        { do: 'type', name: 'Ben', text: 'Agent asked first', replyTo: 'ask' },
+        { do: 'say', text: 'The mistake is withdrawn: the message is struck through, the Sheet row removed and the QA system updated.' },
+        { do: 'edit', id: 'm', patch: { buttons: [], struck: true, head: '❌ WITHDRAWN · Withdrawn on Telegram by Ben (@ben): Agent asked first' } },
+        { do: 'typing', ms: 900 },
+        { do: 'post', msg: { id: 'w', from: 'bot', name: 'QA Monitoring', html: sample(v.msg_withdrawn ?? '', v), replyTo: 'm' } },
+        { do: 'wait', ms: 2500 },
       ],
     },
     {
       key: 'no',
       label: `Press "${v.btn_no}"`,
-      steps: [
-        { caption: `Ben presses "${v.btn_withdraw}" by mistake.`, bubbles: [{ kind: 'toast', text: v.ask_sure ?? '' }, m({ buttons: [v.btn_yes ?? '', v.btn_no ?? ''] })] },
-        { caption: `He presses "${v.btn_no}": the two buttons come back, nothing changes.`, bubbles: [m({ buttons: btns })] },
+      actions: [
+        ...intro,
+        { do: 'say', text: `Ben presses “${v.btn_withdraw}” by mistake.` },
+        { do: 'point', id: 'm', button: 1 },
+        { do: 'click', id: 'm', button: 1, toast: v.ask_sure },
+        { do: 'edit', id: 'm', patch: { buttons: yesNo } },
+        { do: 'wait', ms: 900 },
+        { do: 'say', text: `He presses “${v.btn_no}”: the two buttons come back and nothing changes.` },
+        { do: 'point', id: 'm', button: 1 },
+        { do: 'click', id: 'm', button: 1 },
+        { do: 'edit', id: 'm', patch: { buttons: btns } },
+        { do: 'wait', ms: 2500 },
       ],
     },
     {
       key: 'other',
       label: 'Someone else replies',
-      steps: [
-        { caption: `Ben pressed "${v.btn_yes}" and the bot asks him why.`, bubbles: [m({ buttons: btns }), { kind: 'bot', html: sample(v.msg_ask_reason ?? '', v), reply: true }] },
-        {
-          caption: 'Sara replies instead: only Ben’s reply counts, so nothing changes.',
-          bubbles: [m({ buttons: btns }), { kind: 'bot', html: sample(v.msg_ask_reason ?? '', v), reply: true }, { kind: 'user', name: 'Sara', text: 'no it is fine', reply: 'please reply…' }],
-        },
-        { caption: `Meanwhile anyone can still press "${v.btn_confirm}"; then Ben’s later reply is ignored.`, bubbles: [m(), confirmed] },
+      actions: [
+        ...intro,
+        ...withdrawTo('Ben'),
+        { do: 'say', text: 'Sara replies instead of Ben: only Ben’s reply counts, so nothing changes.' },
+        { do: 'type', name: 'Sara', text: 'no it is fine', replyTo: 'ask' },
+        { do: 'wait', ms: 1200 },
+        { do: 'say', text: `Meanwhile anyone can still press “${v.btn_confirm}”: Lee does.` },
+        { do: 'point', id: 'm', button: 0 },
+        { do: 'click', id: 'm', button: 0, toast: 'Confirmed' },
+        { do: 'edit', id: 'm', patch: { buttons: [] } },
+        { do: 'typing', ms: 900 },
+        { do: 'post', msg: { id: 'c', from: 'bot', name: 'QA Monitoring', html: sample(v.msg_confirmed ?? '', v, { name: 'Lee (@lee)' }), replyTo: 'm' } },
+        { do: 'wait', ms: 2500 },
       ],
     },
     {
       key: 'reminder',
       label: 'Nobody presses',
-      steps: [
-        { caption: 'The mistake is posted, but nobody presses a button.', bubbles: [m({ buttons: btns })] },
-        {
-          caption: `After ${v.reminder_days || '?'} days the bot reminds the group${v.tg_reminder === '1' ? '' : ' (reminders are off now)'}.`,
-          bubbles: [m({ buttons: btns }), { kind: 'bot', html: sample(v.msg_reminder ?? '', v), reply: true }],
-        },
+      actions: [
+        ...intro,
+        { do: 'say', text: `Nobody presses a button. ${v.reminder_days || '?'} days later the bot reminds the group${v.tg_reminder === '1' ? '' : ' (reminders are off now)'}.` },
+        { do: 'wait', ms: 1200 },
+        { do: 'typing', ms: 1000 },
+        { do: 'post', msg: { id: 'r', from: 'bot', name: 'QA Monitoring', html: sample(v.msg_reminder ?? '', v), replyTo: 'm' } },
+        { do: 'wait', ms: 2500 },
       ],
     },
   ];
 }
 
 function Demo({ v, template, tags, start, onClose }: { v: TgSettings; template: string; tags: string; start: string; onClose: () => void }) {
-  const all = useMemo(() => scenarios(v), [v]);
+  const all = useMemo(() => scripts(v, previewHtml(template, PH, tags)), [v, template, tags]);
   const [sc, setSc] = useState(all.find((x) => x.key === start)?.key ?? all[0]!.key);
-  const [i, setI] = useState(0);
-  const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState(1.5);
-  const steps = all.find((x) => x.key === sc)!.steps;
+  const [run, setRun] = useState(0); // bumps to replay
+  const [speed, setSpeed] = useState(1);
+  const [paused, setPaused] = useState(false);
+  const [msgs, setMsgs] = useState<DMsg[]>([]);
+  const [caption, setCaption] = useState('');
+  const [typing, setTyping] = useState(false);
+  const [composer, setComposer] = useState<{ name: string; text: string; replyTo: string } | null>(null);
+  const [cursor, setCursor] = useState<{ x: number; y: number; down: boolean } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [pos, setPos] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
+  const actions = all.find((x) => x.key === sc)!.actions;
+
   useEffect(() => {
-    if (!playing) return;
-    if (i >= steps.length - 1) {
-      setPlaying(false);
-      return;
-    }
-    const t = setTimeout(() => setI((x) => x + 1), 2600 / speed);
-    return () => clearTimeout(t);
-  }, [i, playing, speed, steps.length]);
-  const pick = (k: string) => {
-    setSc(k);
-    setI(0);
-    setPlaying(true);
+    let alive = true;
+    const sleep = async (ms: number) => {
+      let left = ms;
+      while (left > 0 && alive) {
+        await new Promise((r) => setTimeout(r, 16));
+        if (!pausedRef.current) left -= 16 * speedRef.current;
+      }
+    };
+    const buttonXY = (id: string, b: number) => {
+      const el = box.current?.querySelector<HTMLElement>(`[data-btn="${id}:${b}"]`);
+      const root = box.current?.getBoundingClientRect();
+      if (!el || !root) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left - root.left + r.width / 2, y: r.top - root.top + r.height / 2 };
+    };
+    (async () => {
+      setMsgs([]);
+      setCaption('');
+      setTyping(false);
+      setComposer(null);
+      setToast(null);
+      setCursor({ x: (box.current?.clientWidth ?? 600) - 70, y: (box.current?.clientHeight ?? 440) - 90, down: false });
+      setPos(0);
+      for (let k = 0; k < actions.length && alive; k++) {
+        const a = actions[k]!;
+        setPos(k + 1);
+        if (a.do === 'say') setCaption(a.text);
+        else if (a.do === 'wait') await sleep(a.ms);
+        else if (a.do === 'typing') {
+          setTyping(true);
+          await sleep(a.ms);
+          setTyping(false);
+        } else if (a.do === 'post') {
+          setMsgs((m) => [...m, a.msg]);
+          await sleep(650);
+        } else if (a.do === 'edit') {
+          setMsgs((m) => m.map((x) => (x.id === a.id ? { ...x, ...a.patch } : x)));
+          await sleep(400);
+        } else if (a.do === 'point') {
+          await sleep(250);
+          const p = buttonXY(a.id, a.button);
+          if (p) setCursor({ x: p.x - 2, y: p.y - 2, down: false });
+          await sleep(1000);
+        } else if (a.do === 'click') {
+          setCursor((c) => (c ? { ...c, down: true } : c));
+          await sleep(180);
+          setCursor((c) => (c ? { ...c, down: false } : c));
+          if (a.toast) {
+            setToast(a.toast);
+            setTimeout(() => alive && setToast(null), 1600 / speedRef.current);
+          }
+          await sleep(300);
+        } else if (a.do === 'type') {
+          setComposer({ name: a.name, text: '', replyTo: a.replyTo });
+          setCursor((c) => (c ? { ...c, x: 60, y: (box.current?.clientHeight ?? 400) - 24 } : c));
+          await sleep(700);
+          for (let n = 1; n <= a.text.length && alive; n++) {
+            setComposer({ name: a.name, text: a.text.slice(0, n), replyTo: a.replyTo });
+            await sleep(75);
+          }
+          await sleep(500);
+          setComposer(null);
+          setMsgs((m) => [...m, { id: `u${k}`, from: 'user', name: a.name, html: esc(a.text), replyTo: a.replyTo }]);
+          await sleep(600);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [actions, run]);
+
+
+  const quote = (id?: string) => {
+    const q = msgs.find((m) => m.id === id);
+    if (!q) return null;
+    const text = q.html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    return (
+      <div className={cn('mb-1 border-l-2 pl-1.5 text-[11px]', q.from === 'bot' ? 'border-orange-400' : 'border-emerald-500')}>
+        <div className={cn('font-semibold', q.from === 'bot' ? 'text-orange-600' : 'text-emerald-700')}>{q.name}</div>
+        <div className="truncate text-slate-500">{text.slice(0, 70)}</div>
+      </div>
+    );
   };
+
   return (
     <Modal title="▶ Demo · nothing is sent" onClose={onClose} wide>
       <div className="space-y-3">
@@ -332,35 +475,122 @@ function Demo({ v, template, tags, start, onClose }: { v: TgSettings; template: 
             <button
               key={x.key}
               type="button"
-              onClick={() => pick(x.key)}
+              onClick={() => {
+                setSc(x.key);
+                setRun((r) => r + 1);
+                setPaused(false);
+              }}
               className={cn('rounded-full border px-3 py-1', x.key === sc ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50')}
             >
               {x.label}
             </button>
           ))}
         </div>
-        <Chat bubbles={steps[i]!.bubbles} template={template} tags={tags} className="min-h-[22rem]" />
-        <div className="flex items-start gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800">
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white">{i + 1}</span>
-          {steps[i]!.caption}
+
+        <div ref={box} className="relative h-[28rem] overflow-hidden rounded-xl bg-[#9db7d3]">
+          <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-white/95 px-3 py-2 text-xs shadow-sm">
+            <span className="font-semibold text-slate-800">INR Internal</span>
+            <span className="text-slate-500">{typing ? <span className="text-sky-600">QA Monitoring is typing…</span> : 'Topic · Crickex India'}</span>
+          </div>
+          <div ref={scroller} className="absolute inset-x-0 bottom-12 top-9 flex flex-col justify-end overflow-hidden px-3 pb-3">
+            <div className="mx-auto mb-2 w-fit rounded-full bg-slate-700/40 px-2.5 py-0.5 text-[11px] text-white">Today</div>
+            {msgs.map((m) => (
+              <div key={m.id} className="demo-grow">
+                <div className="min-h-0 overflow-hidden">
+                  <div className="pt-2">
+              {m.from === 'user' ? (
+                <div className="demo-in ml-auto max-w-[75%] rounded-xl rounded-br-sm bg-[#e1f7cf] px-3 py-1.5 text-xs text-slate-800 shadow-sm">
+                  <div className="font-semibold text-emerald-700">{m.name}</div>
+                  {quote(m.replyTo)}
+                  <div dangerouslySetInnerHTML={{ __html: m.html }} />
+                </div>
+              ) : (
+                <div className="demo-in max-w-[85%]">
+                  <div className="rounded-xl rounded-bl-sm bg-white px-3 py-1.5 text-xs text-slate-800 shadow-sm">
+                    <div className="font-semibold text-orange-600">{m.name}</div>
+                    {quote(m.replyTo)}
+                    {m.head && <div className="font-semibold">{m.head}</div>}
+                    <div
+                      className={cn('whitespace-pre-wrap transition-colors duration-700', m.mistake && 'max-h-40 overflow-hidden', m.struck && 'text-slate-400 line-through')}
+                      dangerouslySetInnerHTML={{ __html: m.html }}
+                    />
+                  </div>
+                  {m.buttons && m.buttons.length > 0 && (
+                    <div className="mt-1 grid gap-1" style={{ gridTemplateColumns: `repeat(${m.buttons.length}, minmax(0, 1fr))` }}>
+                      {m.buttons.map((t, j) => (
+                        <div key={`${t}${j}`} data-btn={`${m.id}:${j}`} className="demo-fade rounded-lg bg-white/70 py-1.5 text-center text-xs font-medium text-slate-800">
+                          {t}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div className={cn('demo-typing', typing && 'on')}>
+              <div className="min-h-0 overflow-hidden">
+                <div className="pt-2">
+                  <div className="w-fit rounded-xl rounded-bl-sm bg-white px-3 py-2 shadow-sm">
+                    <span className="demo-dots inline-flex gap-1">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          {/* Message box at the bottom, as in Telegram. */}
+          <div className="absolute inset-x-0 bottom-0 border-t border-slate-200 bg-white px-3 py-2 text-xs">
+            {composer && (
+              <div className="mb-1 border-l-2 border-sky-500 pl-1.5 text-[11px] text-slate-500">
+                Reply to <b className="text-sky-700">QA Monitoring</b> · {composer.name} is writing
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <span className={cn('flex-1 truncate', composer?.text ? 'text-slate-800' : 'text-slate-400')}>
+                {composer?.text || 'Write a message…'}
+                {composer && <span className="demo-caret ml-px inline-block h-3.5 w-px translate-y-0.5 bg-slate-800" />}
+              </span>
+              <span className={cn('rounded-full px-2 py-0.5 text-[11px]', composer?.text ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-400')}>Send</span>
+            </div>
+          </div>
+          {toast && <div className="demo-pop absolute left-1/2 top-12 z-20 -translate-x-1/2 rounded-lg bg-slate-900/85 px-3 py-1.5 text-xs text-white shadow">{toast}</div>}
+          {cursor && (
+            <div
+              className="pointer-events-none absolute left-0 top-0 z-30 will-change-transform"
+              style={{ transform: `translate(${cursor.x}px, ${cursor.y}px)`, transition: 'transform 850ms cubic-bezier(.45,.05,.25,1)' }}
+            >
+              {cursor.down && <span className="demo-ripple absolute -left-4 -top-4 size-8 rounded-full bg-sky-400/50" />}
+              <svg width="20" height="22" viewBox="0 0 20 22" className="drop-shadow transition-transform duration-150 ease-out" style={{ transform: cursor.down ? 'scale(.8)' : 'scale(1)', transformOrigin: '2px 1px' }}>
+                <path d="M2 1 L2 18 L6.5 13.8 L9.6 20.5 L12.6 19.1 L9.6 12.6 L15.5 12.6 Z" fill="#fff" stroke="#0f172a" strokeWidth="1.5" strokeLinejoin="round" />
+              </svg>
+            </div>
+          )}
         </div>
+
+        <div className="flex min-h-[3rem] items-start gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800">{caption || '…'}</div>
         <div className="flex items-center gap-2">
-          <Button onClick={() => (i >= steps.length - 1 ? (setI(0), setPlaying(true)) : setPlaying(!playing))}>
-            {playing ? <Pause className="size-4" /> : <Play className="size-4" />} {playing ? 'Pause' : 'Play'}
+          <Button onClick={() => setPaused(!paused)}>
+            {paused ? <Play className="size-4" /> : <Pause className="size-4" />} {paused ? 'Play' : 'Pause'}
           </Button>
           <Button
             onClick={() => {
-              setI(0);
-              setPlaying(true);
+              setRun((r) => r + 1);
+              setPaused(false);
             }}
           >
             <RotateCcw className="size-4" /> Replay
           </Button>
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
-            <div className="h-full bg-brand-600 transition-all" style={{ width: `${((i + 1) / steps.length) * 100}%` }} />
+            <div className="h-full bg-brand-600 transition-all" style={{ width: `${(pos / actions.length) * 100}%` }} />
           </div>
           <select className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} aria-label="Speed">
-            {[1, 1.5, 2].map((x) => (
+            {[0.75, 1, 1.5, 2].map((x) => (
               <option key={x} value={x}>
                 {x}×
               </option>
@@ -368,6 +598,23 @@ function Demo({ v, template, tags, start, onClose }: { v: TgSettings; template: 
           </select>
         </div>
       </div>
+      <style>{`
+        .demo-pop { animation: demoPop .35s cubic-bezier(.2,.8,.2,1) both }
+        @keyframes demoPop { from { opacity: 0; transform: translateY(6px) scale(.98) } to { opacity: 1; transform: none } }
+        .demo-grow { display: grid; grid-template-rows: 1fr; animation: demoGrow .45s cubic-bezier(.2,.8,.2,1) both }
+        @keyframes demoGrow { from { grid-template-rows: 0fr } to { grid-template-rows: 1fr } }
+        .demo-in { animation: demoIn .45s cubic-bezier(.2,.8,.2,1) both }
+        @keyframes demoIn { from { opacity: 0; transform: translateY(10px) scale(.97) } to { opacity: 1; transform: none } }
+        .demo-fade { animation: demoFade .3s ease-out both } @keyframes demoFade { from { opacity: 0 } to { opacity: 1 } }
+        .demo-typing { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .35s cubic-bezier(.2,.8,.2,1), opacity .25s }
+        .demo-typing.on { grid-template-rows: 1fr; opacity: 1 }
+        .demo-dots i { width: 6px; height: 6px; border-radius: 9999px; background: #94a3b8; animation: demoDot 1s infinite }
+        .demo-dots i:nth-child(2) { animation-delay: .15s } .demo-dots i:nth-child(3) { animation-delay: .3s }
+        @keyframes demoDot { 0%, 80%, 100% { opacity: .3; transform: translateY(0) } 40% { opacity: 1; transform: translateY(-3px) } }
+        .demo-caret { animation: demoCaret 1s steps(1) infinite } @keyframes demoCaret { 50% { opacity: 0 } }
+        .demo-ripple { animation: demoRipple .45s ease-out both } @keyframes demoRipple { from { transform: scale(.3); opacity: .9 } to { transform: scale(1.6); opacity: 0 } }
+        @media (prefers-reduced-motion: reduce) { .demo-pop, .demo-ripple, .demo-grow, .demo-in, .demo-fade { animation: none } }
+      `}</style>
     </Modal>
   );
 }
