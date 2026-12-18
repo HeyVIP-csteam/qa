@@ -1,10 +1,11 @@
-import { Activity, CalendarDays, Check, ChevronDown, LogOut, Moon, Sun, UserRound } from 'lucide-react';
+import { Activity, CalendarDays, Check, ChevronDown, Image as ImageIcon, LogOut, Moon, Sun, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
 import { ROLE_LABELS, useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
 import { applyTheme, storedTheme, type Theme } from '../lib/theme';
+import { setBg, storedBg, type BgMode } from '../lib/background';
 
 /** Time zones for the clock in the top bar (days in the reports are always GMT+8). */
 const ZONES = [
@@ -183,7 +184,7 @@ function ZonePicker({ zone, now, onPick }: { zone: string; now: Date; onPick: (z
   );
 }
 
-function ThemeButton() {
+export function ThemeButton() {
   const [theme, setTheme] = useState<Theme>(storedTheme);
   const next: Theme = theme === 'dark' ? 'light' : 'dark';
   return (
@@ -199,6 +200,40 @@ function ThemeButton() {
     >
       {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
     </button>
+  );
+}
+
+/** Background picture: moving, still or none (this browser only). */
+function BackgroundChoice() {
+  const [mode, setMode] = useState<BgMode>(storedBg);
+  const opts: { key: BgMode; label: string }[] = [
+    { key: 'video', label: 'Moving' },
+    { key: 'still', label: 'Still' },
+    { key: 'off', label: 'Off' },
+  ];
+  return (
+    <div className="border-b border-slate-200 px-4 py-3">
+      <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-slate-500">
+        <ImageIcon className="size-3.5" aria-hidden /> Background
+      </div>
+      <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 p-0.5" role="radiogroup" aria-label="Background">
+        {opts.map((o) => (
+          <button
+            key={o.key}
+            type="button"
+            role="radio"
+            aria-checked={mode === o.key}
+            onClick={() => {
+              setMode(o.key);
+              setBg(o.key);
+            }}
+            className={cn('rounded-md py-1.5 text-xs font-medium transition-colors', mode === o.key ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -251,6 +286,7 @@ function AccountMenu() {
             <div className="truncate text-xs text-slate-500">{user.email}</div>
             <div className="mt-1 text-xs font-medium text-brand-700">{ROLE_LABELS[user.role]}</div>
           </div>
+          <BackgroundChoice />
           <div className="p-1.5">
             <Link role="menuitem" to="/account" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100">
               <UserRound className="size-4 text-slate-500" /> My account

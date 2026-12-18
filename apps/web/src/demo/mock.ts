@@ -116,6 +116,7 @@ const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { sta
 
 export function installDemoApi() {
   const { now, DEMO_AGENTS, DATA, chat } = demoData();
+  let signedIn = true;
   if (location.pathname === '/' || location.pathname.endsWith('index.html')) history.replaceState(null, '', '/admin/settings');
   const real = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -133,6 +134,17 @@ export function installDemoApi() {
           { chatId: '-1003374544688', title: 'Team B PKR Monitoring Chat Review Report', topics: [] },
         ],
       });
+    // Sign out / in works in the preview (any password).
+    if (path === '/auth/logout') {
+      signedIn = false;
+      return json({ ok: true });
+    }
+    if (path === '/auth/salt') return json({ salt: 'AAAAAAAAAAAAAAAAAAAAAA', iterations: 1000 });
+    if (path === '/auth/login') {
+      signedIn = true;
+      return json(DATA['/auth/me']);
+    }
+    if (path === '/auth/me' && !signedIn) return json({ error: 'UNAUTHENTICATED' }, 401);
     if (method === 'POST' && path === '/chats/demo-chat/manual-findings') {
       // Preview: the mistake is shown in the chat as it would be (nothing is sent).
       const b = JSON.parse(String(init?.body ?? '{}')) as { subject: string; severity: string; messageSeq?: number; remark: string; screenshotUrl?: string };

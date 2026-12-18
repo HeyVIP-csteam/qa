@@ -17,6 +17,7 @@ import { useEffect, useState, type ComponentType } from 'react';
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
+import { Background } from './Background';
 import { ConfirmHost } from './Feedback';
 import { ReadingPopup } from './ReadingPopup';
 import { TopBar } from './TopBar';
@@ -105,6 +106,7 @@ export function AppShell() {
 
   return (
     <div className="flex h-screen overflow-hidden">
+      <Background />
       {/* Wide screens (1280 px and more): the full menu is always shown. */}
       <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white xl:flex">{sidebar}</aside>
       {/* Narrower screens: the menu is folded away and opens from the ☰ button. */}

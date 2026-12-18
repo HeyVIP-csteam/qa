@@ -1,21 +1,26 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
+import { Background } from '../components/Background';
+import { ThemeButton } from '../components/TopBar';
 import { Alert, Button, Field, Input } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
 export function AuthCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="grid min-h-screen place-items-center bg-slate-50 p-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center justify-center gap-2">
-          <div className="grid size-8 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
-          <span className="text-base font-semibold tracking-wide">ICX QA SYSTEM</span>
+    <div className="relative grid min-h-screen place-items-center p-4">
+      {/* The same moving background as inside the system (sunrise / night city). */}
+      <Background soft />
+      <div className="absolute right-4 top-4">
+        <ThemeButton />
+      </div>
+      <div className="auth-card w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 p-7 shadow-2xl">
+        <div className="flex items-center gap-2.5 pb-1">
+          <div className="grid size-9 place-items-center rounded-lg bg-brand-600 text-xs font-bold text-white">QA</div>
+          <span className="text-base font-semibold tracking-wide text-slate-900">ICX QA SYSTEM</span>
         </div>
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h1 className="text-lg font-semibold">{title}</h1>
-          {children}
-        </div>
+        <h1 className="text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
+        {children}
       </div>
     </div>
   );
