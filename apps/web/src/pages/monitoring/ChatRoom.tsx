@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowUpRight, Bot, Check, ChevronDown, Copy, Headset, In
 import { Fragment, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { LANGUAGE_NAMES } from '@icx/shared';
 import { api, errorMessage } from '../../lib/api';
-import { Button } from '../../components/ui';
+import { Button, Select } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
 import { channelLabel, counts, deleteChats, dayLabel, duration, effectiveSeverity, SEVERITY_ORDER, severityColor, timeOnly, type ChatDetail, type Finding, type Message } from './shared';
@@ -593,13 +593,13 @@ function TranslateBar({ chatId, state, setState }: { chatId: string; state: Tran
     <div className="mt-2 space-y-1.5">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Languages className="size-4 text-slate-500" aria-hidden />
-        <select aria-label="Translate to" value={state.target} disabled={state.busy} onChange={(e) => void changeTarget(e.target.value)} className="h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs">
+        <Select aria-label="Translate to" value={state.target} disabled={state.busy} onChange={(e) => void changeTarget(e.target.value)} className="h-7 w-28 rounded-md px-2 text-xs">
           {state.targets.map((t) => (
             <option key={t} value={t}>
               {cap(t)}
             </option>
           ))}
-        </select>
+        </Select>
         {state.remaining > 0 && (
           <button onClick={() => void run()} disabled={state.busy} className="rounded-md bg-brand-600 px-2.5 py-1 font-medium text-white hover:bg-brand-700 disabled:opacity-60">
             {state.busy ? `Translating… ${count} done` : count ? `Translate the rest (${state.remaining})` : `Translate (${state.remaining} message${state.remaining === 1 ? '' : 's'})`}

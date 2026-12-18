@@ -3,6 +3,7 @@ import { AlertTriangle, CheckSquare, MoreHorizontal, Search, Trash2, UserCheck, 
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { DateRangeButton } from '../../components/DateRangePicker';
+import { Select } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
 import { deleteChats, StatusBadge, type ChatListItem } from './shared';
@@ -40,7 +41,6 @@ const STATUS_OPTIONS: [string, string][] = [
   ['rejected', 'Has rejected findings'],
 ];
 
-const selectCls = 'h-9 min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-700 focus:border-brand-500 focus:outline-none';
 
 export function ChatList({
   filters,
@@ -186,33 +186,33 @@ export function ChatList({
             <DateRangeButton className="w-full" allowEmpty value={{ from: filters.from, to: filters.to }} onChange={(r) => onFilters({ ...filters, from: r.from, to: r.to })} />
           </FilterLabel>
           <FilterLabel label="Result" className="col-span-2">
-            <select className={cn(selectCls, 'w-full')} value={filters.status} onChange={set('status')}>
+            <Select value={filters.status} onChange={set('status')}>
               {STATUS_OPTIONS.map(([v, l]) => (
                 <option key={v} value={v}>
                   {l}
                   {v === 'needs_review' && facets ? ` (${facets.needsReview})` : ''}
                 </option>
               ))}
-            </select>
+            </Select>
           </FilterLabel>
           <FilterLabel label="Currency">
-            <select className={cn(selectCls, 'w-full')} value={filters.workspace} onChange={set('workspace')}>
+            <Select value={filters.workspace} onChange={set('workspace')}>
               <option value="">All currencies</option>
               {facets?.workspaces.map((w) => (
                 <option key={w} value={w}>
                   {w}
                 </option>
               ))}
-            </select>
+            </Select>
           </FilterLabel>
           <FilterLabel label="Severity">
-            <select className={cn(selectCls, 'w-full')} value={filters.severity ?? ''} onChange={set('severity')}>
+            <Select value={filters.severity ?? ''} onChange={set('severity')}>
               <option value="">All severities</option>
               <option value="critical">Critical</option>
               <option value="major">Major</option>
               <option value="minor">Minor</option>
               <option value="opportunity_for_improvement">Opportunity</option>
-            </select>
+            </Select>
           </FilterLabel>
         </div>
       </div>

@@ -354,18 +354,18 @@ export function Agents() {
                   <td className="px-4 py-2.5 text-slate-600">{a.email ?? '—'}</td>
                   <td className="px-4 py-2.5">
                     {manage ? (
-                      <select
+                      <Select
                         value={a.kind}
                         onChange={(e) => void setKind(a, e.target.value as Agent['kind'])}
                         aria-label={`Type of ${a.name}`}
                         className={cn(
-                          'h-7 cursor-pointer rounded-md border px-2 text-xs font-semibold',
+                          'h-7 w-24 rounded-md px-2 text-xs font-semibold',
                           a.kind === 'bot' ? 'border-violet-200 bg-violet-50 text-violet-700' : 'border-slate-200 bg-white text-slate-700',
                         )}
                       >
                         <option value="agent">Agent</option>
                         <option value="bot">Bot</option>
-                      </select>
+                      </Select>
                     ) : a.kind === 'bot' ? (
                       <Badge>Bot</Badge>
                     ) : (

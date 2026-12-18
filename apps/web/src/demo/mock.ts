@@ -16,6 +16,8 @@ const tpl = 'Hi team please review this chat thanks\n{tags}\n\n<b>Brand :</b> {b
 const T = (id: string, ws: string, ty: string, g: string | null, sheets: { year: number; sheetId: string }[], on: boolean) => ({
   id, workspace: ws, teamType: ty, tgChatId: g, sheetId: null, sheetEnabled: on, tags: '@ivenlim4577 @abdullahpkr202', template: null, topics: [], sheets,
 });
+/** Built only when the preview starts, so none of this sample data ends up in the real build. */
+function demoData() {
 const now = new Date().toISOString();
 const day = now.slice(0, 10);
 
@@ -82,10 +84,13 @@ const DATA: Record<string, unknown> = {
     recent: [],
   },
 };
+return { now, DEMO_AGENTS, DATA };
+}
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 
 export function installDemoApi() {
+  const { now, DEMO_AGENTS, DATA } = demoData();
   if (location.pathname === '/' || location.pathname.endsWith('index.html')) history.replaceState(null, '', '/admin/settings');
   const real = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {

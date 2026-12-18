@@ -3,7 +3,7 @@ import { ArrowLeft, Download, FileUp, Search, Upload, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { parseRuleDefinition, ruleFromHint, toClauses, type SopClause, type SopText } from '@icx/shared';
-import { Alert, Badge, Button, Field, Input, Modal, formatDateTime } from '../../components/ui';
+import { Alert, Badge, Button, Field, Input, Modal, Select, formatDateTime } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
@@ -153,13 +153,13 @@ export function SopDocument() {
           <label className="text-xs text-slate-500" htmlFor="ver">
             Version
           </label>
-          <select id="ver" value={versionId ?? ''} onChange={(e) => setVersionId(e.target.value)} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm">
+          <Select id="ver" value={versionId ?? ''} onChange={(e) => setVersionId(e.target.value)} className="w-auto max-w-md">
             {data.versions.map((v) => (
               <option key={v.id} value={v.id}>
                 v{v.versionNo} · {v.status === 'active' ? 'live' : v.status === 'draft' ? 'not active yet' : 'old'} · {v.fileName}
               </option>
             ))}
-          </select>
+          </Select>
           {version && (
             <>
               {version.status === 'active' ? <Badge tone="green">live</Badge> : version.status === 'draft' ? <Badge tone="amber">not active yet</Badge> : <Badge>old version</Badge>}

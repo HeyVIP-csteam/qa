@@ -1,7 +1,7 @@
 import { Bell, Check, Copy, FileKey2, MessageSquareText, Pencil, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Alert, Badge, Button, Field, Input, Modal, PageHeader } from '../../components/ui';
+import { Alert, Badge, Button, Field, Input, Modal, PageHeader, Select } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { previewHtml } from './notify-preview';
@@ -794,8 +794,7 @@ function SubjectsCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void
                   <div className="font-mono text-[11px] text-slate-400">{r.code}</div>
                 </td>
                 <td className="px-3 py-1.5">
-                  <select
-                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
+                  <Select
                     value={r.subject ?? ''}
                     aria-label={`Subject of ${r.title}`}
                     onChange={async (e) => {
@@ -816,7 +815,7 @@ function SubjectsCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void
                         {s}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </td>
               </tr>
             ))}

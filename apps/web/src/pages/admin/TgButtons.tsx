@@ -1,6 +1,6 @@
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Badge, Button, Field, Input, Modal } from '../../components/ui';
+import { Alert, Badge, Button, Field, Input, Modal, Select } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import type { Data, TgSettings } from './Notifications';
@@ -589,13 +589,13 @@ function Demo({ v, template, tags, start, onClose }: { v: TgSettings; template: 
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
             <div className="h-full bg-brand-600 transition-all" style={{ width: `${(pos / actions.length) * 100}%` }} />
           </div>
-          <select className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} aria-label="Speed">
+          <Select className="w-20" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} aria-label="Speed">
             {[0.75, 1, 1.5, 2].map((x) => (
               <option key={x} value={x}>
                 {x}×
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       </div>
       <style>{`
@@ -709,8 +709,7 @@ export function ButtonsCard({ d, onChanged }: { d: Data; onChanged: () => Promis
           {def.key === 'common' && (
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Time zone of the bot’s times">
-                <select
-                  className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
+                <Select
                   value={v.tz}
                   onChange={(e) => {
                     const c = TZ_CHOICES.find((x) => x.tz === e.target.value);
@@ -722,7 +721,7 @@ export function ButtonsCard({ d, onChanged }: { d: Data; onChanged: () => Promis
                       {x.label} ({x.tz})
                     </option>
                   ))}
-                </select>
+                </Select>
               </Field>
             </div>
           )}
