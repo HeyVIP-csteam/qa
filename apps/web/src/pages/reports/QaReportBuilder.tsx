@@ -8,7 +8,6 @@ import {
   SECTION_IDS,
   buildHtml,
   reportFileName,
-  type Lang,
   type QaReportData,
   type ReportKind,
   type ReportOptions,
@@ -114,7 +113,6 @@ export function QaReportBuilder() {
   const [to, setTo] = useState(now);
   const [workspace, setWorkspace] = useState('');
   const [team, setTeam] = useState<TeamKey>('all');
-  const [lang, setLang] = useState<Lang>('en');
   const [sections, setSections] = useState<SectionId[]>([...SECTION_IDS]);
   const [currencies, setCurrencies] = useState<string[]>([]);
   const [data, setData] = useState<QaReportData | null>(null);
@@ -154,8 +152,8 @@ export function QaReportBuilder() {
     };
   }, [qs]);
 
-  const opts: ReportOptions = { kind, sections, initialTeam: team, lang, origin: window.location.origin };
-  const html = useMemo(() => (data ? buildHtml(data, opts) : ''), [data, kind, sections.join(), team, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const opts: ReportOptions = { kind, sections, team, lang: 'en', origin: window.location.origin };
+  const html = useMemo(() => (data ? buildHtml(data, opts) : ''), [data, kind, sections.join(), team]); // eslint-disable-line react-hooks/exhaustive-deps
   const version = useMemo(() => Math.random().toString(36).slice(2), [html]);
 
   function download() {
@@ -212,9 +210,16 @@ export function QaReportBuilder() {
           </Field>
         )}
 
-        <Field label="Team the report opens with" hint="The file still has the All / Internal / Outsource switch.">
+        <Field
+          label="Team"
+          hint={
+            team === 'all'
+              ? 'All agents; the file has an All / Internal / Outsource switch.'
+              : `Only ${team} agents: the file holds nothing about the others.`
+          }
+        >
           <Seg
-            label="Team the report opens with"
+            label="Team"
             value={team}
             options={[
               { id: 'all', label: 'All' },
@@ -225,17 +230,6 @@ export function QaReportBuilder() {
           />
         </Field>
 
-        <Field label="Language the report opens in" hint="The file can switch between English and 中文.">
-          <Seg
-            label="Language"
-            value={lang}
-            options={[
-              { id: 'en', label: 'English' },
-              { id: 'zh', label: '中文' },
-            ]}
-            onChange={setLang}
-          />
-        </Field>
 
         <Field label="Sections">
           <div className="space-y-1">
@@ -243,8 +237,10 @@ export function QaReportBuilder() {
               <input type="checkbox" checked disabled /> Summary and key findings
             </label>
             {SECTION_IDS.map((s) => (
-              <label key={s} className="flex items-center gap-2 text-sm text-slate-700">
-                <input type="checkbox" checked={sections.includes(s)} onChange={() => toggle(s)} /> {SECTION_LABELS[s]}
+              <label key={s} className={cn('flex items-center gap-2 text-sm', s === 'types' && team !== 'all' ? 'text-slate-400' : 'text-slate-700')}>
+                <input type="checkbox" checked={sections.includes(s) && !(s === 'types' && team !== 'all')} disabled={s === 'types' && team !== 'all'} onChange={() => toggle(s)} />{' '}
+                {SECTION_LABELS[s]}
+                {s === 'types' && team !== 'all' && <span className="text-xs">(All only)</span>}
               </label>
             ))}
           </div>

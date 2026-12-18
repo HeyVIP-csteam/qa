@@ -43,7 +43,9 @@ export type SectionId = (typeof SECTION_IDS)[number];
 export interface ReportOptions {
   kind: ReportKind;
   sections: SectionId[];
-  initialTeam: TeamKey;
+  /** Which agents the file holds: all (with the All / Internal / Outsource switch), or only Internal / Outsource. */
+  team: TeamKey;
+  /** Language the file opens in (it has an EN / 中文 switch). */
   lang: Lang;
   /** Site address for the "Open" links (window.location.origin). */
   origin: string;
@@ -431,7 +433,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
       tables: [],
     });
   }
-  if (o.sections.includes('types')) {
+  if (o.sections.includes('types') && o.team === 'all') {
     const rows: Table['rows'] = [];
     const curs = [...new Set(d.teams.map((x) => x.workspace ?? '—'))].sort();
     const types: ('internal' | 'outsource' | null)[] = key === 'all' ? ['internal', 'outsource', null] : [key === 'Internal' ? 'internal' : 'outsource'];
@@ -663,7 +665,9 @@ export function buildModel(d: QaReportData, o: ReportOptions, lang: Lang) {
   const w = L[lang];
   const period = periodLabel(o.kind, d.range.from, d.range.to, lang);
   const teams: Record<string, unknown> = {};
-  for (const k of TEAM_KEYS) teams[k] = teamModel(d, o, lang, k);
+  // Only Internal (or Outsource): the other agents' data is not in the file at all.
+  const keys: TeamKey[] = o.team === 'all' ? TEAM_KEYS : [o.team];
+  for (const k of keys) teams[k] = teamModel(d, o, lang, k);
   const ui: Record<string, string> = {};
   if (lang === 'zh') Object.assign(ui, ZH);
   return {
@@ -676,8 +680,8 @@ export function buildModel(d: QaReportData, o: ReportOptions, lang: Lang) {
     generated: fmtGenerated(d.generatedAt),
     footer: w.footer(fmtGenerated(d.generatedAt)),
     teams,
-    teamOrder: TEAM_KEYS,
-    initialTeam: o.initialTeam,
+    teamOrder: keys,
+    initialTeam: keys[0],
     glossary: o.sections.includes('glossary') ? w.glossary.map(([term, text]) => ({ term, text })) : [],
     ui,
   };
@@ -725,5 +729,5 @@ export function buildHtml(d: QaReportData, o: ReportOptions): string {
 
 export function reportFileName(o: ReportOptions, d: QaReportData): string {
   const span = o.kind === 'monthly' ? d.range.from.slice(0, 7) : d.range.from === d.range.to ? d.range.from : `${d.range.from} to ${d.range.to}`;
-  return `HeyVIP QA Mistake Report ${span}${d.workspace ? ` ${d.workspace}` : ''}.html`;
+  return `HeyVIP QA Mistake Report ${span}${d.workspace ? ` ${d.workspace}` : ''}${o.team === 'all' ? '' : ` ${o.team}`}.html`;
 }
