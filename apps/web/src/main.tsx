@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { Navigate, RouterProvider, createBrowserRouter } from 'react-router';
 import { AppShell, RequirePermission } from './components/AppShell';
 import { AuthProvider } from './lib/auth';
+import { installDemoApi } from './demo/mock';
 import { Account } from './pages/Account';
 import { Agents } from './pages/Agents';
 import { Dashboard } from './pages/Dashboard';
@@ -13,15 +14,14 @@ import { SetPassword } from './pages/SetPassword';
 import { Setup } from './pages/Setup';
 import { SystemStatus } from './pages/SystemStatus';
 import { AuditLogs } from './pages/admin/AuditLogs';
-import { IcxConnection } from './pages/admin/IcxConnection';
 import { Monitoring } from './pages/monitoring/Monitoring';
 import { SopDocument } from './pages/sop/SopDocument';
 import { SopList } from './pages/sop/SopList';
 import { Reports } from './pages/reports/Reports';
 import { QaReportBuilder } from './pages/reports/QaReportBuilder';
-import { Notifications } from './pages/admin/Notifications';
+import { SettingsHub } from './pages/admin/SettingsHub';
 import { Permissions } from './pages/admin/Permissions';
-import { Settings } from './pages/admin/Settings';
+
 import { Usage } from './pages/admin/Usage';
 import { Users } from './pages/admin/Users';
 import '@fontsource/ibm-plex-sans/400.css';
@@ -33,6 +33,9 @@ import { applyTheme, storedTheme } from './lib/theme';
 
 // Apply the saved theme before the first paint.
 applyTheme(storedTheme(), false);
+
+// Preview build with sample data (VITE_DEMO=1); removed from the real build.
+if (import.meta.env.VITE_DEMO === '1') installDemoApi();
 
 const guard = (anyOf: Permission[], el: ReactNode) => <RequirePermission anyOf={anyOf}>{el}</RequirePermission>;
 
@@ -62,11 +65,12 @@ const router = createBrowserRouter([
       { path: 'admin/users', element: guard(['users.manage'], <Users />) },
       { path: 'admin/permissions', element: guard(['permissions.manage'], <Permissions />) },
       { path: 'admin/audit-logs', element: guard(['audit.view'], <AuditLogs />) },
-      { path: 'admin/icx', element: guard(['integrations.manage'], <IcxConnection />) },
-      { path: 'admin/notifications', element: guard(['integrations.manage'], <Notifications />) },
-      { path: 'admin/integrations', element: <Navigate to="/admin/icx" replace /> },
+      // ICX Connection and Notifications are tabs of Settings now.
+      { path: 'admin/icx', element: <Navigate to="/admin/settings?tab=icx" replace /> },
+      { path: 'admin/notifications', element: <Navigate to="/admin/settings?tab=notifications" replace /> },
+      { path: 'admin/integrations', element: <Navigate to="/admin/settings?tab=icx" replace /> },
       { path: 'admin/usage', element: guard(['usage.view'], <Usage />) },
-      { path: 'admin/settings', element: guard(['settings.usage_limits', 'settings.qa_thresholds'], <Settings />) },
+      { path: 'admin/settings', element: guard(['settings.usage_limits', 'settings.qa_thresholds', 'integrations.manage'], <SettingsHub />) },
       { path: 'account', element: <Account /> },
       { path: 'system', element: <SystemStatus /> },
       { path: '*', element: <NotFound /> },

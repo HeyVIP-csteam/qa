@@ -106,7 +106,7 @@ function AutoReading() {
   if (!allowed || on === null) return null;
   return (
     <Link
-      to="/admin/icx"
+      to="/admin/settings?tab=icx"
       title={on ? 'ICX chats are read automatically. Open ICX Connection to change it.' : 'Automatic reading is off: chats are read only with Sync now. Open ICX Connection to change it.'}
       className={cn(
         'flex h-11 items-center gap-2 rounded-xl border px-3 text-xs font-semibold',

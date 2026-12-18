@@ -136,12 +136,19 @@ export function Notifications() {
     { key: 'log', title: 'Latest notifications', text: failed ? `${failed} failed` : `${d.recent.length} recent`, ok: !failed, group: 'Activity' },
   ];
   const current = items.find((x) => x.key === sel) ?? items[0]!;
-  const go = (key: SectionKey) => setParams({ s: key }, { replace: true });
+  const go = (key: SectionKey) =>
+    setParams(
+      (p) => {
+        p.set('s', key);
+        return p;
+      },
+      { replace: true },
+    );
 
   return (
     <div className="flex h-full min-h-0">
       <nav className="w-64 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Notification settings">
-        <div className="px-2 pb-1 text-xs font-semibold text-slate-500">Notifications</div>
+        <div className="px-2 pb-1 text-xs font-semibold text-slate-500">TG &amp; GSheet</div>
         {items.map((it) => (
           <div key={it.key}>
             {it.group && <div className="px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{it.group}</div>}

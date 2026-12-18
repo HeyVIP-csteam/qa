@@ -41,7 +41,7 @@ function Section({ title, description, children }: { title: string; description:
   );
 }
 
-export function Settings() {
+export function Settings({ embedded = false }: { embedded?: boolean } = {}) {
   const { can } = useAuth();
   const [data, setData] = useState<SettingsData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +51,7 @@ export function Settings() {
 
   return (
     <div className="space-y-6 p-8">
-      <PageHeader title="Settings" description="Every change is recorded in the activity log." />
+      {!embedded && <PageHeader title="Settings" description="Every change is recorded in the activity log." />}
       {error && <Alert>{error}</Alert>}
       {data && (
         <>

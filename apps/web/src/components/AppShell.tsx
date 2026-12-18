@@ -11,9 +11,7 @@ import {
   MessagesSquare,
   Settings,
   ShieldCheck,
-  Plug,
   Users,
-  Bell,
 } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router';
@@ -44,10 +42,9 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/admin/users', label: 'Users & Roles', icon: ShieldCheck, anyOf: ['users.manage'] },
   { to: '/admin/permissions', label: 'Permissions', icon: KeyRound, anyOf: ['permissions.manage'] },
   { to: '/admin/audit-logs', label: 'Activity Logs', icon: History, anyOf: ['audit.view'] },
-  { to: '/admin/icx', label: 'ICX Connection', icon: Plug, anyOf: ['integrations.manage'] },
-  { to: '/admin/notifications', label: 'Notifications', icon: Bell, anyOf: ['integrations.manage'] },
   { to: '/admin/usage', label: 'Free-tier Usage', icon: Gauge, anyOf: ['usage.view'] },
-  { to: '/admin/settings', label: 'Settings', icon: Settings, anyOf: ['settings.usage_limits', 'settings.qa_thresholds'] },
+  // General, ICX Connection and Notifications are its tabs.
+  { to: '/admin/settings', label: 'Settings', icon: Settings, anyOf: ['settings.usage_limits', 'settings.qa_thresholds', 'integrations.manage'] },
 ];
 
 function NavGroup({ items }: { items: NavItem[] }) {
