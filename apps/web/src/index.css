@@ -211,19 +211,27 @@ tbody tr:hover { background-color: rgb(30 91 216 / 0.03); }
 .dark .bg-veil-soft { background: rgb(5 13 41 / 0.3); }
 /* With a background, the frame and the page canvas let it show through; cards and tables stay solid. */
 .has-bg aside.bg-white, .has-bg header.bg-white { background-color: rgb(255 255 255 / 0.8); background-image: none; }
+/* The menu on the left is the same colour as the top bar. */
+.has-bg aside.app-side, .has-bg header.bg-white { background-color: rgb(255 255 255 / 0.62); }
 .has-bg main .bg-slate-50:not(.sticky):not(td):not(th) { background-color: rgb(244 246 249 / 0.35); }
 /* Text written straight on the picture (page titles, notes) gets a soft halo so it stays readable. */
 .has-bg main h1, .has-bg main h1 + p, .has-bg main section > p.text-xs, .has-bg main .text-center { text-shadow: 0 0 6px rgb(255 255 255 / 0.9), 0 0 1px rgb(255 255 255); }
 .has-bg:not(.dark) main h1 + p, .has-bg:not(.dark) main section > p.text-xs { color: var(--color-slate-800); }
 .has-bg.dark main h1, .has-bg.dark main h1 + p, .has-bg.dark main section > p.text-xs, .has-bg.dark main .text-center { text-shadow: 0 0 10px rgb(1 5 20 / 0.95), 0 0 2px rgb(1 5 20 / 0.9); }
 .has-bg.dark aside.bg-white { background-color: rgb(7 19 56 / 0.84); }
-.has-bg.dark header.bg-white { background-color: rgb(7 19 56 / 0.72); }
+.has-bg.dark header.bg-white, .has-bg.dark aside.app-side { background-color: rgb(7 19 56 / 0.62); }
 .has-bg.dark main .bg-slate-50:not(.sticky):not(td):not(th) { background-color: rgb(7 21 57 / 0.32); }
 .has-bg.dark body { background: #050d29; }
 
 /* Sign-in card over the background: frosted glass. */
 .auth-card { background: rgb(255 255 255 / 0.86); backdrop-filter: blur(14px); }
 .dark .auth-card { background: rgb(10 26 69 / 0.82); border-color: rgb(61 155 255 / 0.35); box-shadow: 0 0 0 1px rgb(47 139 255 / 0.12), 0 20px 60px rgb(1 5 20 / 0.7); }
+
+/* Brand at the top of the menu: same colour as the top bar; the logo's black is made see-through (#qa-luma). */
+.brand-logo { filter: url(#qa-luma-light); -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%); mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%); }
+.dark .brand-logo { filter: url(#qa-luma); }
+.brand-text { letter-spacing: 0.1em; background: linear-gradient(180deg, #9a6514 0%, #c88a26 60%, #8a5a10 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.dark .brand-text { background-image: linear-gradient(180deg, #ffeab0 0%, #e2b24f 55%, #a8741f 100%); }
 
 /* Smooth switch between themes. */
 html.theme-ready body * { transition: background-color 0.15s, border-color 0.15s; }

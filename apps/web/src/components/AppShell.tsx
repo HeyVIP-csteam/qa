@@ -18,6 +18,7 @@ import { NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../lib/auth';
 import { cn } from '../lib/cn';
 import { Background } from './Background';
+import { LogoFilters, LogoIcon, LogoMark } from './Logo';
 import { ConfirmHost } from './Feedback';
 import { ReadingPopup } from './ReadingPopup';
 import { TopBar } from './TopBar';
@@ -88,9 +89,10 @@ export function AppShell() {
 
   const sidebar = (
     <>
-      <div className="flex h-16 shrink-0 items-center gap-2 border-b border-slate-200 px-5">
-        <div className="grid size-7 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">QA</div>
-        <span className="text-sm font-semibold tracking-wide">ICX QA SYSTEM</span>
+      {/* Brand: same colour as the top bar; the golden logo blends into it. */}
+      <div className="flex h-16 shrink-0 items-center gap-2 border-b border-slate-200 pl-2 pr-3">
+        <LogoMark className="brand-logo h-12" />
+        <span className="brand-text whitespace-nowrap text-[13px] font-semibold">ICX QA SYSTEM</span>
       </div>
       <nav className="flex-1 space-y-6 overflow-y-auto p-3">
         <NavGroup items={main} />
@@ -107,8 +109,9 @@ export function AppShell() {
   return (
     <div className="flex h-screen overflow-hidden">
       <Background />
+      <LogoFilters />
       {/* Wide screens (1280 px and more): the full menu is always shown. */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white xl:flex">{sidebar}</aside>
+      <aside className="app-side hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white xl:flex">{sidebar}</aside>
       {/* Narrower screens: the menu is folded away and opens from the ☰ button. */}
       {menuOpen && (
         <div className="fixed inset-0 z-50 xl:hidden" role="dialog" aria-label="Menu">
@@ -128,7 +131,7 @@ export function AppShell() {
               <button type="button" aria-label="Open the menu" onClick={() => setMenuOpen(true)} className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100">
                 <Menu className="size-5" />
               </button>
-              <div className="grid size-6 place-items-center rounded-md bg-brand-600 text-[10px] font-bold text-white">QA</div>
+              <LogoIcon className="size-7" />
               <span className="hidden text-sm font-semibold tracking-wide sm:inline">ICX QA SYSTEM</span>
             </div>
           }

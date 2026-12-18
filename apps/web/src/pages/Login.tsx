@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { Background } from '../components/Background';
+import { LogoBanner, LogoFilters } from '../components/Logo';
 import { ThemeButton } from '../components/TopBar';
 import { Alert, Button, Field, Input } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
@@ -11,13 +12,14 @@ export function AuthCard({ title, children }: { title: string; children: React.R
     <div className="relative grid min-h-screen place-items-center p-4">
       {/* The same moving background as inside the system (sunrise / night city). */}
       <Background soft />
+      <LogoFilters />
       <div className="absolute right-4 top-4">
         <ThemeButton />
       </div>
       <div className="auth-card w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 p-7 shadow-2xl">
-        <div className="flex items-center gap-2.5 pb-1">
-          <div className="grid size-9 place-items-center rounded-lg bg-brand-600 text-xs font-bold text-white">QA</div>
-          <span className="text-base font-semibold tracking-wide text-slate-900">ICX QA SYSTEM</span>
+        <div className="space-y-3 pb-1">
+          <LogoBanner className="mx-auto w-full max-w-[300px]" />
+          <div className="text-center"><span className="brand-text text-sm font-semibold">ICX QA SYSTEM</span></div>
         </div>
         <h1 className="text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
         {children}

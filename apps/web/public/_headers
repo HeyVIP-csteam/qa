@@ -15,3 +15,7 @@
 # Background videos and pictures: kept by the browser for a week.
 /bg/*
   Cache-Control: public, max-age=604800
+
+# Logo animation.
+/brand/*
+  Cache-Control: public, max-age=604800
