@@ -5,7 +5,7 @@ import { mustUser, requireAuth, requirePermission } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body } from '../lib/http';
 import { latestRuleSet } from '../qa/run';
-import { DEFAULT_SUBJECTS, DEFAULT_TEMPLATE, PLACEHOLDERS, defaultSubject, loadSettings, sealedStmt, setStmt } from '../notify/settings';
+import { DEFAULT_SUBJECTS, DEFAULT_TEMPLATE, PLACEHOLDERS, TG_DEFAULTS, TG_KEYS, defaultSubject, loadSettings, sealedStmt, setStmt } from '../notify/settings';
 import { Sheets, SheetsError, parseServiceAccountKey, sheetIdFrom } from '../notify/sheets';
 import { Telegram, TelegramError } from '../notify/telegram';
 import { enqueueStmt, mapHeader, processNotifications, renderMessage } from '../notify/sync';
@@ -26,7 +26,7 @@ notifyRoutes.get('/', async (c) => {
   const meta = new Map(
     (await db.prepare(`SELECT key, value FROM notify_settings WHERE key IN ('tg_bot', 'google_email')`).all<{ key: string; value: string }>()).results.map((r) => [r.key, r.value]),
   );
-  const [targets, topics, brands, subjects, recent] = await db.batch([
+  const [targets, topics, brands, subjects, recent, sheets, actions] = await db.batch([
     db.prepare(`SELECT id, workspace, team_type AS teamType, tg_chat_id AS tgChatId, sheet_id AS sheetId, sheet_enabled AS sheetEnabled, tags, template FROM notify_targets ORDER BY workspace, team_type`),
     db.prepare(`SELECT target_id AS targetId, brand, thread_id AS threadId FROM notify_topics ORDER BY brand`),
     // Brands seen in the last 30 days, per currency (the topics to set).
@@ -37,11 +37,17 @@ notifyRoutes.get('/', async (c) => {
     ),
     db.prepare(`SELECT rule_code AS ruleCode, subject FROM rule_subjects`),
     db.prepare(
-      `SELECT p.finding_id AS findingId, p.session_id AS chatId, p.state, p.note, p.next_at AS nextAt, p.attempts, p.updated_at AS updatedAt,
+      `SELECT p.finding_id AS findingId, p.session_id AS chatId, p.state, p.note, p.tg_state AS tgState, p.tg_by AS tgBy, p.tg_username AS tgUsername, p.tg_at AS tgAt, p.tg_reason AS tgReason, p.next_at AS nextAt, p.attempts, p.updated_at AS updatedAt,
               p.tg_message_id AS tg, p.sheet_row AS sheetRow, p.sheet_tab AS sheetTab, p.target_id AS targetId,
               f.rule_code AS ruleCode, f.message_seq AS seq, COALESCE(NULLIF(a.real_name, ''), a.name) AS agent, s.brand, s.conversation_date AS date
          FROM finding_posts p JOIN qa_findings f ON f.id = p.finding_id JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id
         ORDER BY p.updated_at DESC LIMIT 50`,
+    ),
+    db.prepare(`SELECT target_id AS targetId, year, sheet_id AS sheetId FROM notify_sheets ORDER BY year`),
+    // Latest button presses (who / when / why) of the listed notifications.
+    db.prepare(
+      `SELECT finding_id AS findingId, action, by_name AS byName, by_username AS byUsername, reason, at FROM tg_actions
+        WHERE finding_id IN (SELECT finding_id FROM finding_posts ORDER BY updated_at DESC LIMIT 50) ORDER BY at`,
     ),
   ]);
   const rules = (await latestRuleSet(db))?.rules ?? [];
@@ -55,9 +61,11 @@ notifyRoutes.get('/', async (c) => {
     template: s.template,
     defaultTemplate: DEFAULT_TEMPLATE,
     placeholders: PLACEHOLDERS,
+    tg: { settings: s.tg, defaults: TG_DEFAULTS, connected: s.tgConnected },
     targets: (targets!.results as { id: string; sheetEnabled: number }[]).map((t) => ({
       ...t,
       sheetEnabled: t.sheetEnabled === 1,
+      sheets: (sheets!.results as { targetId: string; year: number; sheetId: string }[]).filter((x) => x.targetId === t.id).map(({ year, sheetId }) => ({ year, sheetId })),
       topics: (topics!.results as { targetId: string; brand: string; threadId: string }[]).filter((x) => x.targetId === t.id).map(({ brand, threadId }) => ({ brand, threadId })),
     })),
     brands: brandsBy,
@@ -68,6 +76,7 @@ notifyRoutes.get('/', async (c) => {
       .sort((a, b) => a.code.localeCompare(b.code)),
     recent: (recent!.results as Record<string, unknown>[]).map((r) => ({
       ...r,
+      actions: (actions!.results as { findingId: string }[]).filter((a) => a.findingId === r.findingId),
       ruleTitle: rules.find((x) => x.ruleCode === r.ruleCode)?.title ?? r.ruleCode,
       state: r.nextAt ? 'sending' : r.state,
       telegram: !!r.tg,
@@ -111,6 +120,25 @@ notifyRoutes.delete('/telegram', async (c) => {
 notifyRoutes.post('/telegram/discover', async (c) => {
   const s = await loadSettings(c.env.DB, c.env.PASSWORD_PEPPER);
   if (!s.tgToken) throw new HttpError(422, 'TELEGRAM_NOT_SET');
+  if (s.tgConnected) {
+    // The bot receives updates itself: list what it has seen.
+    const { results } = await c.env.DB.prepare(`SELECT chat_id, thread_id, title, topic FROM tg_seen ORDER BY title, thread_id`).all<{
+      chat_id: string;
+      thread_id: string;
+      title: string | null;
+      topic: string | null;
+    }>();
+    const chats = new Map<string, { chatId: string; title: string; type: string; forum: boolean; topics: { threadId: string; name: string }[] }>();
+    for (const r of results) {
+      const e = chats.get(r.chat_id) ?? { chatId: r.chat_id, title: r.title ?? r.chat_id, type: 'group', forum: false, topics: [] };
+      chats.set(r.chat_id, e);
+      if (r.thread_id) {
+        e.forum = true;
+        e.topics.push({ threadId: r.thread_id, name: r.topic ?? '' });
+      }
+    }
+    return c.json({ webhook: false, chats: [...chats.values()] });
+  }
   const tg = new Telegram(s.tgToken);
   try {
     const hook = await tg.getWebhookInfo();
@@ -170,6 +198,8 @@ const targetInput = z.object({
   sheetEnabled: z.boolean().optional(),
   /** People tagged in this group's messages ({tags}), e.g. "@name1 @name2". */
   tags: z.string().trim().max(500).optional(),
+  /** Google Sheet of each year (rows go to the Sheet of the chat's year). */
+  sheets: z.array(z.object({ year: z.number().int().min(2020).max(2100), sheet: z.string().trim().max(300) })).max(20).optional(),
   /** This group's own message; empty = the default message. */
   template: z.string().max(3000).optional(),
   topics: z.array(z.object({ brand: z.string().trim().min(1).max(100), threadId: z.string().trim().regex(/^\d{1,12}$/, 'a topic ID is a number') })).max(100).optional(),
@@ -203,6 +233,17 @@ notifyRoutes.put('/targets/:id', async (c) => {
       input.template?.trim() || null,
     ),
   ];
+  if (input.sheets) {
+    stmts.push(c.env.DB.prepare(`DELETE FROM notify_sheets WHERE target_id = ?1`).bind(id));
+    const years = new Set<number>();
+    for (const x of input.sheets) {
+      if (!x.sheet || years.has(x.year)) continue;
+      const sid = sheetIdFrom(x.sheet);
+      if (!sid) throw new HttpError(422, 'SHEET_LINK_INVALID', `${x.year}`);
+      years.add(x.year);
+      stmts.push(c.env.DB.prepare(`INSERT INTO notify_sheets (target_id, year, sheet_id) VALUES (?1, ?2, ?3)`).bind(id, x.year, sid));
+    }
+  }
   if (input.topics) {
     stmts.push(c.env.DB.prepare(`DELETE FROM notify_topics WHERE target_id = ?1`).bind(id));
     const seen = new Set<string>();
@@ -252,7 +293,14 @@ notifyRoutes.post('/targets/:id/test', async (c) => {
   }
   if (t.sheet_enabled) {
     if (!s.googleKey) out.sheet.push('No Google key yet.');
-    else if (!t.sheet_id) out.sheet.push('No Sheet yet.');
+    else {
+      const year = new Date(Date.now() + 8 * 3_600_000).getUTCFullYear();
+      const ys = await db.prepare(`SELECT sheet_id FROM notify_sheets WHERE target_id = ?1 AND year = ?2`).bind(id, year).first<{ sheet_id: string }>();
+      t.sheet_id = ys?.sheet_id ?? null;
+    }
+    if (!s.googleKey || t.sheet_enabled !== 1) {
+      /* said above */
+    } else if (!t.sheet_id) out.sheet.push(`No Sheet for ${new Date(Date.now() + 8 * 3_600_000).getUTCFullYear()} yet.`);
     else {
       try {
         const sh = new Sheets(s.googleKey);
@@ -350,4 +398,61 @@ notifyRoutes.post('/retry/:findingId', async (c) => {
   await c.env.DB.batch([enqueueStmt(c.env.DB, id, p.session_id)]);
   const r = await processNotifications(c.env, { limit: 3 });
   return c.json(r);
+});
+
+// ------------------------------------------------------------------ Telegram buttons
+const tgInput = z.object(
+  Object.fromEntries(TG_KEYS.map((k) => [k, z.string().max(600).optional()])) as Record<(typeof TG_KEYS)[number], z.ZodOptional<z.ZodString>>,
+);
+
+notifyRoutes.put('/tg', async (c) => {
+  const input = await body(c, tgInput);
+  const stmts: D1PreparedStatement[] = [];
+  for (const k of TG_KEYS) {
+    const v = input[k];
+    if (v === undefined) continue;
+    if (k === 'reminder_days' && !/^\d{1,3}$/.test(v.trim())) throw new HttpError(422, 'VALIDATION_FAILED', 'reminder days: a number of days');
+    if (k === 'tz') {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: v.trim() });
+      } catch {
+        throw new HttpError(422, 'VALIDATION_FAILED', 'unknown time zone');
+      }
+    }
+    if ((k === 'tg_buttons' || k === 'tg_reminder') && v !== '0' && v !== '1') throw new HttpError(422, 'VALIDATION_FAILED', k);
+    if ((k === 'btn_confirm' || k === 'btn_withdraw' || k === 'btn_yes' || k === 'btn_no') && !v.trim()) throw new HttpError(422, 'VALIDATION_FAILED', 'a button needs a text');
+    stmts.push(v.trim() ? setStmt(c.env.DB, `tg.${k}`, k.startsWith('btn') || k === 'tz' || k === 'reminder_days' ? v.trim() : v) : c.env.DB.prepare(`DELETE FROM notify_settings WHERE key = ?1`).bind(`tg.${k}`));
+  }
+  stmts.push(auditStatement(c, 'notify.tg_settings', 'settings', 'notify', { keys: Object.keys(input) }));
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true });
+});
+
+/** Lets the bot receive button presses: Telegram sends them to this site (webhook with a secret). */
+notifyRoutes.post('/telegram/connect', async (c) => {
+  const s = await loadSettings(c.env.DB, c.env.PASSWORD_PEPPER);
+  if (!s.tgToken) throw new HttpError(422, 'TELEGRAM_NOT_SET');
+  const secret = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const url = `${new URL(c.req.url).origin}/api/tg/webhook`;
+  // Saved first, so the first update already finds the secret.
+  await c.env.DB.batch([
+    await sealedStmt(c.env.DB, c.env.PASSWORD_PEPPER, 'tg_secret', { secret }),
+    setStmt(c.env.DB, 'tg_connected', '1'),
+    setStmt(c.env.DB, 'origin', new URL(c.req.url).origin),
+  ]);
+  try {
+    await new Telegram(s.tgToken).setWebhook(url, secret);
+  } catch (e) {
+    await c.env.DB.batch([setStmt(c.env.DB, 'tg_connected', '0')]);
+    throw new HttpError(422, 'TELEGRAM_FAILED', (e as Error).message);
+  }
+  await c.env.DB.batch([auditStatement(c, 'notify.telegram_connected', 'settings', 'notify', { url })]);
+  return c.json({ ok: true, url });
+});
+
+notifyRoutes.post('/telegram/disconnect', async (c) => {
+  const s = await loadSettings(c.env.DB, c.env.PASSWORD_PEPPER);
+  if (s.tgToken) await new Telegram(s.tgToken).deleteWebhook().catch(() => undefined);
+  await c.env.DB.batch([setStmt(c.env.DB, 'tg_connected', '0'), auditStatement(c, 'notify.telegram_disconnected', 'settings', 'notify', {})]);
+  return c.json({ ok: true });
 });

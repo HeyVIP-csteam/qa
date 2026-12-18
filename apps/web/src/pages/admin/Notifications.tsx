@@ -21,10 +21,21 @@ interface Target {
   tags: string | null;
   /** The group's own message; null = the default message. */
   template: string | null;
+  /** Google Sheet of each year. */
+  sheets: { year: number; sheetId: string }[];
   topics: { brand: string; threadId: string }[];
+}
+type TgSettings = Record<string, string>;
+interface TgAction {
+  action: string;
+  byName: string | null;
+  byUsername: string | null;
+  reason: string | null;
+  at: string;
 }
 interface Data {
   enabled: boolean;
+  tg: { settings: TgSettings; defaults: TgSettings; connected: boolean };
   telegram: { set: boolean; bot: string | null };
   google: { set: boolean; email: string | null };
   template: string;
@@ -53,13 +64,19 @@ interface Data {
     telegram: boolean;
     sheet: boolean;
     targetId: string | null;
+    tgState: 'waiting' | 'confirmed' | 'withdrawn' | null;
+    tgBy: string | null;
+    tgUsername: string | null;
+    tgAt: number | null;
+    tgReason: string | null;
+    actions: TgAction[];
   }[];
 }
 
 const typeLabel = (t: Target['teamType']) => (t === 'internal' ? 'Internal' : 'Outsource');
 const card = 'rounded-xl border border-slate-200 bg-white p-5 space-y-4';
 
-type SectionKey = 'switch' | 'telegram' | 'google' | 'INR:internal' | 'INR:outsource' | 'PKR:internal' | 'PKR:outsource' | 'message' | 'subjects' | 'log';
+type SectionKey = 'switch' | 'telegram' | 'google' | 'INR:internal' | 'INR:outsource' | 'PKR:internal' | 'PKR:outsource' | 'message' | 'buttons' | 'subjects' | 'log';
 
 export function Notifications() {
   const [d, setD] = useState<Data | null>(null);
@@ -86,11 +103,14 @@ export function Notifications() {
   const targetStatus = (t: Target | undefined) => {
     if (!t) return { text: '—', ok: false };
     const tg = !!t.tgChatId;
-    const sheetOn = t.sheetEnabled && !!t.sheetId;
+    const sheetOn = t.sheetEnabled && t.sheets.length > 0;
     // A team type without a Telegram group is fine when its mistakes go to the Sheet.
     if (!tg && sheetOn) return { text: 'Sheet only (no Telegram group)', ok: true };
-    const sheet = !t.sheetEnabled || !!t.sheetId;
-    return { text: [tg ? 'Group set' : 'No group', t.sheetEnabled ? (t.sheetId ? 'Sheet set' : 'No Sheet') : ''].filter(Boolean).join(' · '), ok: tg && sheet };
+    const sheet = !t.sheetEnabled || t.sheets.length > 0;
+    return {
+      text: [tg ? 'Group set' : 'No group', t.sheetEnabled ? (t.sheets.length ? `Sheet ${t.sheets.map((x) => x.year).join(', ')}` : 'No Sheet') : 'Sheet off'].filter(Boolean).join(' · '),
+      ok: tg && sheet,
+    };
   };
   const setRules = d.rules.filter((r) => r.subject).length;
   const failed = d.recent.filter((r) => r.state === 'failed').length;
@@ -104,6 +124,12 @@ export function Notifications() {
       return { key: id, title: t ? `${t.workspace} · ${typeLabel(t.teamType)}` : id, text: st.text, ok: st.ok, group: i === 0 ? 'Destinations' : undefined };
     }),
     { key: 'message', title: 'Telegram message', text: `${d.targets.filter((t) => t.template).length} of ${d.targets.length} groups have their own`, ok: true, group: 'Content' },
+    {
+      key: 'buttons',
+      title: 'Telegram buttons',
+      text: !d.tg.connected ? 'Not connected' : d.tg.settings.tg_buttons === '1' ? 'Confirm / Withdraw on' : 'Buttons off',
+      ok: d.tg.connected || d.tg.settings.tg_buttons !== '1',
+    },
     { key: 'subjects', title: 'Sheet subject of each rule', text: `${setRules} of ${d.rules.length} set; others suggested`, ok: true },
     { key: 'log', title: 'Latest notifications', text: failed ? `${failed} failed` : `${d.recent.length} recent`, ok: !failed, group: 'Activity' },
   ];
@@ -205,6 +231,7 @@ export function Notifications() {
             />
           )}
           {current.key === 'message' && <TemplateCard d={d} onChanged={load} />}
+          {current.key === 'buttons' && <ButtonsCard d={d} onChanged={load} />}
           {current.key === 'subjects' && <SubjectsCard d={d} onChanged={load} />}
           {current.key === 'log' && <RecentCard d={d} onChanged={load} />}
         </div>
@@ -223,6 +250,8 @@ const DESCRIPTIONS: Record<SectionKey, string> = {
   'PKR:internal': 'Where mistakes of PKR Internal agents go.',
   'PKR:outsource': 'Where mistakes of PKR Outsource agents go.',
   message: 'The message each group gets. Edit one group, or the default that the others use.',
+  buttons:
+    'Second check in the group: Confirm / Withdraw under each mistake. After a press the buttons go away; only the QA system can change it afterwards.',
   subjects: 'The Subject column of the Sheet for each rule.',
   log: 'What was sent, and anything that failed.',
 };
@@ -417,7 +446,11 @@ function GoogleCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> 
 
 function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: string[]; googleEmail: string | null; onChanged: () => Promise<void> }) {
   const [chat, setChat] = useState(t.tgChatId ?? '');
-  const [sheet, setSheet] = useState(t.sheetId ? `https://docs.google.com/spreadsheets/d/${t.sheetId}` : '');
+  const [sheets, setSheets] = useState<{ year: string; link: string }[]>(
+    t.sheets.length
+      ? t.sheets.map((x) => ({ year: String(x.year), link: `https://docs.google.com/spreadsheets/d/${x.sheetId}` }))
+      : [{ year: String(new Date().getFullYear()), link: '' }],
+  );
   const [sheetOn, setSheetOn] = useState(t.sheetEnabled);
   const [tags, setTags] = useState(t.tags ?? '');
   const known = [...new Set([...brands, ...t.topics.map((x) => x.brand)])];
@@ -438,7 +471,7 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
         json: {
           tgChatId: chat.trim(),
           tags: tags.trim(),
-          sheet: sheet.trim(),
+          sheets: sheets.filter((x) => x.link.trim() && /^\d{4}$/.test(x.year.trim())).map((x) => ({ year: Number(x.year), sheet: x.link.trim() })),
           sheetEnabled: sheetOn,
           topics: Object.entries(topics)
             .filter(([, v]) => v.trim())
@@ -523,22 +556,39 @@ function TargetCard({ t, brands, googleEmail, onChanged }: { t: Target; brands: 
         </div>
       </div>
       <label className="flex items-center gap-2 text-sm text-slate-700">
-        <input type="checkbox" checked={sheetOn} onChange={(e) => setSheetOn(e.target.checked)} /> Also write to a Google Sheet
+        <input type="checkbox" checked={sheetOn} onChange={(e) => setSheetOn(e.target.checked)} /> Write to the Google Sheet
       </label>
-      {sheetOn && (
-        <Field
-          label="Google Sheet link"
-          hint={`Rows go to the tab of the chat's month (Jan … Dec), in the Sheet's own columns.${googleEmail ? ` Share it with ${googleEmail} as Editor.` : ''}`}
-        >
-          <Input value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
-        </Field>
-      )}
+      <Field
+        label="Google Sheet of each year"
+        hint={`A chat goes to the Sheet of its year, in the tab of its month (Jan … Dec), on the first empty row under the last record. Rows typed by people are never changed.${googleEmail ? ` Share each Sheet with ${googleEmail} as Editor.` : ''}${sheetOn ? '' : ' Writing is off: nothing is written until you tick it.'}`}
+      >
+        <div className="space-y-1.5">
+          {sheets.map((x, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <Input className="h-8 w-20" inputMode="numeric" value={x.year} aria-label="Year" onChange={(e) => setSheets(sheets.map((y, j) => (j === i ? { ...y, year: e.target.value.replace(/\D/g, '').slice(0, 4) } : y)))} />
+              <Input className="h-8" value={x.link} aria-label={`Sheet link ${x.year}`} placeholder="https://docs.google.com/spreadsheets/d/…" onChange={(e) => setSheets(sheets.map((y, j) => (j === i ? { ...y, link: e.target.value } : y)))} />
+              <button type="button" className="text-slate-400 hover:text-red-600" aria-label={`Remove ${x.year}`} onClick={() => setSheets(sheets.filter((_, j) => j !== i))}>
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+          ))}
+          <Button
+            variant="ghost"
+            onClick={() => {
+              const next = sheets.length ? Math.max(...sheets.map((x) => Number(x.year) || 0)) + 1 : new Date().getFullYear();
+              setSheets([...sheets, { year: String(next), link: '' }]);
+            }}
+          >
+            <Plus className="size-4" /> Add a year
+          </Button>
+        </div>
+      </Field>
       {err && <Alert>{err}</Alert>}
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" doneLabel="Saved" onClick={save}>
           Save
         </Button>
-        <Button onClick={() => runTest(false)} disabled={!t.tgChatId && !t.sheetId}>
+        <Button onClick={() => runTest(false)} disabled={!t.tgChatId && t.sheets.length === 0}>
           <Send className="size-4" /> Send test
         </Button>
         {t.topics.length > 0 && <Button onClick={() => runTest(true)}>Test every topic</Button>}
@@ -727,6 +777,179 @@ function MessageEditor({ d, target, onClose, onSaved }: { d: Data; target: Targe
   );
 }
 
+const TZ_CHOICES: { tz: string; label: string }[] = [
+  { tz: 'Asia/Colombo', label: 'Sri Lanka time' },
+  { tz: 'Asia/Taipei', label: 'GMT+8' },
+  { tz: 'Asia/Kolkata', label: 'India time' },
+  { tz: 'Asia/Karachi', label: 'Pakistan time' },
+  { tz: 'Asia/Dhaka', label: 'Bangladesh time' },
+  { tz: 'UTC', label: 'UTC' },
+];
+
+const TEXT_FIELDS: { key: string; label: string; hint: string; area?: boolean }[] = [
+  { key: 'btn_confirm', label: 'Confirm button', hint: 'Text on the button.' },
+  { key: 'btn_withdraw', label: 'Withdraw button', hint: 'Text on the button.' },
+  { key: 'ask_sure', label: 'Question after Withdraw', hint: 'Shown at the top of the chat when Withdraw is pressed.' },
+  { key: 'btn_yes', label: '“Yes” button', hint: 'Withdraw for sure: the bot then asks for the reason.' },
+  { key: 'btn_no', label: '“No” button', hint: 'Back to Confirm / Withdraw.' },
+  { key: 'msg_confirmed', label: 'Message after Confirm', hint: '{name} who pressed, {time}, {date}, {tz}.', area: true },
+  { key: 'msg_ask_reason', label: 'Asking for the reason', hint: '{mention} tags who pressed. The reason is their reply to this message.', area: true },
+  { key: 'msg_withdrawn', label: 'Message after Withdraw', hint: '{name}, {reason}, {time}, {date}, {tz}.', area: true },
+  { key: 'remark_confirmed', label: 'Line added to the Sheet’s Detailed Remark', hint: '{name}, {date}, {time}, {tz}.', area: true },
+  { key: 'msg_reminder', label: 'Reminder', hint: '{tags} = the group’s “People to tag”.', area: true },
+  { key: 'msg_web_withdrawn', label: 'Withdrawn later in the QA system', hint: '{name} reviewer, {reason}, {time}, {tz}.', area: true },
+  { key: 'msg_web_confirmed', label: 'Confirmed again in the QA system', hint: '{name} reviewer, {time}, {tz}.', area: true },
+];
+
+/** Telegram buttons: connection, on / off, time zone, reminders and every text the bot writes. */
+function ButtonsCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
+  const [v, setV] = useState<TgSettings>({ ...d.tg.settings });
+  const [err, setErr] = useState<string | null>(null);
+  const set = (k: string, x: string) => setV({ ...v, [k]: x });
+  const save = async () => {
+    try {
+      await api('/notify/tg', { method: 'PUT', json: v });
+      setErr(null);
+      await onChanged();
+    } catch (e) {
+      setErr(errorMessage(e));
+      return false;
+    }
+  };
+  const Switch = ({ k, label, hint }: { k: string; label: string; hint: string }) => (
+    <label className="flex items-start justify-between gap-4">
+      <span>
+        <span className="block text-sm font-medium text-slate-800">{label}</span>
+        <span className="block text-xs text-slate-500">{hint}</span>
+      </span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={v[k] === '1'}
+        aria-label={label}
+        onClick={() => set(k, v[k] === '1' ? '0' : '1')}
+        className={cn('relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors', v[k] === '1' ? 'bg-emerald-500' : 'bg-slate-300')}
+      >
+        <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', v[k] === '1' ? 'left-[22px]' : 'left-0.5')} />
+      </button>
+    </label>
+  );
+  return (
+    <div className="space-y-5">
+      <section className={card}>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-900">Connection</h2>
+          {d.tg.connected ? <Badge tone="green">Receiving presses</Badge> : <Badge tone="amber">Not connected</Badge>}
+        </div>
+        <p className="text-xs text-slate-500">
+          {d.tg.connected
+            ? 'The bot sends every press and reply to the QA system. Groups and topics it sees are listed under Telegram bot → Find groups and topics.'
+            : 'Connect so the bot can receive presses. Until then mistakes are sent without buttons. Use a bot only for QA (not the attendance bot).'}
+        </p>
+        {err && <Alert>{err}</Alert>}
+        {d.tg.connected ? (
+          <Button
+            onClick={async () => {
+              try {
+                await api('/notify/telegram/disconnect', { method: 'POST' });
+                await onChanged();
+              } catch (e) {
+                setErr(errorMessage(e));
+                return false;
+              }
+            }}
+          >
+            Disconnect
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            disabled={!d.telegram.set}
+            onClick={async () => {
+              try {
+                await api('/notify/telegram/connect', { method: 'POST' });
+                await onChanged();
+              } catch (e) {
+                setErr(errorMessage(e));
+                return false;
+              }
+            }}
+          >
+            Connect
+          </Button>
+        )}
+      </section>
+
+      <section className={card}>
+        <h2 className="text-sm font-semibold text-slate-900">Options</h2>
+        <Switch k="tg_buttons" label="Confirm / Withdraw buttons" hint="Under each new mistake message in the groups." />
+        <Switch k="tg_reminder" label="Reminders" hint="When nobody pressed a button, the bot reminds the group." />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Remind every (days)">
+            <Input inputMode="numeric" value={v.reminder_days ?? ''} onChange={(e) => set('reminder_days', e.target.value.replace(/\D/g, '').slice(0, 3))} />
+          </Field>
+          <Field label="Time zone of the bot’s times">
+            <select
+              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
+              value={v.tz}
+              onChange={(e) => {
+                const c = TZ_CHOICES.find((x) => x.tz === e.target.value);
+                setV({ ...v, tz: e.target.value, tz_label: c?.label ?? v.tz_label ?? '' });
+              }}
+            >
+              {TZ_CHOICES.map((x) => (
+                <option key={x.tz} value={x.tz}>
+                  {x.label} ({x.tz})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Time zone name in the texts ({tz})">
+            <Input value={v.tz_label ?? ''} onChange={(e) => set('tz_label', e.target.value)} />
+          </Field>
+        </div>
+      </section>
+
+      <section className={card}>
+        <h2 className="text-sm font-semibold text-slate-900">Texts</h2>
+        <div className="space-y-4">
+          {TEXT_FIELDS.map((f) => (
+            <Field key={f.key} label={f.label} hint={f.hint}>
+              <div className="flex items-start gap-2">
+                {f.area ? (
+                  <textarea
+                    rows={3}
+                    value={v[f.key] ?? ''}
+                    onChange={(e) => set(f.key, e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+                  />
+                ) : (
+                  <Input value={v[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)} />
+                )}
+                {v[f.key] !== d.tg.defaults[f.key] && (
+                  <button type="button" className="mt-2 shrink-0 text-xs text-brand-700 hover:underline" onClick={() => set(f.key, d.tg.defaults[f.key] ?? '')}>
+                    Default
+                  </button>
+                )}
+              </div>
+            </Field>
+          ))}
+        </div>
+      </section>
+
+      <div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-200 bg-slate-50/90 py-3 backdrop-blur">
+        {err && <span className="mr-auto self-center text-sm text-red-700">{err}</span>}
+        <Button variant="ghost" onClick={() => setV({ ...d.tg.settings })}>
+          Undo changes
+        </Button>
+        <Button variant="primary" doneLabel="Saved" onClick={save}>
+          Save
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function SubjectsCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> }) {
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -837,6 +1060,7 @@ function RecentCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> 
                     <td className="whitespace-nowrap px-3 py-2">
                       <Badge tone={st.tone}>{st.text}</Badge>
                       <div className="mt-0.5 text-[11px] text-slate-500">{[r.telegram && 'Telegram', r.sheet && 'Sheet'].filter(Boolean).join(' · ')}</div>
+                      {r.tgState && <TgLine state={r.tgState} by={r.tgBy} username={r.tgUsername} at={r.tgAt} reason={r.tgReason} />}
                     </td>
                     <td className="max-w-xs px-3 py-2 text-xs text-slate-600">{r.note ?? ''}</td>
                     <td className="px-3 py-2 text-right">
@@ -860,5 +1084,17 @@ function RecentCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> 
         </div>
       )}
     </section>
+  );
+}
+
+/** Second check in the group: waiting, or who confirmed / withdrew and when. */
+function TgLine({ state, by, username, at, reason }: { state: string; by: string | null; username: string | null; at: number | null; reason: string | null }) {
+  const who = [by, username ? `@${username}` : ''].filter(Boolean).join(' ');
+  const when = at ? new Date(at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Taipei' }) : '';
+  return (
+    <div className={cn('mt-0.5 whitespace-normal text-[11px]', state === 'confirmed' ? 'text-emerald-700' : state === 'withdrawn' ? 'text-slate-600' : 'text-amber-700')} title={reason ?? undefined}>
+      {state === 'waiting' ? 'TG: waiting for Confirm / Withdraw' : `TG: ${state === 'confirmed' ? 'Confirmed' : 'Withdrawn'} by ${who} · ${when}`}
+      {state === 'withdrawn' && reason ? ` · “${reason}”` : ''}
+    </div>
   );
 }

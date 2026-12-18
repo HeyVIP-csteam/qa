@@ -7,9 +7,9 @@
  */
 import type { Env } from '../env';
 import { icxChatLink } from '../icx/config';
-import { defaultSubject, loadSettings, type NotifySettings } from './settings';
+import { defaultSubject, fill, loadSettings, zoned, type NotifySettings } from './settings';
 import { Sheets, SheetsError } from './sheets';
-import { Telegram, TelegramError, escHtml, type FetchFn } from './telegram';
+import { Telegram, TelegramError, escHtml, type FetchFn, type Keyboard } from './telegram';
 
 const BACKOFF_MIN = [1, 5, 15, 60, 180, 360];
 const MAX_ATTEMPTS = 8;
@@ -42,6 +42,11 @@ interface Post {
   sheet_tab: string | null;
   sheet_row: number | null;
   attempts: number;
+  tg_state: 'waiting' | 'confirmed' | 'withdrawn' | null;
+  tg_by: string | null;
+  tg_username: string | null;
+  tg_at: number | null;
+  tg_reason: string | null;
 }
 
 interface Detail {
@@ -126,6 +131,21 @@ export async function fieldsOf(db: D1Database, d: Detail, origin: string | null)
     pic: d.confirmedBy ?? '',
   };
 }
+
+/** Confirm / Withdraw buttons under a message waiting for the group's check. */
+export function buttons(s: NotifySettings, findingId: string): Keyboard {
+  return [[{ text: s.tg.btn_confirm, callback_data: `c:${findingId}` }, { text: s.tg.btn_withdraw, callback_data: `w:${findingId}` }]];
+}
+/** The message shows buttons while it waits for the group (buttons on and the bot receiving presses). */
+const wantsButtons = (s: NotifySettings, post: Post) => s.tg.tg_buttons === '1' && s.tgConnected && (post.tg_state ?? 'waiting') === 'waiting';
+
+/** "Confirmed on TG by …" for the Sheet remark. */
+function tgRemark(s: NotifySettings, post: Post): string {
+  if (post.tg_state !== 'confirmed' || !post.tg_at) return '';
+  const z = zoned(post.tg_at, s.tg.tz);
+  return fill(s.tg.remark_confirmed, { name: whoText(post.tg_by, post.tg_username), date: z.date, time: z.time, tz: s.tg.tz_label });
+}
+export const whoText = (name: string | null, username: string | null) => [name, username ? `(@${username})` : ''].filter(Boolean).join(' ') || 'someone';
 
 export function renderMessage(template: string, v: Record<string, string>): string {
   const html = template.replace(/\{([a-z_]+)\}/g, (m, k: string) => (k in v ? escHtml(v[k] || (k === 'tags' ? '' : '—')) : m));
@@ -217,6 +237,13 @@ async function writeRow(sh: Sheets, sheetId: string, tab: string, findingId: str
       if (r.some((c) => String(c ?? '').trim())) lastFilled = i + 1;
     });
     row = lastFilled + 1;
+    // Only an empty row: read it again just before writing (someone may be typing in the Sheet).
+    for (let tries = 0; ; tries++) {
+      const now = (await sh.values(sheetId, `'${tab}'!A${row}:${colLetter(last)}${row}`))[0] ?? [];
+      if (!now.some((c) => String(c ?? '').trim())) break;
+      if (tries >= 20) throw new SheetsError(`no empty row found in tab "${tab}"`, 409);
+      row++;
+    }
   }
   await sh.update(sheetId, `'${tab}'!A${row}:${colLetter(last)}${row}`, rowValues(cols, v));
   if (isNew)
@@ -275,6 +302,13 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
       const v = { ...(await fieldsOf(db, d, s.origin)), tags: tt?.tags ?? '' };
       await tg.editMessage(post.tg_chat_id, post.tg_message_id, withdrawnMessage(renderMessage(tt?.template || s.template, v), d.decidedBy, d.decisionComment));
       notes.push('Telegram: marked WITHDRAWN');
+      // Withdrawn in the QA system (not with the button): say so in the group.
+      if (post.state === 'posted' && post.tg_state !== 'withdrawn') {
+        const z = zoned(Date.now(), s.tg.tz);
+        await tg
+          .sendMessage(post.tg_chat_id, post.tg_thread_id, fill(s.tg.msg_web_withdrawn, { name: d.decidedBy ?? 'QA', reason: d.decisionComment ?? '', time: z.time, date: z.date, tz: s.tg.tz_label }, escHtml), { replyTo: post.tg_message_id })
+          .catch(() => undefined);
+      }
     }
     if (post.sheet_id && post.sheet_tab && s.googleKey) {
       const removed = await deleteRow(new Sheets(s.googleKey, opts.fetch), post.sheet_id, post.sheet_tab, post.finding_id);
@@ -291,7 +325,7 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
     .bind(ws ?? '', d.teamType)
     .first<{ id: string; tg_chat_id: string | null; sheet_id: string | null; sheet_enabled: number; tags: string | null; template: string | null }>();
   if (!target) return { state: 'skipped', note: `no destination for ${ws ?? '?'} ${d.teamType}` };
-  const v = { ...(await fieldsOf(db, d, s.origin)), tags: target.tags ?? '' };
+  const v: Record<string, string> = { ...(await fieldsOf(db, d, s.origin)), tags: target.tags ?? '' };
   const notes: string[] = [];
   let did = false;
 
@@ -300,35 +334,53 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
     const tg = new Telegram(s.tgToken, opts.fetch);
     const html = renderMessage(target.template || s.template, v);
     let sent = false;
+    const keyboard = wantsButtons(s, post) ? buttons(s, post.finding_id) : null;
     if (post.tg_message_id && post.tg_chat_id === target.tg_chat_id) {
-      const r = await tg.editMessage(post.tg_chat_id, post.tg_message_id, html);
+      const r = await tg.editMessage(post.tg_chat_id, post.tg_message_id, html, keyboard);
       sent = r !== 'gone';
+      // Confirmed again in the QA system after it was withdrawn: say so in the group.
+      if (sent && post.state === 'withdrawn') {
+        const z = zoned(Date.now(), s.tg.tz);
+        await tg
+          .sendMessage(post.tg_chat_id, post.tg_thread_id, fill(s.tg.msg_web_confirmed, { name: d.confirmedBy ?? 'QA', time: z.time, date: z.date, tz: s.tg.tz_label }, escHtml), { replyTo: post.tg_message_id })
+          .catch(() => undefined);
+      }
     }
     if (!sent) {
       const topic = await db
         .prepare(`SELECT thread_id FROM notify_topics WHERE target_id = ?1 AND lower(brand) = lower(?2)`)
         .bind(target.id, d.brand ?? '')
         .first<{ thread_id: string }>();
-      const m = await tg.sendMessage(target.tg_chat_id, topic?.thread_id ?? null, html);
+      const m = await tg.sendMessage(target.tg_chat_id, topic?.thread_id ?? null, html, { keyboard });
       await save({ target_id: target.id, tg_chat_id: target.tg_chat_id, tg_thread_id: topic?.thread_id ?? null, tg_message_id: String(m.message_id) });
+      if (keyboard)
+        await db
+          .prepare(`UPDATE finding_posts SET tg_state = 'waiting', tg_sent_at = ?2, tg_reminded_at = NULL WHERE finding_id = ?1`)
+          .bind(post.finding_id, Date.now())
+          .run();
       if (!topic) notes.push(`no topic set for brand "${d.brand ?? '—'}": sent to the group's General`);
     }
     did = true;
   } else if (target.tg_chat_id) notes.push('Telegram: no bot token'); // no group = this team type has no Telegram group: fine
 
   // Google Sheet
-  if (target.sheet_enabled && target.sheet_id && s.googleKey) {
+  const year = Number(d.date.slice(0, 4));
+  const yearSheet = await db.prepare(`SELECT sheet_id FROM notify_sheets WHERE target_id = ?1 AND year = ?2`).bind(target.id, year).first<{ sheet_id: string }>();
+  const sheetId = yearSheet?.sheet_id ?? null;
+  if (target.sheet_enabled && sheetId && s.googleKey) {
     const sh = new Sheets(s.googleKey, opts.fetch);
     const tab = MONTH_TABS[Number(d.date.slice(5, 7)) - 1]!;
+    const extra = tgRemark(s, post);
+    const sv = extra ? { ...v, remark: `${v.remark}\n${extra}` } : v;
     // Moved to another Sheet or tab (settings changed): take the old row away first.
-    if (post.sheet_row && post.sheet_id && post.sheet_tab && (post.sheet_id !== target.sheet_id || post.sheet_tab !== tab)) {
+    if (post.sheet_row && post.sheet_id && post.sheet_tab && (post.sheet_id !== sheetId || post.sheet_tab !== tab)) {
       await deleteRow(sh, post.sheet_id, post.sheet_tab, post.finding_id).catch(() => false);
       await save({ sheet_row: null });
     }
-    const row = await writeRow(sh, target.sheet_id, tab, post.finding_id, v, null);
-    await save({ target_id: target.id, sheet_id: target.sheet_id, sheet_tab: tab, sheet_row: row });
+    const row = await writeRow(sh, sheetId, tab, post.finding_id, sv, null);
+    await save({ target_id: target.id, sheet_id: sheetId, sheet_tab: tab, sheet_row: row });
     did = true;
-  } else if (target.sheet_enabled) notes.push(!s.googleKey ? 'Sheet: no Google key' : 'Sheet: no Sheet set');
+  } else if (target.sheet_enabled) notes.push(!s.googleKey ? 'Sheet: no Google key' : `Sheet: no Sheet for ${year}`);
 
   return { state: did ? 'posted' : 'skipped', note: notes.join(' · ') || null };
 }

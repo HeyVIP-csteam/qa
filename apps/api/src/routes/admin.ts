@@ -52,6 +52,7 @@ adminRoutes.get('/users', requirePermission('users.manage'), async (c) => {
             u.last_login_at AS lastLoginAt, u.created_at AS createdAt,
             CASE WHEN u.locked_until > ?1 THEN 1 ELSE 0 END AS locked
        FROM users u LEFT JOIN teams t ON t.id = u.team_id
+      WHERE u.id <> 'user-telegram' -- the account Telegram withdrawals are recorded under
       ORDER BY u.status = 'disabled', u.name`,
   )
     .bind(nowIso())

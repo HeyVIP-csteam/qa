@@ -62,24 +62,53 @@ export class Telegram {
     >('getUpdates', { limit: 100, allowed_updates: ['message', 'my_chat_member', 'channel_post'] });
   }
 
+  async editButtons(chatId: string, messageId: string, keyboard: Keyboard | null) {
+    try {
+      await this.call('editMessageReplyMarkup', { chat_id: chatId, message_id: Number(messageId), reply_markup: { inline_keyboard: keyboard ?? [] } });
+    } catch (e) {
+      if (!/message is not modified/i.test((e as Error).message)) throw e;
+    }
+  }
+
+  answerCallback(id: string, text?: string) {
+    return this.call('answerCallbackQuery', { callback_query_id: id, ...(text ? { text, show_alert: false } : {}) }).catch(() => undefined);
+  }
+
+  setWebhook(url: string, secret: string) {
+    return this.call('setWebhook', { url, secret_token: secret, allowed_updates: ['message', 'callback_query', 'my_chat_member'], drop_pending_updates: true });
+  }
+
+  deleteWebhook() {
+    return this.call('deleteWebhook', { drop_pending_updates: false });
+  }
+
   getChat(chatId: string) {
     return this.call<TgChat & { is_forum?: boolean }>('getChat', { chat_id: chatId });
   }
 
-  sendMessage(chatId: string, threadId: string | null, html: string) {
+  sendMessage(chatId: string, threadId: string | null, html: string, opts: { replyTo?: string | null; keyboard?: Keyboard | null; forceReply?: boolean } = {}) {
     return this.call<{ message_id: number }>('sendMessage', {
       chat_id: chatId,
       ...(threadId ? { message_thread_id: Number(threadId) } : {}),
       text: html,
       parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
+      ...(opts.replyTo ? { reply_parameters: { message_id: Number(opts.replyTo), allow_sending_without_reply: true } } : {}),
+      ...(opts.keyboard ? { reply_markup: { inline_keyboard: opts.keyboard } } : opts.forceReply ? { reply_markup: { force_reply: true, selective: true } } : {}),
     });
   }
 
-  /** Edits the text; "message is not modified" is not an error. */
-  async editMessage(chatId: string, messageId: string, html: string): Promise<'edited' | 'same' | 'gone'> {
+  /** Edits the text (and buttons: none unless given); "message is not modified" is not an error. */
+  async editMessage(chatId: string, messageId: string, html: string, keyboard: Keyboard | null = null): Promise<'edited' | 'same' | 'gone'> {
     try {
-      await this.call('editMessageText', { chat_id: chatId, message_id: Number(messageId), text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true } });
+      await this.call('editMessageText', {
+        chat_id: chatId,
+        message_id: Number(messageId),
+        text: html,
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+        reply_markup: { inline_keyboard: keyboard ?? [] },
+      });
       return 'edited';
     } catch (e) {
       const m = (e as Error).message;
@@ -89,6 +118,8 @@ export class Telegram {
     }
   }
 }
+
+export type Keyboard = { text: string; callback_data: string }[][];
 
 export interface TgChat {
   id: number;

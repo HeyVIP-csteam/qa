@@ -613,6 +613,15 @@ function NotifyLine({ n }: { n: NonNullable<Finding['notify']> }) {
       {NOTIFY_TEXT[n.state] ?? n.state}
       {where && n.state !== 'skipped' ? ` · ${where}` : ''}
       {n.note && (n.state === 'failed' || n.state === 'skipped') ? `: ${n.note}` : ''}
+      {n.tg && (
+        <span className={cn('block', n.tg.state === 'confirmed' ? 'text-emerald-700' : n.tg.state === 'waiting' ? 'text-amber-700' : 'text-slate-600')}>
+          {n.tg.state === 'waiting'
+            ? 'TG: waiting for Confirm / Withdraw in the group'
+            : `TG: ${n.tg.state === 'confirmed' ? 'Confirmed' : 'Withdrawn'} by ${[n.tg.by, n.tg.username ? `@${n.tg.username}` : ''].filter(Boolean).join(' ')}${
+                n.tg.at ? ` · ${new Date(n.tg.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''
+              }${n.tg.state === 'withdrawn' && n.tg.reason ? ` · “${n.tg.reason}”` : ''}`}
+        </span>
+      )}
     </p>
   );
 }

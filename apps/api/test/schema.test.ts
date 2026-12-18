@@ -18,7 +18,7 @@ describe('migrations', () => {
         'ai_finding_reviews', 'import_jobs', 'mapping_templates', 'media_texts', 'password_reset_requests', 'qa_findings', 'qa_reports', 'qa_reviews',
         'reset_tokens', 'role_permissions', 'rule_sets', 'sop_documents', 'sop_rules', 'sop_versions', 'teams',
         'translations', 'usage_counters', 'usage_feature_daily', 'usage_user_daily', 'users',
-        'notify_settings', 'notify_targets', 'notify_topics', 'rule_subjects', 'finding_screenshots', 'finding_posts',
+        'notify_settings', 'notify_targets', 'notify_topics', 'rule_subjects', 'finding_screenshots', 'finding_posts', 'tg_actions', 'notify_sheets', 'tg_seen',
       ].sort(),
     );
   });

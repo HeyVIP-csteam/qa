@@ -16,6 +16,7 @@ import { setupRoutes } from './routes/setup';
 import { sopRoutes } from './routes/sop';
 import { qaRoutes } from './routes/qa';
 import { notifyRoutes } from './routes/notify';
+import { tgHookRoutes } from './routes/tg-hook';
 import { reportRoutes } from './routes/reports';
 import { translateRoutes } from './routes/translate';
 import { UsageGuard } from './usage/guard';
@@ -126,6 +127,7 @@ app.route('/sop', sopRoutes);
 app.route('/qa', qaRoutes);
 app.route('/reports', reportRoutes);
 app.route('/notify', notifyRoutes);
+app.route('/tg', tgHookRoutes);
 app.route('/', orgRoutes);
 
 /** Banner on every page: which free-tier metrics are in warning or paused state (states only). */

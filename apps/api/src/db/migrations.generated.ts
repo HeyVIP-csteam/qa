@@ -682,5 +682,28 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- ICX \"Welcome\" is the brand Jeetway (links JWY / JW): check the chats again for \"Share only the chat's own brand\".\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_all_before', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
     ]
+  },
+  {
+    "name": "0086_tg_buttons.sql",
+    "queries": [
+      "-- Second check in Telegram: each mistake message has Confirm / Withdraw buttons. A press is recorded (who, when,\n-- why), the buttons go away, and only the QA system can change it afterwards. Settings are in Notifications.\n\nALTER TABLE finding_posts ADD COLUMN tg_state TEXT CHECK (tg_state IN ('waiting', 'confirmed', 'withdrawn'))",
+      "ALTER TABLE finding_posts ADD COLUMN tg_by TEXT",
+      "-- name of who pressed\nALTER TABLE finding_posts ADD COLUMN tg_username TEXT",
+      "ALTER TABLE finding_posts ADD COLUMN tg_at INTEGER",
+      "-- ms\nALTER TABLE finding_posts ADD COLUMN tg_reason TEXT",
+      "ALTER TABLE finding_posts ADD COLUMN tg_sent_at INTEGER",
+      "-- ms, when the message with buttons was sent\nALTER TABLE finding_posts ADD COLUMN tg_reminded_at INTEGER",
+      "-- ms\nALTER TABLE finding_posts ADD COLUMN ask_message_id TEXT",
+      "-- \"please reply with the reason\" message\nALTER TABLE finding_posts ADD COLUMN ask_user_id TEXT",
+      "-- who must give the reason\nCREATE INDEX idx_finding_posts_tg_waiting ON finding_posts (tg_state, tg_sent_at) WHERE tg_state = 'waiting'",
+      "CREATE INDEX idx_finding_posts_ask ON finding_posts (ask_message_id) WHERE ask_message_id IS NOT NULL",
+      "CREATE INDEX idx_finding_posts_msg ON finding_posts (tg_chat_id, tg_message_id)",
+      "-- Every press, in order.\nCREATE TABLE tg_actions (\n  id          TEXT PRIMARY KEY,\n  finding_id  TEXT NOT NULL,\n  action      TEXT NOT NULL CHECK (action IN ('confirm', 'withdraw_asked', 'withdraw_cancelled', 'withdraw', 'reminder')),\n  by_name     TEXT,\n  by_username TEXT,\n  by_id       TEXT,\n  reason      TEXT,\n  at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "CREATE INDEX idx_tg_actions_finding ON tg_actions (finding_id, at)",
+      "-- One Google Sheet per destination and year (2026, 2027 …): rows go to the Sheet of the chat's year.\nCREATE TABLE notify_sheets (\n  target_id   TEXT NOT NULL REFERENCES notify_targets(id) ON DELETE CASCADE,\n  year        INTEGER NOT NULL,\n  sheet_id    TEXT NOT NULL,\n  PRIMARY KEY (target_id, year)\n)",
+      "INSERT OR IGNORE INTO notify_sheets (target_id, year, sheet_id) SELECT id, 2026, sheet_id FROM notify_targets WHERE sheet_id IS NOT NULL AND sheet_id <> ''",
+      "-- Groups and topics the bot has seen (to copy their IDs once the bot receives updates itself).\nCREATE TABLE tg_seen (\n  chat_id     TEXT NOT NULL,\n  thread_id   TEXT NOT NULL DEFAULT '',\n  title       TEXT,\n  topic       TEXT,\n  seen_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  PRIMARY KEY (chat_id, thread_id)\n)",
+      "-- Withdrawals made in Telegram are recorded under this account (it cannot sign in).\nINSERT OR IGNORE INTO users (id, email, name, role, status, must_change_pwd) VALUES ('user-telegram', 'telegram@system.invalid', 'Telegram', 'viewer', 'disabled', 0)"
+    ]
   }
 ];

@@ -325,13 +325,29 @@ chatRoutes.get('/:id', async (c) => {
     c.env.DB.prepare(`SELECT url, text FROM media_texts WHERE session_id = ?1`).bind(s.id),
     // Screenshot links and where each finding was posted (Telegram / Sheet).
     c.env.DB.prepare(
-      `SELECT f.id, sc.url AS screenshot, p.state, p.note, p.next_at AS nextAt, p.tg_message_id AS tg, p.sheet_row AS sheetRow
+      `SELECT f.id, sc.url AS screenshot, p.state, p.note, p.next_at AS nextAt, p.tg_message_id AS tg, p.sheet_row AS sheetRow,
+              p.tg_state AS tgState, p.tg_by AS tgBy, p.tg_username AS tgUsername, p.tg_at AS tgAt, p.tg_reason AS tgReason
          FROM qa_findings f LEFT JOIN finding_screenshots sc ON sc.finding_id = f.id LEFT JOIN finding_posts p ON p.finding_id = f.id
         WHERE f.session_id = ?1 AND (sc.url IS NOT NULL OR p.finding_id IS NOT NULL)`,
     ).bind(s.id),
   ]);
   const postBy = new Map(
-    (posts!.results as { id: string; screenshot: string | null; state: string | null; note: string | null; nextAt: number | null; tg: string | null; sheetRow: number | null }[]).map((r) => [r.id, r]),
+    (
+      posts!.results as {
+        id: string;
+        screenshot: string | null;
+        state: string | null;
+        note: string | null;
+        nextAt: number | null;
+        tg: string | null;
+        sheetRow: number | null;
+        tgState: string | null;
+        tgBy: string | null;
+        tgUsername: string | null;
+        tgAt: number | null;
+        tgReason: string | null;
+      }[]
+    ).map((r) => [r.id, r]),
   );
   const allReviews = reviews!.results as unknown as ReviewRow[];
   // The written exceptions of each rule ("Not a mistake when …"), from the rules in effect.
@@ -423,6 +439,16 @@ chatRoutes.get('/:id', async (c) => {
               note: postBy.get(f.id)!.note,
               telegram: !!postBy.get(f.id)!.tg,
               sheet: !!postBy.get(f.id)!.sheetRow,
+              // Second check in the Telegram group (Confirm / Withdraw buttons).
+              tg: postBy.get(f.id)!.tgState
+                ? {
+                    state: postBy.get(f.id)!.tgState,
+                    by: postBy.get(f.id)!.tgBy,
+                    username: postBy.get(f.id)!.tgUsername,
+                    at: postBy.get(f.id)!.tgAt ? new Date(postBy.get(f.id)!.tgAt!).toISOString() : null,
+                    reason: postBy.get(f.id)!.tgReason,
+                  }
+                : null,
             }
           : null,
       };

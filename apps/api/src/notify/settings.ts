@@ -52,8 +52,36 @@ export function defaultSubject(title: string, category: string): string {
   return 'No Follow SOP';
 }
 
+/** Telegram buttons (second check in the group): texts and options, all set in Notifications. */
+export const TG_DEFAULTS = {
+  tg_buttons: '1',
+  tg_reminder: '1',
+  reminder_days: '7',
+  tz: 'Asia/Colombo',
+  tz_label: 'Sri Lanka time',
+  btn_confirm: '✅ Confirm',
+  btn_withdraw: '↩️ Withdraw',
+  ask_sure: 'Withdraw this mistake?',
+  btn_yes: 'Yes, withdraw',
+  btn_no: 'No',
+  msg_confirmed: '✅ Confirmed mistake recorded · {time} ({tz})\nConfirmed by: {name}',
+  msg_ask_reason: '{mention} please reply to this message with the reason for withdrawing.',
+  msg_withdrawn: '↩️ Mistake withdrawn · {time} ({tz})\nWithdrawn by: {name}\nReason: "{reason}"',
+  msg_reminder: '⏰ Reminder: this mistake is still waiting for Confirm or Withdraw. {tags}',
+  remark_confirmed: 'Confirmed on TG by {name} · {date} {time} ({tz})',
+  msg_web_withdrawn: '↩️ Withdrawn in the QA system by {name} · {time} ({tz})\nReason: "{reason}"',
+  msg_web_confirmed: '✅ Confirmed again in the QA system by {name} · {time} ({tz})',
+};
+export type TgKey = keyof typeof TG_DEFAULTS;
+export const TG_KEYS = Object.keys(TG_DEFAULTS) as TgKey[];
+
 export interface NotifySettings {
   enabled: boolean;
+  /** Telegram button texts and options (defaults filled in). */
+  tg: Record<TgKey, string>;
+  /** The bot receives presses (webhook connected). */
+  tgConnected: boolean;
+  tgSecret: string | null;
   tgToken: string | null;
   googleKey: ServiceAccountKey | null;
   template: string;
@@ -77,6 +105,9 @@ export async function loadSettings(db: D1Database, pepper: string | undefined): 
     googleKey: await open<ServiceAccountKey>('google_key'),
     template: m.get('template') || DEFAULT_TEMPLATE,
     origin: m.get('origin') ?? null,
+    tg: Object.fromEntries(TG_KEYS.map((k) => [k, m.get(`tg.${k}`) ?? TG_DEFAULTS[k]])) as Record<TgKey, string>,
+    tgConnected: m.get('tg_connected') === '1',
+    tgSecret: (await open<{ secret: string }>('tg_secret'))?.secret ?? null,
   };
 }
 
@@ -88,4 +119,21 @@ export function setStmt(db: D1Database, key: string, value: string): D1PreparedS
 
 export async function sealedStmt(db: D1Database, pepper: string | undefined, key: string, value: unknown): Promise<D1PreparedStatement> {
   return setStmt(db, key, await sealJson(pepper, value));
+}
+
+/** Time in the chosen zone, e.g. "07:28" and "18-12-2026". */
+export function zoned(ms: number, tz: string): { time: string; date: string } {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms));
+    const g = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+    return { time: `${g('hour')}:${g('minute')}`, date: `${g('day')}-${g('month')}-${g('year')}` };
+  } catch {
+    const d = new Date(ms).toISOString();
+    return { time: d.slice(11, 16), date: `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` };
+  }
+}
+
+/** Fills {name}, {time} … into a text (values HTML-escaped for Telegram). */
+export function fill(text: string, v: Record<string, string>, esc: (s: string) => string = (s) => s): string {
+  return text.replace(/\{([a-z_]+)\}/g, (m, k: string) => (k in v ? esc(v[k] ?? '') : m));
 }

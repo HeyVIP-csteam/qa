@@ -90,7 +90,14 @@ export interface Finding {
   /** Screenshot link added by the reviewer (sent with the notification). */
   screenshotUrl?: string | null;
   /** Telegram / Google Sheet notification of this finding. */
-  notify?: { state: string; note: string | null; telegram: boolean; sheet: boolean } | null;
+  notify?: {
+    state: string;
+    note: string | null;
+    telegram: boolean;
+    sheet: boolean;
+    /** Second check in the Telegram group (Confirm / Withdraw buttons). */
+    tg?: { state: 'waiting' | 'confirmed' | 'withdrawn'; by: string | null; username: string | null; at: string | null; reason: string | null } | null;
+  } | null;
 }
 
 export interface ChatDetail {

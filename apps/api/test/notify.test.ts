@@ -28,6 +28,8 @@ function fakeServices() {
     if (url.includes('fields=sheets.data.rowData.values.note')) return json({ sheets: [{ data: [{ rowData: notes.map((n) => ({ values: [n ? { note: n } : {}] })) }] }] });
     if (url.includes('fields=properties.title')) return json({ properties: { title: 'INR Mistake report 2026' }, sheets: [{ properties: { sheetId: 5, title: 'Dec' } }] });
     if (url.includes('/values/') && (init?.method ?? 'GET') === 'GET') {
+      const one = decodeURIComponent(url).match(/!A(\d+):[A-Z]+(\d+)/);
+      if (one && one[1] === one[2] && Number(one[1]) > 3) return json({ values: [] }); // a single empty row
       if (decodeURIComponent(url).includes('A1:Z1'))
         return json({ values: [['Date', 'CS Name', 'Subject ', 'Chat ID', 'Screenshot', 'Detailed Remark', 'Brand Name', 'PIC', '', 'Mistake ']] });
       return json({ values: [['Date'], ['1-Dec', 'Someone'], ['2-Dec', 'Other']] });
@@ -67,6 +69,7 @@ beforeAll(async () => {
     ),
     env.DB.prepare(`UPDATE notify_targets SET tg_chat_id = '-1001234567', sheet_id = ?1, sheet_enabled = 1, tags = '@lead1 @lead2' WHERE id = 'INR:internal'`).bind(SHEET),
     env.DB.prepare(`INSERT INTO notify_topics (target_id, brand, thread_id) VALUES ('INR:internal', 'crickex', '42')`),
+    env.DB.prepare(`INSERT INTO notify_sheets (target_id, year, sheet_id) VALUES ('INR:internal', 2026, ?1)`).bind(SHEET),
     env.DB.prepare(`INSERT INTO notify_settings (key, value) VALUES ('enabled', '1')`),
     env.DB.prepare(`INSERT INTO notify_settings (key, value) VALUES ('tg_token', ?1)`).bind(await sealJson(env.PASSWORD_PEPPER, { token: '123456:ABC' })),
     env.DB.prepare(`INSERT INTO notify_settings (key, value) VALUES ('google_key', ?1)`).bind(
@@ -137,7 +140,10 @@ describe('mistake notifications', () => {
     svc2.notes[3] = `QA:${findingId}`;
     await env.DB.batch([review('nr-2', 'rejected', '2026-12-17T02:00:00.000Z', 'Agent asked in Urdu'), enqueueStmt(env.DB, findingId, 'nt-1', true)]);
     await processNotifications(env, { fetch: svc2.fetch });
-    expect(svc2.calls.some((c) => c.url.endsWith('/sendMessage'))).toBe(false);
+    // Not sent again; one short note says it was withdrawn in the QA system.
+    const notes = svc2.calls.filter((c) => c.url.endsWith('/sendMessage')).map((c) => (c.body as { text: string }).text);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/Withdrawn in the QA system by .* · \d\d:\d\d \(Sri Lanka time\)\nReason: "Agent asked in Urdu"/);
     const edit = svc2.calls.find((c) => c.url.endsWith('/editMessageText'))!;
     expect((edit.body as { text: string }).text).toMatch(/WITHDRAWN.*Agent asked in Urdu/s);
     const del = svc2.calls.find((c) => c.url.includes(':batchUpdate'))!;
@@ -167,5 +173,80 @@ describe('mistake notifications', () => {
     await processNotifications(env, { fetch: svc.fetch });
     expect(svc.calls).toHaveLength(0);
     expect(await env.DB.prepare(`SELECT state, note FROM finding_posts WHERE finding_id = 'nf-1'`).first<{ note: string }>()).toMatchObject({ state: 'skipped' });
+  });
+
+  it('Telegram buttons: Confirm records who and removes the buttons; Withdraw asks why, then withdraws', async () => {
+    const { handleUpdate } = await import('../src/notify/webhook');
+    const secret = 'a'.repeat(48);
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE agents SET agent_type = 'internal' WHERE id = 'agent-nt'`),
+      env.DB.prepare(`INSERT OR REPLACE INTO notify_settings (key, value) VALUES ('tg_connected', '1')`),
+      env.DB.prepare(`INSERT OR REPLACE INTO notify_settings (key, value) VALUES ('tg_secret', ?1)`).bind(await sealJson(env.PASSWORD_PEPPER, { secret })),
+      env.DB.prepare(
+        `INSERT INTO qa_findings (id, session_id, message_seq, rule_code, category, severity, finding_type, confidence, reason, rule_set_version)
+         VALUES ('nf-2', 'nt-1', 5, 'SOP-F1-008', 'poor_customer_handling', 'minor', 'confirmed', 1, 'Slow reply.', 1),
+                ('nf-3', 'nt-1', 6, 'SOP-F1-008', 'poor_customer_handling', 'minor', 'confirmed', 1, 'Slow reply again.', 1)`,
+      ),
+    ]);
+    const confirm = (id: string, rid: string) =>
+      env.DB.batch([
+        env.DB.prepare(`INSERT INTO qa_reviews (id, finding_id, session_id, reviewer_id, decision, created_at) VALUES (?1, ?2, 'nt-1', ?3, 'confirmed', '2026-12-18T01:00:00.000Z')`).bind(rid, id, reviewer),
+        enqueueStmt(env.DB, id, 'nt-1'),
+      ]);
+    await confirm('nf-2', 'nr-10');
+    await confirm('nf-3', 'nr-11');
+    const svc = fakeServices();
+    await processNotifications(env, { fetch: svc.fetch });
+    const sent = svc.calls.filter((c) => c.url.endsWith('/sendMessage')).map((c) => c.body as { reply_markup?: { inline_keyboard: { callback_data: string }[][] } });
+    expect(sent.map((b) => b.reply_markup?.inline_keyboard[0]!.map((k) => k.callback_data))).toEqual([['c:nf-2', 'w:nf-2'], ['c:nf-3', 'w:nf-3']]);
+    expect(await env.DB.prepare(`SELECT tg_state FROM finding_posts WHERE finding_id = 'nf-2'`).first()).toMatchObject({ tg_state: 'waiting' });
+
+    // Wrong secret: refused.
+    const { app } = await import('../src/app');
+    const refused = await app.request('/api/tg/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'nope' }, body: '{}' }, env);
+    expect(refused.status).toBe(401);
+
+    const ben = { id: 501, first_name: 'Ben', username: 'ben' };
+    const chat = { id: -1001234567, type: 'supergroup' };
+    // Confirm
+    const t1 = fakeServices();
+    const jobs: Promise<unknown>[] = [];
+    await handleUpdate(env, { callback_query: { id: 'q1', from: ben, data: 'c:nf-2', message: { message_id: 77, chat } } }, { fetch: t1.fetch, background: (p) => jobs.push(p) });
+    await Promise.all(jobs);
+    expect(await env.DB.prepare(`SELECT tg_state, tg_by, tg_username FROM finding_posts WHERE finding_id = 'nf-2'`).first()).toMatchObject({ tg_state: 'confirmed', tg_by: 'Ben', tg_username: 'ben' });
+    const reply = t1.calls.find((c) => c.url.endsWith('/sendMessage'))!.body as { text: string; reply_parameters: { message_id: number } };
+    expect(reply.text).toMatch(/Confirmed mistake recorded · \d\d:\d\d \(Sri Lanka time\)\nConfirmed by: Ben \(@ben\)/);
+    expect(reply.reply_parameters.message_id).toBe(77);
+    expect(t1.calls.some((c) => c.url.endsWith('/editMessageReplyMarkup') && JSON.stringify(c.body).includes('"inline_keyboard":[]'))).toBe(true);
+    const row = t1.calls.find((c) => c.method === 'PUT')!.body as { values: string[][] };
+    expect(row.values[0]![5]).toMatch(/Slow reply\.\nConfirmed on TG by Ben \(@ben\) · \d\d-\d\d-\d{4}/);
+    // A second press does nothing.
+    const t1b = fakeServices();
+    await handleUpdate(env, { callback_query: { id: 'q1b', from: ben, data: 'w:nf-2', message: { message_id: 77, chat } } }, { fetch: t1b.fetch });
+    expect(t1b.calls.some((c) => c.url.endsWith('/sendMessage'))).toBe(false);
+
+    // Withdraw: are you sure → yes → reason as a reply
+    const t2 = fakeServices();
+    await handleUpdate(env, { callback_query: { id: 'q2', from: ben, data: 'w:nf-3', message: { message_id: 77, chat } } }, { fetch: t2.fetch });
+    expect(JSON.stringify(t2.calls.find((c) => c.url.endsWith('/editMessageReplyMarkup'))!.body)).toContain('wy:nf-3');
+    await handleUpdate(env, { callback_query: { id: 'q3', from: ben, data: 'wy:nf-3', message: { message_id: 77, chat } } }, { fetch: t2.fetch });
+    const ask = t2.calls.filter((c) => c.url.endsWith('/sendMessage')).pop()!.body as { text: string; reply_markup: { force_reply: boolean } };
+    expect(ask.text).toContain('@ben please reply');
+    expect(ask.reply_markup.force_reply).toBe(true);
+    // Someone else's reply is not the reason.
+    const t3 = fakeServices();
+    await handleUpdate(env, { message: { message_id: 90, chat, from: { id: 999, first_name: 'Other' }, text: 'no', reply_to_message: { message_id: 77 } } }, { fetch: t3.fetch });
+    expect(await env.DB.prepare(`SELECT tg_state FROM finding_posts WHERE finding_id = 'nf-3'`).first()).toMatchObject({ tg_state: 'waiting' });
+    const jobs2: Promise<unknown>[] = [];
+    await handleUpdate(env, { message: { message_id: 91, chat, from: ben, text: 'Agent asked first', reply_to_message: { message_id: 77 } } }, { fetch: t3.fetch, background: (p) => jobs2.push(p) });
+    await Promise.all(jobs2);
+    expect(await env.DB.prepare(`SELECT tg_state, tg_reason FROM finding_posts WHERE finding_id = 'nf-3'`).first()).toMatchObject({ tg_state: 'withdrawn', tg_reason: 'Agent asked first' });
+    const rv = await env.DB.prepare(`SELECT reviewer_id, decision, comment FROM qa_reviews WHERE finding_id = 'nf-3' ORDER BY created_at DESC LIMIT 1`).first();
+    expect(rv).toMatchObject({ reviewer_id: 'user-telegram', decision: 'rejected', comment: 'Withdrawn on Telegram by Ben (@ben): Agent asked first' });
+    const texts = t3.calls.filter((c) => c.url.endsWith('/sendMessage')).map((c) => (c.body as { text: string }).text);
+    expect(texts.some((t) => /Mistake withdrawn .*\nWithdrawn by: Ben \(@ben\)\nReason: "Agent asked first"/s.test(t))).toBe(true);
+    // Withdrawn with the button: no second "withdrawn in the QA system" message.
+    expect(texts.some((t) => t.includes('in the QA system'))).toBe(false);
+    expect(t3.calls.some((c) => c.url.endsWith('/editMessageText') && (c.body as { text: string }).text.includes('WITHDRAWN'))).toBe(true);
   });
 });
