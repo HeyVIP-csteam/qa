@@ -205,16 +205,20 @@ tbody tr:hover { background-color: rgb(30 91 216 / 0.03); }
 
 /* Page background (sunrise / night city video), under a veil so text stays easy to read. */
 .bg-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.bg-veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgb(244 246 249 / 0.64), rgb(244 246 249 / 0.8)); }
-.dark .bg-veil { background: linear-gradient(180deg, rgb(5 13 41 / 0.55), rgb(5 13 41 / 0.74)); }
+.bg-veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgb(244 246 249 / 0.36), rgb(244 246 249 / 0.52)); }
+.dark .bg-veil { background: linear-gradient(180deg, rgb(5 13 41 / 0.3), rgb(5 13 41 / 0.5)); }
 .bg-veil-soft { background: rgb(244 246 249 / 0.18); }
 .dark .bg-veil-soft { background: rgb(5 13 41 / 0.3); }
 /* With a background, the frame and the page canvas let it show through; cards and tables stay solid. */
 .has-bg aside.bg-white, .has-bg header.bg-white { background-color: rgb(255 255 255 / 0.8); background-image: none; }
-.has-bg main .bg-slate-50:not(.sticky):not(td):not(th) { background-color: rgb(244 246 249 / 0.55); }
+.has-bg main .bg-slate-50:not(.sticky):not(td):not(th) { background-color: rgb(244 246 249 / 0.35); }
+/* Text written straight on the picture (page titles, notes) gets a soft halo so it stays readable. */
+.has-bg main h1, .has-bg main h1 + p, .has-bg main section > p.text-xs, .has-bg main .text-center { text-shadow: 0 0 6px rgb(255 255 255 / 0.9), 0 0 1px rgb(255 255 255); }
+.has-bg:not(.dark) main h1 + p, .has-bg:not(.dark) main section > p.text-xs { color: var(--color-slate-800); }
+.has-bg.dark main h1, .has-bg.dark main h1 + p, .has-bg.dark main section > p.text-xs, .has-bg.dark main .text-center { text-shadow: 0 0 10px rgb(1 5 20 / 0.95), 0 0 2px rgb(1 5 20 / 0.9); }
 .has-bg.dark aside.bg-white { background-color: rgb(7 19 56 / 0.84); }
 .has-bg.dark header.bg-white { background-color: rgb(7 19 56 / 0.72); }
-.has-bg.dark main .bg-slate-50:not(.sticky):not(td):not(th) { background-color: rgb(7 21 57 / 0.5); }
+.has-bg.dark main .bg-slate-50:not(.sticky):not(td):not(th) { background-color: rgb(7 21 57 / 0.32); }
 .has-bg.dark body { background: #050d29; }
 
 /* Sign-in card over the background: frosted glass. */
