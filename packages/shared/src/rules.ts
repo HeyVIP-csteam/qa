@@ -576,15 +576,21 @@ export const DEFAULT_BRANDS: { name: string; aliases: string[]; code: string }[]
   { name: 'Jaya9', aliases: ['jaya9'], code: '' },
   { name: 'Babu88', aliases: ['babu88'], code: '' },
   { name: 'Marvelbet', aliases: ['marvelbet'], code: '' },
+  // In ICX this brand is called "Welcome"; its links use JWY / JW (e.g. …/JWYPKR).
+  { name: 'Jeetway', aliases: ['jeetway', 'jeet way'], code: 'jw' },
 ];
+
+/** ICX brand names that are not the brand's real name ("Welcome" is Jeetway). */
+const ICX_BRAND_NAMES: Record<string, string> = { welcome: 'Jeetway' };
 
 /** A brand name as ICX gives it, without the country / currency ("SBJ66 Pakistan" → "SBJ66"). */
 export function brandBase(name: string): string {
-  return name
+  const base = name
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\b(pakistan|india|bangladesh|nepal|sri ?lanka|pkr|inr|bdt|npr|lkr|pk|in|bd)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  return ICX_BRAND_NAMES[base.toLowerCase()] ?? base;
 }
 
 /** Words agents write every day: an ICX brand made only of these is not treated as a brand. */

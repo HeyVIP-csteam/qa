@@ -676,5 +676,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- \"Welcome\" (an ICX brand name that is an everyday word) was read as a brand by \"Share only the chat's own\n-- brand\": check the chats with that rule's findings again so the wrong ones go away.\nINSERT OR REPLACE INTO icx_state (key, value)\nSELECT 'recheck_rule_codes',\n       trim(COALESCE((SELECT value FROM icx_state WHERE key = 'recheck_rule_codes'), '') || ',' || group_concat(DISTINCT rule_code), ',')\n  FROM sop_rules\n WHERE status != 'retired' AND (rule_code = 'SOP-F1-021' OR title = 'Share only the chat''s own brand')\nHAVING COUNT(*) > 0",
       "DELETE FROM icx_state WHERE key = 'recheck_rule_cursor'"
     ]
+  },
+  {
+    "name": "0085_jeetway_brand.sql",
+    "queries": [
+      "-- ICX \"Welcome\" is the brand Jeetway (links JWY / JW): check the chats again for \"Share only the chat's own brand\".\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_all_before', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
+    ]
   }
 ];

@@ -342,6 +342,13 @@ describe('wrong brand in a link', () => {
     expect(run('KV8 Pakistan', 'KV8 par login karein')).toBe(0);
     // An ICX brand that is an everyday word is not a brand.
     expect(run('Crickex India', 'Welcome to Crickex! How can I help? Live chat support is here.')).toBe(0);
+    // "Welcome" in ICX is Jeetway (links JWY / JW): "welcome" is just a greeting.
+    expect(brandBase('Welcome Pakistan')).toBe('Jeetway');
+    expect(run('Welcome Pakistan', 'Welcome to Jeetway! Link: https://pkgo1.com/JWYPKR')).toBe(0);
+    expect(run('Crickex India', 'Welcome to Crickex')).toBe(0);
+    expect(run('Darazplay Pakistan', 'Link: https://pkgo1.com/JWYPKR')).toBe(1);
+    expect(run('Darazplay Pakistan', 'Please use Jeetway')).toBe(1);
+    expect(run('Welcome Pakistan', 'Link: https://pkgo1.com/SBJ66PKR')).toBe(1);
     // Brand links: pkgo1.com/<brand><currency>.
     expect(run('SBJ66 Pakistan', 'Link: https://pkgo1.com/SBJ66PKR')).toBe(0);
     expect(run('Darazplay Pakistan', 'Link: https://pkgo1.com/SBJ66PKR')).toBe(1);
