@@ -340,6 +340,12 @@ describe('wrong brand in a link', () => {
     expect(run('Darazplay Pakistan', 'Download from https://jeetwin.com/app')).toBe(1);
     expect(run('Darazplay Pakistan', 'KV8 par login karein')).toBe(1);
     expect(run('KV8 Pakistan', 'KV8 par login karein')).toBe(0);
+    // Brand links: pkgo1.com/<brand><currency>.
+    expect(run('SBJ66 Pakistan', 'Link: https://pkgo1.com/SBJ66PKR')).toBe(0);
+    expect(run('Darazplay Pakistan', 'Link: https://pkgo1.com/SBJ66PKR')).toBe(1);
+    expect(run('Darazplay Pakistan', 'Link: https://pkgo1.com/KV8PKR')).toBe(1);
+    expect(run('KV8 Pakistan', 'Link: https://pkgo1.com/KV8PKR')).toBe(0);
+    expect(run('JeetWin Pakistan', 'Link: https://pkgo1.com/JEETWINPKR')).toBe(0);
   });
 });
 

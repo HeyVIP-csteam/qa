@@ -600,7 +600,8 @@ export function withKnownBrands(
     // Short plain words could be ordinary words: a brand needs 4+ letters, or a digit (KV8).
     if (f.length < 3 || (f.length < 4 && !/\d/.test(f))) continue;
     if (out.some((x) => [x.name, ...x.aliases].some((a) => flat(a) === f))) continue;
-    out.push({ name: base, aliases: [f], code: '' });
+    // Its links carry the name too, e.g. https://pkgo1.com/SBJ66PKR, https://pkgo1.com/KV8PKR.
+    out.push({ name: base, aliases: [f], code: f });
   }
   return out;
 }

@@ -663,5 +663,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- \"Share only the chat's own brand\" now knows every brand the agents handle (seen in ICX, e.g. SBJ66, KV8,\n-- JeetWin), not only the listed ones: check the chats again so those brands are found.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_all_before', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
     ]
+  },
+  {
+    "name": "0083_wrong_brand_links.sql",
+    "queries": [
+      "-- Brand links like https://pkgo1.com/SBJ66PKR or /KV8PKR are now matched to their brand: check the chats again.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('recheck_all_before', strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
+    ]
   }
 ];
