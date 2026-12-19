@@ -712,5 +712,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- Mistakes added by a reviewer that no SOP rule finds (Wrong Information, Angry With Player …).\n-- Each is a qa_findings row (rule_code MANUAL-<SUBJECT>, sop_defined 0, category other) confirmed at once by the\n-- person who added it, so it goes to Telegram and the Google Sheet like any confirmed mistake.\n-- The review makes it permanent: a chat with reviewed findings is never checked or replaced again.\nCREATE TABLE manual_findings (\n  finding_id  TEXT PRIMARY KEY REFERENCES qa_findings(id) ON DELETE CASCADE,\n  subject     TEXT NOT NULL,\n  created_by  TEXT NOT NULL REFERENCES users(id),\n  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
       "-- The mistake list (the Sheet's Subject drop-down), editable in Notifications.\nINSERT OR IGNORE INTO notify_settings (key, value, updated_at)\nVALUES ('subjects', '[\"No Reply\",\"No Follow SOP\",\"Late Reply\",\"Wrong Information\",\"Angry With Player\",\"No solution\",\"No explanation\",\"Warning letter\",\"Verbal warning\"]', strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
     ]
+  },
+  {
+    "name": "0088_reread_half_read_chats.sql",
+    "queries": [
+      "-- Chats found in a player's history were stored without checking that they were finished: some were stored\n-- half-way. Each one of the last 30 days is read again (one-time, low priority; see rereadSiblingsIfPending).\n-- The value is the cut-off time: chats queued after it were read with the new check and are skipped.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_siblings', strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+    ]
   }
 ];

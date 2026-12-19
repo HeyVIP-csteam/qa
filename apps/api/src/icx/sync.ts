@@ -375,7 +375,13 @@ async function readQueued(
     const row = rows[i]!;
     if (worked >= config.sessionsPerRun) break;
     try {
-      const built = await readOne(client, row.session_id, metas[i]!, names, learned, { skipUnassigned: !config.readBotOnly, knownAgents, siblings: siblingMap(row.workspace_key), now });
+      const built = await readOne(client, row.session_id, metas[i]!, names, learned, {
+        skipUnassigned: !config.readBotOnly,
+        knownAgents,
+        siblings: siblingMap(row.workspace_key),
+        now,
+        finished: new Set(config.statuses),
+      });
       worked++;
       out.unresolvedSenders += built.unresolved;
       const p = await prepareSession(built.raw, i);
@@ -394,6 +400,12 @@ async function readQueued(
     } catch (e) {
       if (e instanceof SkipChat) {
         finalStmts.push(queueUpdate(db, row.session_id, 'done', row.attempts, now, `skipped: ${e.message}`));
+        out.skipped++;
+        continue;
+      }
+      if (e instanceof NotFinished) {
+        worked++;
+        finalStmts.push(queueUpdate(db, row.session_id, 'pending', row.attempts, now + NOT_FINISHED_WAIT_MS, `waiting: ${e.message}`));
         out.skipped++;
         continue;
       }
@@ -416,18 +428,22 @@ async function readQueued(
       db.prepare(`UPDATE agents SET name = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code = ?1 AND name LIKE 'Agent %'`).bind(id, name),
     );
   }
-  // The players' earlier chats found in their history: queued as missing chats (read after new chats), unless
-  // already known. Their messages were already seen, so ICX gives them at once.
+  // The players' other chats found in their history: queued as missing chats (read after new chats), unless
+  // already stored complete. A stored copy that ends before the latest message the history shows was read
+  // while that chat was still going on: it is read again (the newer version replaces it).
   for (const [ws, m] of siblings) {
     for (const [sid, v] of m) {
       finalStmts.push(
         db
           .prepare(
             `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, low_priority)
-             SELECT ?1, ?2, ?3, ?4, 1 WHERE NOT EXISTS (SELECT 1 FROM chat_sessions WHERE source = 'icx' AND external_chat_id = ?1)
-             ON CONFLICT(session_id) DO NOTHING`,
+             SELECT ?1, ?2, ?3, ?4, 1
+              WHERE NOT EXISTS (SELECT 1 FROM chat_sessions WHERE source = 'icx' AND external_chat_id = ?1 AND ended_at >= ?5)
+             ON CONFLICT(session_id) DO UPDATE SET status = 'pending', reread = 1, attempts = 0, next_try_ms = 0, last_error = NULL,
+               activity_ms = excluded.activity_ms, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE icx_queue.status <> 'pending' AND excluded.activity_ms > icx_queue.activity_ms + 60000`,
           )
-          .bind(sid, ws, v.act, JSON.stringify({ customerId: v.customerId, sibling: true })),
+          .bind(sid, ws, v.act, JSON.stringify({ customerId: v.customerId, sibling: true }), new Date(v.act - 60_000).toISOString()),
       );
       out.queued++;
     }
@@ -499,6 +515,8 @@ export const WORKFLOW_BOT_NAME = 'Workflow bot (no agent)';
 
 /** Thrown by readOne when a chat never reached an agent and bot-only chats are not read. */
 export class SkipChat extends Error {}
+/** ICX says the chat is still open: it is read again later, once it is finished (not a failure). */
+export class NotFinished extends Error {}
 
 /** Read one chat's history and turn it into the stored shape. */
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -529,7 +547,7 @@ export async function readOne(
   meta: QueueMeta,
   names: Map<string, string>,
   learned: Map<string, string>,
-  opts: { skipUnassigned?: boolean; knownAgents?: Set<string>; siblings?: Map<string, { act: number; customerId: string }>; now?: number } = {},
+  opts: { skipUnassigned?: boolean; knownAgents?: Set<string>; siblings?: Map<string, { act: number; customerId: string }>; now?: number; finished?: Set<string> } = {},
 ): Promise<BuiltChat> {
   let customerId = meta.customerId;
   let session: unknown = { id: sessionId, customer_id: customerId };
@@ -549,9 +567,11 @@ export async function readOne(
       }
       const m2 = metaFromSession(detail);
       customerId ||= m2.customerId;
-      meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, team: meta.team || m2.team, customerName: meta.customerName || m2.customerName, startMs: meta.startMs ?? m2.startMs };
+      meta = { ...meta, assignee: meta.assignee || m2.assignee, assigneeName: meta.assigneeName || m2.assigneeName, bot: meta.bot || m2.bot, channel: meta.channel || m2.channel, team: meta.team || m2.team, customerName: meta.customerName || m2.customerName, startMs: meta.startMs ?? m2.startMs, status: meta.status || m2.status };
     }
   }
+  // A chat found in a player's history (or read again) can still be going on: never store it half-way.
+  if (opts.finished && meta.status && !opts.finished.has(meta.status)) throw new NotFinished(`chat still open (${meta.status})`);
   if (opts.skipUnassigned && !meta.assignee && !meta.sibling) throw new SkipChat('bot-only chat (never assigned to an agent)');
   if (!customerId) throw new IcxError('history', 'customer ID not found for this chat');
   session = { ...(session as object), customer_id: customerId };
@@ -946,6 +966,8 @@ export async function autoBackfillIfDue(db: D1Database, now = Date.now()): Promi
 const EARLIER_SCAN_KEY = 'earlier_chats_scan';
 /** How far back a player's earlier chats are looked for while reading (days). */
 const EARLIER_WINDOW_DAYS = 14;
+/** A chat that is still open is looked at again after this long. */
+const NOT_FINISHED_WAIT_MS = 15 * 60_000;
 /**
  * One pass over the players of the last 8 days: ICX lists only each player's latest chat, so their earlier
  * chats were never read. Each player's history (newest first, back 8 days) shows those chats; any not stored
@@ -1130,6 +1152,26 @@ export async function rereadMissingUsernamesIfPending(db: D1Database): Promise<v
     true,
   );
   if (queued === 0) await db.prepare(`DELETE FROM icx_state WHERE key = 'reread_missing_usernames'`).run();
+}
+
+/**
+ * One-time: chats found in a player's history were stored without checking that they were finished, so some
+ * were stored half-way (e.g. the agent's "are you still connected?" and closing messages missing). Every such
+ * chat of the last 30 days is read again, after new chats and only with spare capacity.
+ */
+export async function rereadSiblingsIfPending(db: D1Database): Promise<void> {
+  const flag = await db.prepare(`SELECT value FROM icx_state WHERE key = 'reread_siblings'`).first<{ value: string }>();
+  if (!flag?.value) return;
+  const waiting = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending' AND low_priority = 2`).first<{ n: number }>();
+  if ((waiting?.n ?? 0) >= 300) return;
+  const queued = await queueReread(
+    db,
+    500,
+    `external_chat_id IN (SELECT session_id FROM icx_queue WHERE meta_json LIKE '%"sibling":true%' AND status <> 'pending' AND updated_at < ?1)`,
+    [flag.value],
+    true,
+  );
+  if (queued === 0) await db.prepare(`DELETE FROM icx_state WHERE key = 'reread_siblings'`).run();
 }
 
 /** One-time: chats whose media were stored without a link ("[voice]", "[attachment]" …) are read again. */

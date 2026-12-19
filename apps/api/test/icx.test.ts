@@ -87,7 +87,10 @@ function fakeIcx(sessions: FakeSession[], opts: { password?: string; users?: Rec
       const id = decodeURIComponent(path.slice(7));
       return Response.json({ data: { id, name: opts.users?.[id] ?? 'Someone' } });
     }
-    if (path.startsWith('/chat-sessions/')) return Response.json({ data: { id: path.slice(15), ...(opts.team ? { team_id: opts.team } : {}) } });
+    if (path.startsWith('/chat-sessions/')) {
+      const sx = sessions.find((x) => x.id === path.slice(15));
+      return Response.json({ data: { id: path.slice(15), ...(sx ? { status: sx.status } : {}), ...(opts.team ? { team_id: opts.team } : {}) } });
+    }
     return new Response('not found', { status: 404 });
   };
   return { fetch: fetchFn, log, expireTokens: () => valid.clear() };
@@ -502,5 +505,55 @@ describe('numeric DI User ID', () => {
     for (let i = 0; i < 3; i++) await runSync(env, { fetch: icx.fetch, now: NOW + i * 60_000, manual: true });
     const ids = (await env.DB.prepare(`SELECT external_chat_id AS id FROM chat_sessions WHERE external_chat_id IN ('E1', 'L1')`).all<{ id: string }>()).results.map((x) => x.id).sort();
     expect(ids).toEqual(['E1', 'L1']);
+  });
+
+  it("never stores a player's other chat while it is still open; reads it once it is finished", async () => {
+    await configure();
+    const early = chat('E2', INR, 'OPEN', T0 + 100_000);
+    const late = chat('L2', INR, 'CLOSED', T0 + 3_000_000);
+    early.customer = late.customer = 'cust-same2';
+    early.hidden = true;
+    const tag = (x: FakeSession) => x.msgs.map((m) => ({ ...m, session_id: x.id, customer_id: 'cust-same2', ...(String(m.sender_id ?? '').startsWith('cust-') ? { sender_id: 'cust-same2' } : {}) }));
+    const full = tag(early);
+    early.msgs = full.slice(0, 4); // the agent's first message; the chat is still going on
+    late.msgs = tag(late);
+    const icx = fakeIcx([early, late]);
+    for (let i = 0; i < 3; i++) await runSync(env, { fetch: icx.fetch, now: NOW + i * 60_000, manual: true });
+    expect(await env.DB.prepare(`SELECT 1 FROM chat_sessions WHERE external_chat_id = 'E2'`).first()).toBeNull();
+    expect(await env.DB.prepare(`SELECT status, last_error FROM icx_queue WHERE session_id = 'E2'`).first()).toMatchObject({ status: 'pending', last_error: expect.stringContaining('still open') });
+
+    // The chat finishes: read whole, 20 minutes later.
+    early.status = 'CLOSED';
+    early.msgs = full;
+    for (let i = 0; i < 3; i++) await runSync(env, { fetch: icx.fetch, now: NOW + 20 * 60_000 + i * 60_000, manual: true });
+    const row = await env.DB.prepare(`SELECT messages_json FROM chat_sessions WHERE external_chat_id = 'E2'`).first<{ messages_json: string }>();
+    expect(JSON.parse(row!.messages_json)).toHaveLength(full.length);
+  });
+
+  it('reads again a stored chat that ends before what the player history shows (stored half-way)', async () => {
+    await configure();
+    const early = chat('E3', INR, 'CLOSED', T0 + 100_000);
+    const late = chat('L3', INR, 'CLOSED', T0 + 3_000_000);
+    early.customer = late.customer = 'cust-same3';
+    early.hidden = true;
+    const tag = (x: FakeSession) => x.msgs.map((m) => ({ ...m, session_id: x.id, customer_id: 'cust-same3', ...(String(m.sender_id ?? '').startsWith('cust-') ? { sender_id: 'cust-same3' } : {}) }));
+    const full = tag(early);
+    early.msgs = full.slice(0, 4); // stored this way by the old reader
+    late.msgs = tag(late);
+    const icx = fakeIcx([early, late]);
+    for (let i = 0; i < 3; i++) await runSync(env, { fetch: icx.fetch, now: NOW + i * 60_000, manual: true });
+    const before = await env.DB.prepare(`SELECT messages_json FROM chat_sessions WHERE external_chat_id = 'E3'`).first<{ messages_json: string }>();
+    expect(JSON.parse(before!.messages_json)).toHaveLength(4);
+
+    // ICX has the rest; the player's next chat shows it, so the stored copy is read again and replaced.
+    early.msgs = full;
+    const next = chat('N3', INR, 'CLOSED', T0 + 6_000_000);
+    next.customer = 'cust-same3';
+    next.msgs = tag(next);
+    late.hidden = true;
+    const icx2 = fakeIcx([early, late, next]);
+    for (let i = 0; i < 4; i++) await runSync(env, { fetch: icx2.fetch, now: NOW + 30 * 60_000 + i * 60_000, manual: true });
+    const after = await env.DB.prepare(`SELECT messages_json FROM chat_sessions WHERE external_chat_id = 'E3'`).first<{ messages_json: string }>();
+    expect(JSON.parse(after!.messages_json)).toHaveLength(full.length);
   });
 });
