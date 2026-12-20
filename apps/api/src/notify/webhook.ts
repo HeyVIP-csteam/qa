@@ -108,11 +108,12 @@ export async function handleUpdate(env: Env, u: TgUpdate, opts: { fetch?: FetchF
       const now = Date.now();
       await db.batch([
         db
-          .prepare(`UPDATE finding_posts SET tg_state = 'confirmed', tg_by = ?2, tg_username = ?3, tg_at = ?4, ask_message_id = NULL, ask_user_id = NULL WHERE finding_id = ?1`)
+          .prepare(`UPDATE finding_posts SET tg_state = 'confirmed', tg_by = ?2, tg_username = ?3, tg_at = ?4, ask_message_id = NULL, ask_user_id = NULL, ask_at = NULL WHERE finding_id = ?1`)
           .bind(post.finding_id, nameOf(q.from), q.from.username ?? null, now),
         enqueueStmt(db, post.finding_id, post.session_id, true),
       ]);
       await log(db, post.finding_id, 'confirm', q.from);
+      await dropAsk(tg, post);
       await tg.answerCallback(q.id, 'Confirmed');
       await tg.editButtons(post.tg_chat_id!, post.tg_message_id!, null).catch(() => undefined);
       await tg.sendMessage(post.tg_chat_id!, post.tg_thread_id, fill(s.tg.msg_confirmed, texts(s, q.from), escHtml), { replyTo: post.tg_message_id });
@@ -139,11 +140,15 @@ export async function handleUpdate(env: Env, u: TgUpdate, opts: { fetch?: FetchF
       await tg.answerCallback(q.id);
       // The buttons stay (someone else may confirm meanwhile); the reason comes as a reply to this message.
       await tg.editButtons(post.tg_chat_id!, post.tg_message_id!, buttons(s, post.finding_id));
+      await dropAsk(tg, post); // an earlier question (pressed twice) is replaced
       const ask = await tg.sendMessage(post.tg_chat_id!, post.tg_thread_id, fill(s.tg.msg_ask_reason, { ...texts(s, q.from), mention: '\u0000' }, escHtml).replace('\u0000', mentionOf(q.from)), {
         replyTo: post.tg_message_id,
         forceReply: true,
       });
-      await db.prepare(`UPDATE finding_posts SET ask_message_id = ?2, ask_user_id = ?3 WHERE finding_id = ?1`).bind(post.finding_id, String(ask.message_id), String(q.from.id)).run();
+      await db
+        .prepare(`UPDATE finding_posts SET ask_message_id = ?2, ask_user_id = ?3, ask_at = ?4 WHERE finding_id = ?1`)
+        .bind(post.finding_id, String(ask.message_id), String(q.from.id), Date.now())
+        .run();
       await log(db, post.finding_id, 'withdraw_asked', q.from);
       return;
     }
@@ -154,13 +159,15 @@ export async function handleUpdate(env: Env, u: TgUpdate, opts: { fetch?: FetchF
   // ---------------------------------------------------------------- the reason for a withdrawal
   const m = u.message;
   if (m?.reply_to_message && m.from && m.text?.trim()) {
+    // The reason is a reply to the bot's question, or (also accepted) to the mistake message itself.
     const post = await db
-      .prepare(`SELECT * FROM finding_posts WHERE ask_message_id = ?1 AND tg_chat_id = ?2`)
+      .prepare(`SELECT * FROM finding_posts WHERE tg_chat_id = ?2 AND ask_message_id IS NOT NULL AND (ask_message_id = ?1 OR tg_message_id = ?1)`)
       .bind(String(m.reply_to_message.message_id), String(m.chat.id))
       .first<PostRow>();
     if (!post || post.ask_user_id !== String(m.from.id)) return;
     if (post.tg_state !== 'waiting' || (await decision(db, post.finding_id)) !== 'confirmed') {
-      await db.prepare(`UPDATE finding_posts SET ask_message_id = NULL, ask_user_id = NULL WHERE finding_id = ?1`).bind(post.finding_id).run();
+      await dropAsk(tg, post);
+      await db.prepare(`UPDATE finding_posts SET ask_message_id = NULL, ask_user_id = NULL, ask_at = NULL WHERE finding_id = ?1`).bind(post.finding_id).run();
       await tg.sendMessage(post.tg_chat_id!, post.tg_thread_id, 'This mistake was already handled: it can only be changed in the QA system now.', { replyTo: String(m.message_id) });
       return;
     }
@@ -174,16 +181,41 @@ export async function handleUpdate(env: Env, u: TgUpdate, opts: { fetch?: FetchF
         .bind(crypto.randomUUID(), post.finding_id, post.session_id, TELEGRAM_USER_ID, `Withdrawn on Telegram by ${whoText(nameOf(m.from), m.from.username ?? null)}: ${reason}`, new Date(now).toISOString()),
       db
         .prepare(
-          `UPDATE finding_posts SET tg_state = 'withdrawn', tg_by = ?2, tg_username = ?3, tg_at = ?4, tg_reason = ?5, ask_message_id = NULL, ask_user_id = NULL WHERE finding_id = ?1`,
+          `UPDATE finding_posts SET tg_state = 'withdrawn', tg_by = ?2, tg_username = ?3, tg_at = ?4, tg_reason = ?5, ask_message_id = NULL, ask_user_id = NULL, ask_at = NULL WHERE finding_id = ?1`,
         )
         .bind(post.finding_id, nameOf(m.from), m.from.username ?? null, now, reason),
       enqueueStmt(db, post.finding_id, post.session_id, true),
     ]);
     await log(db, post.finding_id, 'withdraw', m.from, reason);
+    await dropAsk(tg, post);
     await tg.sendMessage(post.tg_chat_id!, post.tg_thread_id, fill(s.tg.msg_withdrawn, texts(s, m.from, { reason }), escHtml), { replyTo: post.tg_message_id });
     // Marks the message WITHDRAWN (no buttons) and removes the Sheet row.
     later(processNotifications(env, { limit: 3, fetch: opts.fetch }).catch(() => undefined));
   }
+}
+
+/** Removes the bot's "please reply with the reason" message: Telegram then also drops its reply bar. */
+async function dropAsk(tg: Telegram, post: { tg_chat_id: string | null; ask_message_id: string | null }) {
+  if (post.tg_chat_id && post.ask_message_id) await tg.deleteMessage(post.tg_chat_id, post.ask_message_id);
+}
+
+/** A question for a withdrawal reason nobody answered within this time is removed (the buttons stay). */
+const ASK_TIMEOUT_MS = 30 * 60_000;
+
+/** Removes unanswered questions for a reason (older than 30 minutes); the mistake keeps its two buttons. */
+export async function dropStaleAsks(env: Env, s: NotifySettings, opts: { fetch?: FetchFn; now?: number } = {}): Promise<number> {
+  if (!s.tgToken) return 0;
+  const now = opts.now ?? Date.now();
+  const { results } = await env.DB
+    .prepare(`SELECT finding_id, tg_chat_id, ask_message_id FROM finding_posts WHERE ask_message_id IS NOT NULL AND COALESCE(ask_at, 0) <= ?1 LIMIT 10`)
+    .bind(now - ASK_TIMEOUT_MS)
+    .all<{ finding_id: string; tg_chat_id: string | null; ask_message_id: string | null }>();
+  const tg = new Telegram(s.tgToken, opts.fetch);
+  for (const r of results) {
+    await dropAsk(tg, r);
+    await env.DB.prepare(`UPDATE finding_posts SET ask_message_id = NULL, ask_user_id = NULL, ask_at = NULL WHERE finding_id = ?1 AND ask_message_id = ?2`).bind(r.finding_id, r.ask_message_id).run();
+  }
+  return results.length;
 }
 
 /** Reminders for mistakes nobody pressed a button on (every N days, set in Notifications). */

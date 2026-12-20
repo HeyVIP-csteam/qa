@@ -725,5 +725,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "-- Every stored ICX chat is read once more about two hours after it was stored (see queueSettleRereads):\n-- ICX sometimes adds messages to a chat after it was listed as closed. Starts with the chats of the last 7 days.\nCREATE INDEX IF NOT EXISTS idx_chat_sessions_source_created ON chat_sessions (source, created_at)",
       "INSERT OR REPLACE INTO icx_state (key, value) VALUES ('settle_cursor', strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days'))"
     ]
+  },
+  {
+    "name": "0090_tg_ask_time.sql",
+    "queries": [
+      "-- When the bot asked for a withdrawal reason (ms): an unanswered question is removed after 30 minutes,\n-- which also clears Telegram's \"reply to\" bar.\nALTER TABLE finding_posts ADD COLUMN ask_at INTEGER;"
+    ]
   }
 ];

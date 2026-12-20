@@ -248,6 +248,18 @@ describe('mistake notifications', () => {
     // Withdrawn with the button: no second "withdrawn in the QA system" message.
     expect(texts.some((t) => t.includes('in the QA system'))).toBe(false);
     expect(t3.calls.some((c) => c.url.endsWith('/editMessageText') && (c.body as { text: string }).text.includes('WITHDRAWN'))).toBe(true);
+    // The bot's question is deleted, so Telegram drops its "reply to" bar.
+    expect(t3.calls.some((c) => c.url.endsWith('/deleteMessage'))).toBe(true);
+
+    // A question nobody answers is removed after 30 minutes (the buttons stay).
+    const { dropStaleAsks } = await import('../src/notify/webhook');
+    const { loadSettings } = await import('../src/notify/settings');
+    await env.DB.prepare(`UPDATE finding_posts SET ask_message_id = '88', ask_user_id = '501', ask_at = ?1 WHERE finding_id = 'nf-2'`).bind(Date.now() - 31 * 60_000).run();
+    const t4 = fakeServices();
+    const ns = await loadSettings(env.DB, env.PASSWORD_PEPPER);
+    expect(await dropStaleAsks(env, ns, { fetch: t4.fetch })).toBe(1);
+    expect((t4.calls.find((c) => c.url.endsWith('/deleteMessage'))!.body as { message_id: number }).message_id).toBe(88);
+    expect(await env.DB.prepare(`SELECT ask_message_id FROM finding_posts WHERE finding_id = 'nf-2'`).first()).toMatchObject({ ask_message_id: null });
   });
 
   it('a mistake added by hand is confirmed at once and sent like a rule finding', async () => {

@@ -11,7 +11,7 @@ import { presenceIfDue } from '../icx/presence';
 import { verifyTriggerKey } from './icx';
 import { processNotifications } from '../notify/sync';
 import { loadSettings } from '../notify/settings';
-import { sendReminders } from '../notify/webhook';
+import { dropStaleAsks, sendReminders } from '../notify/webhook';
 
 /** The rule-based QA engine: run by the trigger Worker every minute, or by hand. */
 export const qaRoutes = new Hono<AppEnv>();
@@ -41,6 +41,7 @@ qaRoutes.post('/run', async (c) => {
     await processNotifications(c.env, { limit: 10 });
     const ns = await loadSettings(c.env.DB, c.env.PASSWORD_PEPPER);
     if (ns.enabled) await sendReminders(c.env, ns);
+    await dropStaleAsks(c.env, ns);
   } catch {
     /* tried again next minute */
   }

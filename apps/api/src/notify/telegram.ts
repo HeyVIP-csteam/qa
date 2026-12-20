@@ -78,6 +78,11 @@ export class Telegram {
     return this.call('setWebhook', { url, secret_token: secret, allowed_updates: ['message', 'callback_query', 'my_chat_member'], drop_pending_updates: true });
   }
 
+  /** Deletes a bot message (e.g. its question asking for a reason, which also clears Telegram's reply bar). */
+  async deleteMessage(chatId: string, messageId: string): Promise<void> {
+    await this.call('deleteMessage', { chat_id: chatId, message_id: Number(messageId) }).catch(() => undefined);
+  }
+
   deleteWebhook() {
     return this.call('deleteWebhook', { drop_pending_updates: false });
   }
