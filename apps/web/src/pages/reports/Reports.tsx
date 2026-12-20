@@ -619,6 +619,102 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
   );
 }
 
+type AgentDayRow = { agent: string; realName: string | null; code: string | null; team: string; currency: string; chats: number; first: string; last: string };
+
+/**
+ * One day by agent: the chats of each agent the QA system read. Put next to ICX Genie's agent report of the
+ * same day, the agents whose numbers differ show where the missing chats are.
+ */
+function AgentDayCheck({ days, preferred }: { days: string[]; preferred?: string }) {
+  const [day, setDay] = useState(preferred ?? days[1] ?? days[0] ?? '');
+  const [data, setData] = useState<{ date: string; total: number; agents: AgentDayRow[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  if (!days.length) return null;
+  const load = async () => {
+    try {
+      setErr(null);
+      setData(await api(`/reports/reading-agents?date=${day}`));
+      return true;
+    } catch (e) {
+      setErr(errorMessage(e));
+      return false;
+    }
+  };
+  const download = async () => {
+    if (!data) return;
+    const { default: writeXlsxFile } = await import('write-excel-file/browser');
+    const head = ['Currency', 'Agent', 'Real name', 'Agent ID', 'Team', 'Chats read by QA', 'First chat ended', 'Last chat ended'].map((v) => ({ value: v, fontWeight: 'bold' as const }));
+    const hm = (iso: string) => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(11, 16);
+    const body = data.agents.map((a) => [
+      { value: a.currency },
+      { value: a.agent },
+      { value: a.realName ?? '' },
+      { value: a.code ?? '' },
+      { value: a.team },
+      { value: a.chats, type: Number },
+      { value: hm(a.first) },
+      { value: hm(a.last) },
+    ]);
+    await writeXlsxFile([head, ...body] as never, {}).toFile(`QA chats by agent ${data.date}.xlsx`);
+  };
+  return (
+    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+      <div>
+        <div className="text-sm font-semibold text-slate-800">Check one day by agent</div>
+        <p className="text-xs text-slate-500">
+          How many chats of each agent the QA system read that day (GMT+8). Put it next to ICX Genie’s agent report of the same day: the agents whose numbers differ show where chats are
+          missing.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select className="w-44" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Day">
+          {days.map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </Select>
+        <Button variant="primary" onClick={load}>
+          Show
+        </Button>
+        {data && (
+          <Button onClick={download}>
+            <FileSpreadsheet className="size-4" /> Excel
+          </Button>
+        )}
+        {data && <span className="text-sm text-slate-600">{`${fmtInt(data.total)} agent chats read on ${data.date} · ${data.agents.length} agents`}</span>}
+      </div>
+      {err && <Alert>{err}</Alert>}
+      {data && (
+        <div className="max-h-96 overflow-auto rounded-lg border border-slate-200">
+          <table className="w-full text-left text-sm">
+            <thead className="sticky top-0">
+              <tr>
+                <th className="px-3 py-2">Currency</th>
+                <th className="px-3 py-2">Agent</th>
+                <th className="px-3 py-2">Real name</th>
+                <th className="px-3 py-2">Team</th>
+                <th className="px-3 py-2 text-right">Chats read</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.agents.map((a) => (
+                <tr key={`${a.currency}|${a.agent}|${a.code}`}>
+                  <td className="px-3 py-2">{a.currency}</td>
+                  <td className="px-3 py-2 font-medium text-slate-900">{a.agent}</td>
+                  <td className="px-3 py-2 text-slate-600">{a.realName ?? '—'}</td>
+                  <td className="px-3 py-2 text-slate-600">{a.team || '—'}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmtInt(a.chats)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Reading check result: green when complete, red when chats are missing, amber while reading. */
 function ResultTag({ text }: { text: string }) {
   const tone = /missing/i.test(text)
@@ -744,6 +840,7 @@ function ReadingOverview({ data }: { data: ReportData }) {
           <p className="text-slate-500">The search starts by itself every 3 hours when chats are missing; "Read missing chats" starts it now.</p>
         </div>
       )}
+      <AgentDayCheck days={rows.filter((r) => r.inIcx != null).map((r) => String(r.date)).reverse()} preferred={missingDays[missingDays.length - 1]} />
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="mb-2 text-sm font-semibold text-slate-800">Daily conversations</div>
         <div className="h-72">

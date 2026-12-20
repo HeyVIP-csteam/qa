@@ -173,6 +173,28 @@ export function installDemoApi() {
         ],
       });
     if (path === '/people') return json({ people: [] });
+    if (path === '/reports/options') return json({ rules: [], categories: [], currencies: ['INR', 'PKR'] });
+    if (path === '/reports/reading') {
+      const days = ['2026-12-20', '2026-12-19', '2026-12-18', '2026-12-17', '2026-12-16', '2026-12-15'];
+      const rows = days.map((date, i) => ({
+        date, inIcx: [3723, 2501, 5754, 6118, 6781, 6624][i], icxAgent: [1668, 1071, 2507, 2653, 3024, 2851][i], icxBot: [2055, 1430, 3247, 3465, 3757, 3773][i],
+        read: [2958, 4534, 4502, 4843, 5538, 5556][i], readAgent: [1734, 2545, 2485, 2619, 2986, 2850][i], readBot: [1224, 1989, 2017, 2224, 2552, 2706][i],
+        waiting: [9, 241, 57, 0, 0, 0][i], failed: 0, missing: [0, 0, 0, 34, 38, 0][i], botNotSeen: [0, 0, 1230, 1241, 1205, 1067][i],
+        result: ['Reading (today): 756 not read yet', 'Reading', 'Reading', '34 missing', '38 missing', 'Complete'][i],
+      }));
+      const cols = [['date', 'Date', 'text'], ['inIcx', 'In ICX', 'int'], ['icxAgent', 'ICX agent', 'int'], ['icxBot', 'ICX bot only', 'int'], ['read', 'Read', 'int'], ['readAgent', 'Read agent', 'int'], ['readBot', 'Read bot only', 'int'], ['waiting', 'Waiting', 'int'], ['failed', 'Failed', 'int'], ['missing', 'Missing (agent chats)', 'int'], ['botNotSeen', 'Bot only not read (not needed)', 'int'], ['result', 'Result', 'text']].map(([key, label, kind]) => ({ key, label, kind }));
+      const sum = (k: string) => rows.reduce((n, r) => n + Number((r as Record<string, unknown>)[k] ?? 0), 0);
+      return json({ type: 'reading', title: 'Reading check', range: { from: days[5], to: days[0] }, columns: cols, rows, totals: { inIcx: sum('inIcx'), icxAgent: sum('icxAgent'), icxBot: sum('icxBot'), read: sum('read'), readAgent: sum('readAgent'), readBot: sum('readBot'), missing: sum('missing'), botNotSeen: sum('botNotSeen') }, note: null, truncated: false, generatedAt: now, search: null });
+    }
+    if (path === '/reports/reading-agents')
+      return json({
+        date: url.searchParams.get('date'),
+        total: 2619,
+        agents: [
+          ['INR', 'Aishu', 'Sivaraj Krishna Kumar', 'CX', 64], ['INR', 'Akhila', 'Manoharan Akilan', 'CX', 58], ['INR', 'Adrena Mikela', 'Adrena Mikela', 'India', 71],
+          ['PKR', 'AD', 'Allaundi', 'CX&MP&BJ', 49], ['PKR', 'Aizal', 'Aizal Ahad', 'SBJ&KV&SB&HB&DP', 77], ['PKR', 'Yousuf Raza', null, 'CX&MP&BJ', 66],
+        ].map(([currency, agent, realName, team, chats]) => ({ currency, agent, realName, code: null, team, chats, first: '2026-12-16T16:05:00Z', last: '2026-12-17T15:40:00Z' })),
+      });
     return json({ error: 'PREVIEW' }, 404);
   };
 }

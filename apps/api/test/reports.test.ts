@@ -173,4 +173,20 @@ describe('QA reports', () => {
     const viewer = await loginAs('viewer');
     expect((await req(viewer.cookie, `/api/reports/qa-report?${R}`)).status).toBe(403);
   });
+
+  it('Reading check by agent: chats each agent had on one day', async () => {
+    await env.DB.batch([
+      await insertSessionStatement({ id: 'ra-1', externalId: 'RA-1', agentId: 'agent-rpa', source: 'icx' }),
+      await insertSessionStatement({ id: 'ra-2', externalId: 'RA-2', agentId: 'agent-rpa', source: 'icx' }),
+    ]);
+    await env.DB.prepare(`UPDATE chat_sessions SET workspace = 'INR' WHERE id IN ('ra-1', 'ra-2')`).run();
+    const day = (await env.DB.prepare(`SELECT conversation_date AS d FROM chat_sessions WHERE id = 'ra-1'`).first<{ d: string }>())!.d;
+    const admin = await loginAs('super_admin');
+    const r = await req(admin.cookie, `/api/reports/reading-agents?date=${day}`);
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { total: number; agents: { chats: number; currency: string }[] };
+    expect(body.total).toBe(2);
+    expect(body.agents[0]).toMatchObject({ chats: 2, currency: 'INR' });
+    expect((await req(admin.cookie, '/api/reports/reading-agents?date=17-12')).status).toBe(422);
+  });
 });

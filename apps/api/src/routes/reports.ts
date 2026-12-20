@@ -285,6 +285,30 @@ reportRoutes.get('/findings', requirePermission('chats.view'), async (c) => {
 });
 
 /** Choices for the report filters: SOP rules, mistake categories and currencies. */
+/**
+ * Reading check of one day, by agent: how many chats of each agent the QA system read (GMT+8 day the chat
+ * ended), to compare with ICX Genie's own agent report and find which agents' chats are missing.
+ */
+reportRoutes.get('/reading-agents', requirePermission('chats.view'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const date = String(c.req.query('date') ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(422, 'BAD_DATE');
+  const ws = c.req.query('workspace') || null;
+  const cur = currencyScope(user);
+  const keys = (await getReaderConfig(c.env.DB)).workspaces.map((w) => w.key).filter((k) => (!cur || cur.includes(k)) && (!ws || ws === k));
+  const { results } = await c.env.DB
+    .prepare(
+      `SELECT a.name AS agent, a.real_name AS realName, a.agent_code AS code, COALESCE(t.name, '') AS team, s.workspace AS currency,
+              COUNT(*) AS chats, MIN(s.ended_at) AS first, MAX(s.ended_at) AS last
+         FROM chat_sessions s JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = a.team_id
+        WHERE s.source = 'icx' AND s.conversation_date = ?1 AND a.kind <> 'bot' AND s.workspace IN (SELECT value FROM json_each(?2))
+        GROUP BY a.id, s.workspace ORDER BY s.workspace, a.name`,
+    )
+    .bind(date, JSON.stringify(keys))
+    .all<{ agent: string; realName: string | null; code: string | null; team: string; currency: string; chats: number; first: string; last: string }>();
+  return c.json({ date, agents: results, total: results.reduce((n, r) => n + r.chats, 0) });
+});
+
 reportRoutes.get('/options', async (c) => {
   const db = c.env.DB;
   const cur = currencyScope(mustUser(c.get('user')));
