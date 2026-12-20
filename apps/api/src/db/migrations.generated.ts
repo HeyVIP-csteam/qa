@@ -718,5 +718,12 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- Chats found in a player's history were stored without checking that they were finished: some were stored\n-- half-way. Each one of the last 30 days is read again (one-time, low priority; see rereadSiblingsIfPending).\n-- The value is the cut-off time: chats queued after it were read with the new check and are skipped.\nINSERT OR REPLACE INTO icx_state (key, value) VALUES ('reread_siblings', strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
     ]
+  },
+  {
+    "name": "0089_settle_reread.sql",
+    "queries": [
+      "-- Every stored ICX chat is read once more about two hours after it was stored (see queueSettleRereads):\n-- ICX sometimes adds messages to a chat after it was listed as closed. Starts with the chats of the last 7 days.\nCREATE INDEX IF NOT EXISTS idx_chat_sessions_source_created ON chat_sessions (source, created_at)",
+      "INSERT OR REPLACE INTO icx_state (key, value) VALUES ('settle_cursor', strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days'))"
+    ]
   }
 ];

@@ -9,7 +9,7 @@ import { backfillUsernamesIfPending } from '../icx/usernames';
 import { rebuildStatsIfPending } from '../qa/rebuild';
 import { deleteBotChatsIfPending } from '../qa/delete-bot-chats';
 import { recheckAllIfPending, recheckLivechatGreetingIfPending, recheckRulesIfPending } from '../qa/recheck-rules';
-import { rereadMediaIfPending, rereadUnknownSendersIfPending, rereadMissingUsernamesIfPending, rereadSiblingsIfPending, autoBackfillIfDue } from '../icx/sync';
+import { rereadMediaIfPending, rereadUnknownSendersIfPending, rereadMissingUsernamesIfPending, rereadSiblingsIfPending, queueSettleRereads, autoBackfillIfDue } from '../icx/sync';
 import { publishRuleSet } from '../sop/publish';
 
 let ready = false; // per isolate: checked once, then free
@@ -77,6 +77,7 @@ export async function runFollowUps(db: D1Database): Promise<void> {
     await rereadUnknownSendersIfPending(db);
     await rereadMissingUsernamesIfPending(db);
     await rereadSiblingsIfPending(db);
+    await queueSettleRereads(db);
     await autoBackfillIfDue(db);
   } finally {
     await db.prepare(`DELETE FROM icx_state WHERE key = 'followups_lock'`).run();

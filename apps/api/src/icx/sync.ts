@@ -1154,6 +1154,48 @@ export async function rereadMissingUsernamesIfPending(db: D1Database): Promise<v
   if (queued === 0) await db.prepare(`DELETE FROM icx_state WHERE key = 'reread_missing_usernames'`).run();
 }
 
+/** How long after a chat is stored it is read once more (a chat ICX later re-opens gets its last messages). */
+const SETTLE_AFTER_MS = 2 * 3_600_000;
+
+/**
+ * Every stored ICX chat is read once more about two hours after it was stored (not reviewed ones): ICX sometimes
+ * adds messages to a chat after it was listed as closed, and lists only each player's latest chat, so those
+ * messages were never seen. A newer version replaces the stored one and is checked again. Runs at most every
+ * 10 minutes, 60 chats at a time, only while few low-priority chats wait.
+ */
+export async function queueSettleRereads(db: D1Database, now = Date.now()): Promise<number> {
+  const st = await db.prepare(`SELECT key, value FROM icx_state WHERE key IN ('settle_cursor', 'settle_last_run')`).all<{ key: string; value: string }>();
+  const get = (k: string) => st.results.find((r) => r.key === k)?.value;
+  if (now - Number(get('settle_last_run') ?? 0) < 10 * 60_000) return 0;
+  await db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('settle_last_run', ?1)`).bind(String(now)).run();
+  const waiting = await db.prepare(`SELECT COUNT(*) AS n FROM icx_queue WHERE status = 'pending' AND low_priority = 2`).first<{ n: number }>();
+  if ((waiting?.n ?? 0) >= 200) return 0;
+  const until = new Date(now - SETTLE_AFTER_MS).toISOString();
+  const from = get('settle_cursor') ?? until; // first run: from now on (the migration sets an earlier start)
+  const { results } = await db
+    .prepare(
+      `SELECT external_chat_id AS id, COALESCE(workspace, '') AS ws, created_at AS at FROM chat_sessions
+        WHERE source = 'icx' AND created_at > ?1 AND created_at <= ?2 AND reviewed_at IS NULL
+        ORDER BY created_at LIMIT 60`,
+    )
+    .bind(from, until)
+    .all<{ id: string; ws: string; at: string }>();
+  const next = results.length === 60 ? results[results.length - 1]!.at : until;
+  const stmts = results.map((r) =>
+    db
+      .prepare(
+        `INSERT INTO icx_queue (session_id, workspace_key, activity_ms, meta_json, reread, low_priority) VALUES (?1, ?2, ?3, '{}', 1, 2)
+         ON CONFLICT(session_id) DO UPDATE SET status = 'pending', attempts = 0, next_try_ms = 0, last_error = NULL, reread = 1,
+           low_priority = MIN(icx_queue.low_priority, 2), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE icx_queue.status <> 'pending'`,
+      )
+      .bind(r.id, r.ws || 'INR', now),
+  );
+  stmts.push(db.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('settle_cursor', ?1)`).bind(next));
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  return results.length;
+}
+
 /**
  * One-time: chats found in a player's history were stored without checking that they were finished, so some
  * were stored half-way (e.g. the agent's "are you still connected?" and closing messages missing). Every such

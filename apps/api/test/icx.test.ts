@@ -4,7 +4,7 @@ import { app } from '../src/app';
 import { IcxClient } from '../src/icx/client';
 import { formAnswers, mediaOf, isMenuChoice, mayHoldForm, resolveSide, senderTypeFor, plainText, summarizeFields } from '../src/icx/extract';
 import { STATE_KEYS, openJson, sealJson } from '../src/icx/secrets';
-import { queueReread, runSync, saveBackfillStatement } from '../src/icx/sync';
+import { queueReread, queueSettleRereads, runSync, saveBackfillStatement } from '../src/icx/sync';
 import { loginAs, req } from './auth-helpers';
 
 const PEPPER = 'test-pepper-0123456789';
@@ -554,6 +554,32 @@ describe('numeric DI User ID', () => {
     const icx2 = fakeIcx([early, late, next]);
     for (let i = 0; i < 4; i++) await runSync(env, { fetch: icx2.fetch, now: NOW + 30 * 60_000 + i * 60_000, manual: true });
     const after = await env.DB.prepare(`SELECT messages_json FROM chat_sessions WHERE external_chat_id = 'E3'`).first<{ messages_json: string }>();
+    expect(JSON.parse(after!.messages_json)).toHaveLength(full.length);
+  });
+
+  it('reads each stored chat once more two hours later; a newer version replaces it', async () => {
+    await configure();
+    const c = chat('S1', INR, 'CLOSED', T0 + 100_000);
+    c.customer = 'cust-s1';
+    const full = c.msgs.map((m) => ({ ...m, customer_id: 'cust-s1', ...(String(m.sender_id ?? '').startsWith('cust-') ? { sender_id: 'cust-s1' } : {}) }));
+    c.msgs = full.slice(0, 4); // ICX adds the rest after the chat was read
+    const icx = fakeIcx([c]);
+    for (let i = 0; i < 2; i++) await runSync(env, { fetch: icx.fetch, now: NOW + i * 60_000, manual: true });
+    const stored = await env.DB.prepare(`SELECT created_at FROM chat_sessions WHERE external_chat_id = 'S1'`).first<{ created_at: string }>();
+    expect(stored).not.toBeNull();
+    c.msgs = full;
+    c.last = T0 + 900_000;
+
+    const at = Date.parse(stored!.created_at);
+    await env.DB.prepare(`INSERT OR REPLACE INTO icx_state (key, value) VALUES ('settle_cursor', ?1)`).bind(new Date(at - 1000).toISOString()).run();
+    expect(await queueSettleRereads(env.DB, at + 30 * 60_000)).toBe(0); // too soon
+    await env.DB.prepare(`DELETE FROM icx_state WHERE key = 'settle_last_run'`).run();
+    expect(await queueSettleRereads(env.DB, at + 2 * 3_600_000 + 60_000)).toBe(1);
+    await env.DB.prepare(`DELETE FROM icx_state WHERE key = 'settle_last_run'`).run();
+    expect(await queueSettleRereads(env.DB, at + 2 * 3_600_000 + 20 * 60_000)).toBe(0); // read once only
+
+    for (let i = 0; i < 3; i++) await runSync(env, { fetch: icx.fetch, now: NOW + 3 * 3_600_000 + i * 60_000, manual: true });
+    const after = await env.DB.prepare(`SELECT messages_json FROM chat_sessions WHERE external_chat_id = 'S1'`).first<{ messages_json: string }>();
     expect(JSON.parse(after!.messages_json)).toHaveLength(full.length);
   });
 });
