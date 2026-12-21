@@ -52,6 +52,21 @@ describe('reading check', () => {
     expect(cached.counts[0]).toMatchObject({ total: 20 });
     expect(asked.filter((u) => u.includes('/reports/'))).toHaveLength(0);
   });
+
+  it('asks ICX again for a day until it was asked 3 days after the day ended', async () => {
+    await env.DB.batch([
+      // Asked 2 hours after the day ended: ICX may still have been counting, so it is asked again.
+      env.DB.prepare(`INSERT INTO icx_daily_counts (date, workspace_key, total, agent, bot, fetched_at) VALUES ('2026-11-02', 'INR', 2501, 1071, 1430, '2026-11-02T18:00:00Z')`),
+      // Asked 4 days after: kept.
+      env.DB.prepare(`INSERT INTO icx_daily_counts (date, workspace_key, total, agent, bot, fetched_at) VALUES ('2026-11-03', 'INR', 5794, 2585, 3209, '2026-11-07T18:00:00Z')`),
+    ]);
+    const fake = async () => new Response('{}', { status: 200 });
+    const early = await icxCounts(env as never, ['2026-11-02'], ['INR'], { fetch: fake as never });
+    expect(early.errors[0]).toMatch(/Genie account/); // it tried to ask ICX again (no account in tests)
+    const final = await icxCounts(env as never, ['2026-11-03'], ['INR'], { fetch: fake as never });
+    expect(final.errors).toHaveLength(0);
+    expect(final.counts[0]).toMatchObject({ total: 5794 });
+  });
 });
 
 describe('agent presence from ICX', () => {

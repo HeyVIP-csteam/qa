@@ -1,15 +1,19 @@
 /**
  * Reading check: how many chats ICX Genie itself counted per day and currency (Data Center →
- * Conversation Report), next to what the QA system read. Past days are asked once and kept;
- * today and yesterday are asked again when older than REFRESH_MS. At most MAX_REQUESTS ICX
- * requests per call, so opening the report never strains the Genie account.
+ * Conversation Report), next to what the QA system read. ICX keeps adding to a day's report for a
+ * while after it ends, so a day is asked again (today every 15 min, earlier days every hour) until
+ * it was asked 3 days after it ended; then it is kept. At most MAX_REQUESTS ICX requests per call,
+ * so opening the report never strains the Genie account.
  */
 import type { Env } from '../env';
 import { businessDay } from '@icx/shared';
 import { IcxClient, IcxError, type FetchFn } from './client';
 import { getReaderConfig } from './config';
 
-const REFRESH_MS = 15 * 60_000;
+const REFRESH_TODAY_MS = 15 * 60_000;
+const REFRESH_PAST_MS = 60 * 60_000;
+/** A day's ICX count is final once asked this long after the day ended (GMT+8 midnight). */
+const FINAL_AFTER_MS = 3 * 86_400_000;
 const MAX_REQUESTS = 24;
 
 export interface IcxDayCount {
@@ -31,14 +35,14 @@ export function daysBetween(from: string, to: string): string[] {
 function staleOf(have: Map<string, IcxDayCount>, days: string[], wss: { key: string; id: string }[]) {
   const today = businessDay();
   const now = Date.now();
-  // A day is final once it was asked well after it ended (GMT+8 midnight + 2 hours).
-  const isFinal = (r: IcxDayCount) => Date.parse(r.fetchedAt) > Date.parse(`${r.date}T00:00:00Z`) + (24 - 8 + 2) * 3_600_000;
+  // The day ends at GMT+8 midnight = 16:00 UTC of the same date.
+  const isFinal = (r: IcxDayCount) => Date.parse(r.fetchedAt) > Date.parse(`${r.date}T00:00:00Z`) + 16 * 3_600_000 + FINAL_AFTER_MS;
   const todo: { day: string; ws: { key: string; id: string } }[] = [];
   for (const day of [...days].sort().reverse()) {
     if (day > today) continue;
     for (const ws of wss) {
       const r = have.get(`${day}|${ws.key}`);
-      if (!r || (!isFinal(r) && now - Date.parse(r.fetchedAt) > REFRESH_MS)) todo.push({ day, ws });
+      if (!r || (!isFinal(r) && now - Date.parse(r.fetchedAt) > (day === today ? REFRESH_TODAY_MS : REFRESH_PAST_MS))) todo.push({ day, ws });
     }
   }
   return todo;
