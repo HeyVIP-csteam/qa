@@ -170,6 +170,7 @@ describe('QA reports', () => {
     expect(r.chats.filter((c) => c.agentId === 'agent-rpa').reduce((a, c) => a + c.n, 0)).toBe(3);
     expect(r.pending.find((p) => p.agentId === 'agent-rpa')?.n).toBeGreaterThan(0);
     expect(r.prev).toEqual({ from: '2026-08-31', to: '2026-09-30' });
+    expect(Array.isArray((r as unknown as { brandChats: unknown[] }).brandChats)).toBe(true);
     const viewer = await loginAs('viewer');
     expect((await req(viewer.cookie, `/api/reports/qa-report?${R}`)).status).toBe(403);
   });

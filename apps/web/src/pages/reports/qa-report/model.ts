@@ -12,6 +12,8 @@ export interface QaReportData {
   prevChats: { agentId: string; teamId: string | null; n: number }[];
   prevFindings: { agentId: string; teamId: string | null; confirmed: number; rejected: number; chatsWithMistake: number }[];
   pending: { agentId: string; teamId: string | null; n: number }[];
+  /** Chats per agent and brand in the period (older servers: missing). */
+  brandChats?: { agentId: string; brand: string; n: number }[];
   findings: {
     id: string;
     date: string;
@@ -568,18 +570,25 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
   if (o.sections.includes('brands')) {
     const total = conf.length || 1;
     const name = (b: string | null) => (b && b.trim()) || w.noBrand;
-    const byBrand = new Map<string, { n: number; rj: number; perDay: Map<string, number> }>();
+    const byBrand = new Map<string, { chats: number; n: number; rj: number; perDay: Map<string, number> }>();
+    const entry = (k: string) => {
+      const r = byBrand.get(k) ?? { chats: 0, n: 0, rj: 0, perDay: new Map<string, number>() };
+      byBrand.set(k, r);
+      return r;
+    };
+    // Every brand the team's agents had chats with, also those without mistakes.
+    for (const b of d.brandChats ?? []) if (inTeam(b.agentId)) entry(name(b.brand)).chats += Number(b.n) || 0;
     for (const f of [...conf, ...rej]) {
       const k = name(f.brand);
-      const r = byBrand.get(k) ?? { n: 0, rj: 0, perDay: new Map<string, number>() };
+      const r = entry(k);
       if (f.decision === 'confirmed') {
         r.n++;
         r.perDay.set(f.date, (r.perDay.get(f.date) ?? 0) + 1);
       } else r.rj++;
       byBrand.set(k, r);
     }
-    const brands = [...byBrand.entries()].sort((a, b) => b[1].n - a[1].n || b[1].rj - a[1].rj || a[0].localeCompare(b[0]));
-    const shown = brands.filter(([, r]) => r.n > 0);
+    const brands = [...byBrand.entries()].sort((a, b) => b[1].n - a[1].n || b[1].rj - a[1].rj || b[1].chats - a[1].chats || a[0].localeCompare(b[0]));
+    const shown = brands;
     const top = shown[0];
     sections.push({
       id: 'brands',
@@ -593,7 +602,9 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
           title: w.byBrand,
           cols: [
             { label: w.brand_ },
+            ...(d.brandChats ? [{ label: w.chats, right: true }] : []),
             { label: w.confirmed, right: true },
+            ...(d.brandChats ? [{ label: w.per100Short, right: true }] : []),
             { label: w.rejectedPill, right: true },
             { label: w.share, right: true },
             { label: w.rejectRate, right: true },
@@ -601,10 +612,12 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
           rows: brands.map(([b, r]) => ({
             cells: [
               { t: b, v: b, c: 'strong' },
+              ...(d.brandChats ? [{ t: fmt(r.chats), v: r.chats }] : []),
               { t: fmt(r.n), v: r.n },
+              ...(d.brandChats ? [{ t: r.chats ? ((r.n / r.chats) * 100).toFixed(2) : '–', v: r.chats ? r.n / r.chats : -1 }] : []),
               { t: fmt(r.rj), v: r.rj },
               { t: `${Math.round((r.n / total) * 100)}%`, v: r.n / total },
-              { t: `${Math.round((r.rj / (r.n + r.rj)) * 100)}%`, v: r.rj / (r.n + r.rj) },
+              { t: r.n + r.rj ? `${Math.round((r.rj / (r.n + r.rj)) * 100)}%` : '–', v: r.n + r.rj ? r.rj / (r.n + r.rj) : -1 },
             ],
           })),
         },

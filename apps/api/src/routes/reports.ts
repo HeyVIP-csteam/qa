@@ -416,12 +416,23 @@ reportRoutes.get('/qa-report', requirePermission('chats.view'), async (c) => {
     )
     .bind(q.from, q.to, ...fScope.args);
 
-  const [chats, prevChats, found, prevFound, pending] = await db.batch<Record<string, unknown>>([
+  // Chats per agent and brand: every brand of the period is listed in "Mistakes by brand", also without mistakes.
+  const brandsStmt = db
+    .prepare(
+      `SELECT s.agent_id AS agentId, s.brand, COUNT(*) AS n
+         FROM chat_sessions s JOIN agents a ON a.id = s.agent_id
+        WHERE s.conversation_date BETWEEN ?1 AND ?2 AND a.kind <> 'bot' AND s.brand IS NOT NULL AND s.brand <> ''${fScope.sql}
+        GROUP BY s.agent_id, s.brand`,
+    )
+    .bind(q.from, q.to, ...fScope.args);
+
+  const [chats, prevChats, found, prevFound, pending, brandChats] = await db.batch<Record<string, unknown>>([
     chatsStmt(q.from, q.to, true),
     chatsStmt(prev.from, prev.to, false),
     findingsStmt,
     prevStmt,
     pendingStmt,
+    brandsStmt,
   ]);
   const rows = (found!.results ?? []).slice(0, QA_REPORT_MAX_FINDINGS);
   const titles = await ruleTitles(db, [...new Set(rows.map((r) => String(r.ruleCode)))]);
@@ -457,6 +468,7 @@ reportRoutes.get('/qa-report', requirePermission('chats.view'), async (c) => {
     prevChats: prevChats!.results,
     prevFindings: prevFound!.results,
     pending: pending!.results,
+    brandChats: brandChats!.results,
     findings: rows.map((r) => {
       const t = titles.get(String(r.ruleCode));
       return { ...r, title: t?.title ?? String(r.ruleCode), severity: r.humanSeverity ?? r.severity, categoryLabel: CATEGORY_LABELS[String(r.category)] ?? r.category };
