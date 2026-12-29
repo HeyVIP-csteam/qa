@@ -80,6 +80,14 @@ export function Monitoring({ mode }: { mode: 'all' | 'review' }) {
             id: d.chat.id,
             reviewedAt: d.human.reviewedAt,
             humanStatus: d.human.status,
+            // After "Re-check with current rules" the card shows the new result too.
+            qaStatus: d.ai.status,
+            qaScore: d.ai.score,
+            findingCount: d.findings.length,
+            criticalCount: d.findings.filter((f) => f.severity === 'critical').length,
+            majorCount: d.findings.filter((f) => f.severity === 'major').length,
+            minorCount: d.findings.filter((f) => f.severity === 'minor').length,
+            ofiCount: d.findings.filter((f) => f.severity === 'opportunity_for_improvement').length,
             confirmedCount: d.findings.filter((f) => f.human.decision === 'confirmed').length,
             rejectedCount: d.findings.filter((f) => f.human.decision === 'rejected').length,
             rejectReasons:
