@@ -32,6 +32,7 @@ const SECTION_LABELS: Record<SectionId, string> = {
   trend: 'Mistakes per day',
   types: 'Internal vs Outsource',
   rules: 'Mistakes by rule',
+  brands: 'Mistakes by brand',
   agents: 'Agents',
   log: 'Findings log',
   glossary: 'Definitions',

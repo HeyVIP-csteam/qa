@@ -37,7 +37,7 @@ export interface QaReportData {
 export type ReportKind = 'daily' | 'weekly' | 'monthly' | 'custom';
 export type TeamKey = 'all' | 'Internal' | 'Outsource';
 export type Lang = 'en' | 'zh';
-export const SECTION_IDS = ['trend', 'types', 'rules', 'agents', 'log', 'glossary'] as const;
+export const SECTION_IDS = ['trend', 'types', 'rules', 'brands', 'agents', 'log', 'glossary'] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
 export interface ReportOptions {
@@ -153,8 +153,17 @@ const L = {
     notSet: 'Not set',
     chats: 'Chats',
     rules: 'Mistakes by rule',
-    rulesIntro: 'Which SOP rules were broken most (confirmed mistakes only).',
+    rulesIntro: 'Which SOP rules were broken most. Confirmed = mistakes; Rejected = findings a reviewer said were not mistakes (a high rejected rate means the rule may need fixing). Share counts confirmed mistakes only.',
+    rejectRate: 'Rejected rate',
     rulesTop: (r: string, p: string) => `${r} is ${p} of all mistakes.`,
+    brands: 'Mistakes by brand',
+    brandsIntro: 'Confirmed mistakes and rejected findings per brand, and the confirmed mistakes of each brand day by day.',
+    byBrand: 'By brand',
+    brandPerDay: 'Mistakes per day by brand (confirmed)',
+    brand_: 'Brand',
+    total: 'Total',
+    noBrand: 'No brand',
+    brandsTop: (b: string, n: string, p: string) => `${b} has the most mistakes: ${n} (${p} of all).`,
     byRule: 'By rule',
     rule: 'Rule',
     code: 'Code',
@@ -240,8 +249,17 @@ const L = {
     notSet: '未设定',
     chats: 'Chat 数',
     rules: '按规则',
-    rulesIntro: '哪些 SOP 规则最常被违反（只算确认的错误）。',
+    rulesIntro: '哪些 SOP 规则最常被违反。已确认 = 错误；已驳回 = 审核人员判定不是错误（驳回率高表示这条规则可能需要调整）。占比只算已确认的错误。',
+    rejectRate: '驳回率',
     rulesTop: (r: string, p: string) => `${r} 占全部错误的 ${p}。`,
+    brands: '按品牌',
+    brandsIntro: '每个品牌的确认错误和驳回数量，以及每个品牌每天的确认错误。',
+    byBrand: '按品牌',
+    brandPerDay: '每天各品牌的错误（已确认）',
+    brand_: '品牌',
+    total: '合计',
+    noBrand: '无品牌',
+    brandsTop: (b: string, n: string, p: string) => `${b} 的错误最多：${n} 个（占全部 ${p}）。`,
     byRule: '按规则',
     rule: '规则',
     code: '编号',
@@ -383,6 +401,15 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
     byRule.set(f.ruleCode, r);
   }
   const rules = [...byRule.values()].sort((a, b) => b.n - a.n || a.title.localeCompare(b.title));
+  // The same, with rejected findings too (a rule rejected often may need fixing).
+  const byRuleAll = new Map<string, { title: string; code: string; sev: string; n: number; rj: number }>();
+  for (const f of [...conf, ...rej]) {
+    const r = byRuleAll.get(f.ruleCode) ?? { title: f.title, code: f.ruleCode, sev: f.severity, n: 0, rj: 0 };
+    if (f.decision === 'confirmed') r.n++;
+    else r.rj++;
+    byRuleAll.set(f.ruleCode, r);
+  }
+  const rulesAll = [...byRuleAll.values()].sort((a, b) => b.n - a.n || b.rj - a.rj || a.title.localeCompare(b.title));
   const agentName = (id: string) => agentById.get(id)?.name ?? id;
   const perAgent = new Map<string, { agentId: string; teamId: string | null; chats: number; conf: number; rej: number; pend: number }>();
   const ag = (agentId: string, teamId: string | null) => {
@@ -491,24 +518,34 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
           id: 'byrule',
           title: w.byRule,
           search: undefined,
-          cols: [{ label: w.rule }, { label: w.code }, { label: w.severity }, { label: w.mistakes, right: true }, { label: w.share, right: true }],
-          rows: rules.map((r) => ({
+          cols: [
+            { label: w.rule },
+            { label: w.code },
+            { label: w.severity },
+            { label: w.confirmed, right: true },
+            { label: w.rejectedPill, right: true },
+            { label: w.share, right: true },
+            { label: w.rejectRate, right: true },
+          ],
+          rows: rulesAll.map((r) => ({
             cells: [
               { t: r.title, v: r.title, c: 'strong' },
               { t: r.code, v: r.code, c: 'mono' },
               { t: w.sev[r.sev] ?? r.sev, v: SEV_ORDER.indexOf(r.sev), c: SEV_PILL[r.sev] },
               { t: fmt(r.n), v: r.n },
+              { t: fmt(r.rj), v: r.rj },
               { t: `${Math.round((r.n / total) * 100)}%`, v: r.n / total },
+              { t: `${Math.round((r.rj / (r.n + r.rj)) * 100)}%`, v: r.rj / (r.n + r.rj) },
             ],
           })),
         },
         {
           id: 'bysev',
           title: w.bySeverity,
-          cols: [{ label: w.severity }, { label: w.mistakes, right: true }],
-          rows: SEV_ORDER.map((s) => ({ s, n: conf.filter((f) => f.severity === s).length }))
-            .filter((x) => x.n || x.s !== 'opportunity_for_improvement')
-            .map((x) => ({ cells: [{ t: w.sev[x.s] ?? x.s, v: SEV_ORDER.indexOf(x.s), c: SEV_PILL[x.s] }, { t: fmt(x.n), v: x.n }] })),
+          cols: [{ label: w.severity }, { label: w.confirmed, right: true }, { label: w.rejectedPill, right: true }],
+          rows: SEV_ORDER.map((s) => ({ s, n: conf.filter((f) => f.severity === s).length, rj: rej.filter((f) => f.severity === s).length }))
+            .filter((x) => x.n || x.rj || x.s !== 'opportunity_for_improvement')
+            .map((x) => ({ cells: [{ t: w.sev[x.s] ?? x.s, v: SEV_ORDER.indexOf(x.s), c: SEV_PILL[x.s] }, { t: fmt(x.n), v: x.n }, { t: fmt(x.rj), v: x.rj }] })),
         },
       ],
     });
@@ -528,6 +565,72 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
   };
 
   const agents: Record<string, unknown> = {};
+  if (o.sections.includes('brands')) {
+    const total = conf.length || 1;
+    const name = (b: string | null) => (b && b.trim()) || w.noBrand;
+    const byBrand = new Map<string, { n: number; rj: number; perDay: Map<string, number> }>();
+    for (const f of [...conf, ...rej]) {
+      const k = name(f.brand);
+      const r = byBrand.get(k) ?? { n: 0, rj: 0, perDay: new Map<string, number>() };
+      if (f.decision === 'confirmed') {
+        r.n++;
+        r.perDay.set(f.date, (r.perDay.get(f.date) ?? 0) + 1);
+      } else r.rj++;
+      byBrand.set(k, r);
+    }
+    const brands = [...byBrand.entries()].sort((a, b) => b[1].n - a[1].n || b[1].rj - a[1].rj || a[0].localeCompare(b[0]));
+    const shown = brands.filter(([, r]) => r.n > 0);
+    const top = shown[0];
+    sections.push({
+      id: 'brands',
+      title: w.brands,
+      intro: w.brandsIntro,
+      findings: top ? [w.brandsTop(top[0], fmt(top[1].n), `${Math.round((top[1].n / total) * 100)}%`)] : [],
+      tiles: [],
+      tables: [
+        {
+          id: 'bybrand',
+          title: w.byBrand,
+          cols: [
+            { label: w.brand_ },
+            { label: w.confirmed, right: true },
+            { label: w.rejectedPill, right: true },
+            { label: w.share, right: true },
+            { label: w.rejectRate, right: true },
+          ],
+          rows: brands.map(([b, r]) => ({
+            cells: [
+              { t: b, v: b, c: 'strong' },
+              { t: fmt(r.n), v: r.n },
+              { t: fmt(r.rj), v: r.rj },
+              { t: `${Math.round((r.n / total) * 100)}%`, v: r.n / total },
+              { t: `${Math.round((r.rj / (r.n + r.rj)) * 100)}%`, v: r.rj / (r.n + r.rj) },
+            ],
+          })),
+        },
+        ...(shown.length && days.length > 1
+          ? [
+              {
+                id: 'brandday',
+                title: w.brandPerDay,
+                cols: [{ label: w.date }, ...shown.map(([b]) => ({ label: b, right: true })), { label: w.total, right: true }],
+                rows: days.map((day) => {
+                  const ns = shown.map(([, r]) => r.perDay.get(day) ?? 0);
+                  const sum = ns.reduce((a, b) => a + b, 0);
+                  return {
+                    cells: [
+                      { t: dayShort(day, lang), v: day },
+                      ...ns.map((n) => ({ t: n ? fmt(n) : '–', v: n, c: n ? '' : 'muted' })),
+                      { t: fmt(sum), v: sum, c: 'strong' },
+                    ],
+                  };
+                }),
+              },
+            ]
+          : []),
+      ],
+    });
+  }
   if (o.sections.includes('agents')) {
     const list = [...perAgent.values()].filter((a) => a.chats || a.conf || a.rej);
     const rows = list
@@ -754,6 +857,8 @@ export function buildHtml(d: QaReportData, o: ReportOptions): string {
 <style>${REPORT_CSS}
 .lang{margin-top:18px}
 .th .qs{width:150px;margin-left:auto;background:#fff}.th .qs+.q{margin-left:0}
+.drawer{width:min(1180px,96vw)}.drawer .wrap{min-width:320px}.drawer td{vertical-align:top}
+.tw table:has(#tb-bybrand) td.r,.tw table:has(#tb-brandday) td.r,.tw table:has(#tb-bybrand) th,.tw table:has(#tb-brandday) th{text-align:center}
 .pill-minor{background:#fef9c3;color:#854d0e}.pill-ofi{background:#eef2f7;color:#475569}
 .tw table:has(#tb-bysev){table-layout:fixed}.tw table:has(#tb-bysev) th,#tb-bysev td,#tb-bysev td.r{text-align:center;vertical-align:middle}</style>
 </head><body data-logo="${esc(REPORT_LOGO)}">
