@@ -325,6 +325,20 @@ describe('wrong brand in a link', () => {
     expect(run('Crickex India', 'link: https://ingo1.com/cxinte')).toBe(0);
   });
 
+  it("flags another brand's app link by its code later in the link (…/download/dp/dp.apk is Darazplay)", async () => {
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('../src');
+    const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-29T04:0${seq}:00Z` });
+    const rule = { id: 'wb4', ruleCode: 'SOP-F1-021', title: "Share only the chat's own brand", sopDefined: true, category: 'wrong_information', severity: 'major', ruleType: 'message_hygiene', definition: { checks: ['wrong_brand'] }, recommendedReply: null };
+    const run = (brand: string, t: string) => evaluateChat([rule] as never, [m(1, 'customer', 'app link?'), m(2, 'agent', t)] as never, DEFAULT_QA_THRESHOLDS, { brand }).findings;
+    const hit = run('Superbaji Pakistan', 'Sir ji kindly nichy diye gay link se hmari App Download kr lijiye.\n\nLink: https://img.d4040p.com/download/dp/dp.apk');
+    expect(hit).toHaveLength(1);
+    expect(hit[0]!.reason).toMatch(/Darazplay/);
+    expect(run('Darazplay Pakistan', 'Link: https://img.d4040p.com/download/dp/dp.apk')).toHaveLength(0);
+    expect(run('Superbaji Pakistan', 'Link: https://img.d4040p.com/download/mp.apk')).toHaveLength(1);
+    // Letters that only contain a code are not the code.
+    expect(run('Superbaji Pakistan', 'Link: https://img.d4040p.com/download/dpkr/update.apk')).toHaveLength(0);
+  });
+
   it('knows every brand the agents handle (seen in ICX), not only the listed ones', async () => {
     const { evaluateChat, DEFAULT_QA_THRESHOLDS, brandBase } = await import('../src');
     const m = (seq: number, sender: string, content: string) => ({ seq, sender, senderName: sender, content, sentAt: `2026-12-17T01:0${seq}:00Z` });

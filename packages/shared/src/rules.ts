@@ -659,6 +659,17 @@ function wrongBrand(agent: readonly ChatMessage[], chatBrand: string, brands: re
         const mm = re.exec(m.content);
         if (mm && !(own.code && mm[1]!.toLowerCase().startsWith(own.code.toLowerCase()))) found = mm[0];
       }
+      if (!found && other.code && other.code.toLowerCase() !== own.code.toLowerCase()) {
+        // A later part of the link, or the app file, is the other brand's code: …/download/dp/dp.apk is Darazplay's app.
+        const code = other.code.toLowerCase();
+        for (const l of m.content.match(/https?:\/\/[^\s<>"')]+/gi) ?? []) {
+          const parts = l.replace(/^https?:\/\/[^/]+/i, '').split(/[/?#&=]/).filter(Boolean).map((x) => x.toLowerCase());
+          if (parts.some((x) => x === code || x.replace(/\.(apk|ipa|aab|xapk)$/, '') === code)) {
+            found = l;
+            break;
+          }
+        }
+      }
       if (found) {
         out.push({
           messageSeq: m.seq,
