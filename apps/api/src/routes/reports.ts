@@ -426,14 +426,20 @@ reportRoutes.get('/qa-report', requirePermission('chats.view'), async (c) => {
     )
     .bind(q.from, q.to, ...fScope.args);
 
-  const [chats, prevChats, found, prevFound, pending, brandChats] = await db.batch<Record<string, unknown>>([
+  const [chats, prevChats, found, prevFound, pending] = await db.batch<Record<string, unknown>>([
     chatsStmt(q.from, q.to, true),
     chatsStmt(prev.from, prev.to, false),
     findingsStmt,
     prevStmt,
     pendingStmt,
-    brandsStmt,
   ]);
+  // Asked on its own: if it is too heavy for a long period, the report still comes (brands without chat counts).
+  let brandChats: { results?: Record<string, unknown>[] } | null = null;
+  try {
+    brandChats = await brandsStmt.all<Record<string, unknown>>();
+  } catch (e) {
+    console.error(JSON.stringify({ where: 'qa-report brand chats', error: (e as Error).message }));
+  }
   const rows = (found!.results ?? []).slice(0, QA_REPORT_MAX_FINDINGS);
   const titles = await ruleTitles(db, [...new Set(rows.map((r) => String(r.ruleCode)))]);
 
@@ -468,7 +474,7 @@ reportRoutes.get('/qa-report', requirePermission('chats.view'), async (c) => {
     prevChats: prevChats!.results,
     prevFindings: prevFound!.results,
     pending: pending!.results,
-    brandChats: brandChats!.results,
+    ...(brandChats?.results ? { brandChats: brandChats.results } : {}),
     findings: rows.map((r) => {
       const t = titles.get(String(r.ruleCode));
       return { ...r, title: t?.title ?? String(r.ruleCode), severity: r.humanSeverity ?? r.severity, categoryLabel: CATEGORY_LABELS[String(r.category)] ?? r.category };
