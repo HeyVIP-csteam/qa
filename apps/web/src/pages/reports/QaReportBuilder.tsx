@@ -1,5 +1,6 @@
 import { ArrowLeft, Download, Printer } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { pauseBackground } from '../../lib/background';
 import { Link } from 'react-router';
 import { Alert, Button, linkButton } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
@@ -121,8 +122,15 @@ export function QaReportBuilder() {
   const frame = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
-    void api<{ currencies: string[] }>('/reports/options').then((r) => setCurrencies(r.currencies), () => undefined);
+    // INR and PKR are always offered; the server adds any other currency it knows.
+    const all = (list: string[]) => [...new Set([...list.map((x) => x.toUpperCase()), 'INR', 'PKR'])].sort();
+    setCurrencies(all([]));
+    void api<{ currencies: string[] }>('/reports/options').then((r) => setCurrencies(all(r.currencies ?? [])), () => undefined);
   }, []);
+  // The moving background is heavy behind the big preview: the still picture while this page is open.
+  useEffect(() => pauseBackground(), []);
+  // Each period / currency asked once: switching back is instant.
+  const cache = useRef(new Map<string, QaReportData>());
 
   const p = periods(kind, day, month, from, to);
   const qs = new URLSearchParams(
@@ -130,10 +138,18 @@ export function QaReportBuilder() {
   ).toString();
   useEffect(() => {
     let live = true;
+    const hit = cache.current.get(qs);
+    if (hit) {
+      setData(hit);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const t = setTimeout(() => {
       api<QaReportData>(`/reports/qa-report?${qs}`).then(
         (r) => {
+          cache.current.set(qs, r);
           if (!live) return;
           setData(r);
           setError(null);
@@ -204,8 +220,8 @@ export function QaReportBuilder() {
           </Field>
         )}
 
-        {currencies.length > 1 && (
-          <Field label="Currency">
+        {currencies.length > 0 && (
+          <Field label="Currency" hint={workspace ? `Only ${workspace} agents and chats.` : 'All currencies.'}>
             <Seg label="Currency" value={workspace} options={[{ id: '', label: 'All' }, ...currencies.map((c) => ({ id: c, label: c }))]} onChange={setWorkspace} />
           </Field>
         )}

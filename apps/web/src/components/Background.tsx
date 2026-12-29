@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BG_EVENT, chosenMoving, storedBg, type BgMode } from '../lib/background';
+import { BG_EVENT, BG_PAUSE_EVENT, bgPaused, chosenMoving, storedBg, type BgMode } from '../lib/background';
 
 // Resolved once at start (the site's root; also right for a copy of the site served from a sub-folder).
 const at = (f: string) => new URL(`${import.meta.env.BASE_URL}bg/${f}`, window.location.href).href;
@@ -21,6 +21,12 @@ export function Background({ soft = false }: { soft?: boolean } = {}) {
   const [mode, setMode] = useState<BgMode>(storedBg);
   const [chosen, setChosen] = useState(chosenMoving);
   const [dark, setDark] = useState(isDark);
+  const [paused, setPaused] = useState(bgPaused);
+  useEffect(() => {
+    const on = () => setPaused(bgPaused());
+    window.addEventListener(BG_PAUSE_EVENT, on);
+    return () => window.removeEventListener(BG_PAUSE_EVENT, on);
+  }, []);
   const [blob, setBlob] = useState<Record<string, string>>({});
   const video = useRef<HTMLVideoElement>(null);
 
@@ -69,7 +75,7 @@ export function Background({ soft = false }: { soft?: boolean } = {}) {
 
   if (mode === 'off') return null;
   const src = dark ? SRC.dark : SRC.light;
-  const moving = mode === 'video' && (chosen || !reducedMotion());
+  const moving = mode === 'video' && !paused && (chosen || !reducedMotion());
   const videoSrc = import.meta.env.VITE_DEMO === '1' ? blob[src.video] : src.video;
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">

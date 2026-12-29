@@ -29,3 +29,16 @@ export function setBg(m: BgMode) {
   }
   window.dispatchEvent(new CustomEvent(BG_EVENT, { detail: m }));
 }
+
+/** Heavy pages (the QA mistake report preview) show the still picture while open, so the page stays smooth. */
+export const BG_PAUSE_EVENT = 'qa-bg-pause';
+let pausedBy = 0;
+export const bgPaused = () => pausedBy > 0;
+export function pauseBackground(): () => void {
+  pausedBy++;
+  window.dispatchEvent(new Event(BG_PAUSE_EVENT));
+  return () => {
+    pausedBy = Math.max(0, pausedBy - 1);
+    window.dispatchEvent(new Event(BG_PAUSE_EVENT));
+  };
+}

@@ -68,9 +68,11 @@ interface Table {
   id: string;
   title: string;
   search?: string;
+  /** A Status drop-down beside the search: rows whose st matches (empty value = all). */
+  status?: { label: string; options: { v: string; t: string }[] };
   empty?: string;
   cols: { label: string; right?: boolean }[];
-  rows: { agent?: string; cells: Cell[] }[];
+  rows: { agent?: string; st?: string; cells: Cell[] }[];
 }
 
 // ------------------------------------------------------------------ words
@@ -169,6 +171,8 @@ const L = {
     log: 'Findings log',
     logIntro: 'Every confirmed mistake and rejected finding of the period, with the reviewer and the reason for a rejection. "Open" opens the chat in the QA system (sign-in needed).',
     logSearch: 'Search agent, rule or reason',
+    allStatuses: 'All statuses',
+    statusLabel: 'Status',
     date: 'Date',
     review: 'Review',
     reason: 'Reason',
@@ -254,6 +258,8 @@ const L = {
     log: '错误记录',
     logIntro: '本期所有确认的错误和驳回的记录，含审核人员和驳回原因。点「打开」会在 QA 系统打开该 chat（需要登录）。',
     logSearch: '搜索客服、规则或原因',
+    allStatuses: '全部状态',
+    statusLabel: '状态',
     date: '日期',
     review: '审核',
     reason: '原因',
@@ -315,7 +321,7 @@ function delta(cur: number, prev: number, lowerIsBetter: boolean, label: string,
   const up = ch > 0;
   return { text: points ? `${Math.abs(ch).toFixed(1)} pts` : `${Math.abs(ch).toFixed(1)}%`, tone: up === !lowerIsBetter ? 'g' : 'b', dir: up ? 'up' : 'down', label };
 }
-const SEV_PILL: Record<string, string> = { critical: 'pill-bad', major: 'pill-warn', minor: '', opportunity_for_improvement: '' };
+const SEV_PILL: Record<string, string> = { critical: 'pill-bad', major: 'pill-warn', minor: 'pill-minor', opportunity_for_improvement: 'pill-ofi' };
 const SEV_ORDER = ['critical', 'major', 'minor', 'opportunity_for_improvement'];
 
 // ------------------------------------------------------------------ model
@@ -622,6 +628,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
           id: 'loglist',
           title: t(lang, 'Findings'),
           search: w.logSearch,
+          status: { label: w.statusLabel, options: [{ v: '', t: w.allStatuses }, { v: 'confirmed', t: w.confirmed }, { v: 'rejected', t: w.rejectedPill }] },
           empty: w.noFindings,
           cols: [
             { label: w.date },
@@ -635,6 +642,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
             { label: w.chat },
           ],
           rows: fs.map((f) => ({
+            st: f.decision,
             cells: [
               { t: dayShort(f.date, lang), v: f.date },
               { t: agentName(f.agentId), v: agentName(f.agentId), c: 'strong' },
@@ -704,6 +712,33 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const jsonInHtml = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
 /** The whole downloadable report: one self-contained HTML file. */
+/**
+ * Adds the Status drop-down (All / Confirmed / Rejected) to tables that have \`status\`: drawn beside the
+ * search, kept in the table's state, applied with the search. Each change is checked: if the template
+ * ever changes, the report still works, only without the drop-down.
+ */
+function withStatusFilter(src: string): string {
+  const parts: [string, string][] = [
+    // Filter: after the search, keep rows of the chosen status.
+    [
+      "t&&(r=r.filter(function(e){return e.cells.map(function(e){return e.t}).join(` `).toLowerCase().indexOf(t)>=0}));",
+      "t&&(r=r.filter(function(e){return e.cells.map(function(e){return e.t}).join(` `).toLowerCase().indexOf(t)>=0}));var qs=n.q[`st:`+e.id];qs&&(r=r.filter(function(x){return x.st===qs}));",
+    ],
+    // The drop-down, before the search box.
+    [
+      "+(e.search?`<input type=\"search\"",
+      "+(e.status?`<select class=\"q qs\" data-st=\"`+i(e.id)+`\" aria-label=\"`+i(e.status.label)+`\">`+e.status.options.map(function(o){return`<option value=\"`+i(o.v)+`\"`+((n.q[`st:`+e.id]||``)===o.v?` selected`:``)+`>`+i(o.t)+`</option>`}).join(``)+`</select>`:``)+(e.search?`<input type=\"search\"",
+    ],
+    // Choosing a status redraws the table.
+    [
+      "t&&(n.q[t]=e.target.value,v(t))}",
+      "t&&(n.q[t]=e.target.value,v(t));var st=e.target.getAttribute&&e.target.getAttribute(`data-st`);st&&(n.q[`st:`+st]=e.target.value,v(st))}",
+    ],
+  ];
+  if (!parts.every(([a]) => src.includes(a))) return src;
+  return parts.reduce((acc, [a, b]) => acc.replace(a, b), src);
+}
+
 export function buildHtml(d: QaReportData, o: ReportOptions): string {
   const models = { initial: o.lang, en: buildModel(d, o, 'en'), zh: buildModel(d, o, 'zh') };
   const first = models[o.lang];
@@ -712,16 +747,20 @@ export function buildHtml(d: QaReportData, o: ReportOptions): string {
     "(a+1)+'–'+b+' of '+rows.length",
     "(document.documentElement.lang==='zh-Hans'?(a+1)+'–'+b+' / 共 '+rows.length:(a+1)+'–'+b+' of '+rows.length)",
   );
+  const renderer = withStatusFilter(REPORT_RENDERER);
   return `<!doctype html>
 <html lang="${o.lang === 'zh' ? 'zh-Hans' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(first.title)}</title>
 <style>${REPORT_CSS}
-.lang{margin-top:18px}</style>
+.lang{margin-top:18px}
+.th .qs{width:150px;margin-left:auto;background:#fff}.th .qs+.q{margin-left:0}
+.pill-minor{background:#fef9c3;color:#854d0e}.pill-ofi{background:#eef2f7;color:#475569}
+.tw table:has(#tb-bysev){table-layout:fixed}.tw table:has(#tb-bysev) th,#tb-bysev td,#tb-bysev td.r{text-align:center;vertical-align:middle}</style>
 </head><body data-logo="${esc(REPORT_LOGO)}">
 <noscript><p style="padding:24px">This report needs JavaScript. Open it in a web browser.</p></noscript>
 <div id="app"></div>
 <script type="application/json" id="models">${jsonInHtml(models)}</script>
-<script>${REPORT_RENDERER}</script>
+<script>${renderer}</script>
 <script>${LANG_SWITCH}</script>
 <script>${pager}</script>
 </body></html>`;

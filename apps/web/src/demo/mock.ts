@@ -116,6 +116,32 @@ const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { sta
 
 const demoRuleCurrencies = new Map<string, string[]>();
 
+/** Sample QA mistake report data (sizes like a real month). */
+function demoQaReport(workspace: string | null) {
+  const names = ['Darsh', 'Ayush', 'Faris Khan', 'Lavanya', 'Rohan Sharma', 'Gautam Sharma', 'Sana Ali', 'Usman Tariq', 'Priya Nair', 'Hamza Iqbal', 'Neha Gupta', 'Bilal Ahmed'];
+  const teams = [
+    { id: 't-inr-in', name: 'INR Internal', workspace: 'INR', brand: null, teamType: 'internal' },
+    { id: 't-inr-out', name: 'INR Outsource', workspace: 'INR', brand: null, teamType: 'outsource' },
+    { id: 't-pkr-in', name: 'PKR Internal', workspace: 'PKR', brand: null, teamType: 'internal' },
+    { id: 't-pkr-out', name: 'PKR Outsource', workspace: 'PKR', brand: null, teamType: 'outsource' },
+  ].filter((t) => !workspace || t.workspace === workspace);
+  const agents = Array.from({ length: 48 }, (_, i) => ({ id: `a${i}`, name: `${names[i % names.length]} ${Math.floor(i / names.length) + 1}`, code: `C${100 + i}`, agentType: i % 4 < 2 ? 'internal' : 'outsource', teamId: `t-${i % 8 < 4 ? 'inr' : 'pkr'}-${i % 4 < 2 ? 'in' : 'out'}` }))
+    .filter((a) => teams.some((t) => t.id === a.teamId));
+  const days = Array.from({ length: 29 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`);
+  const rules = ['Later replies within 3 minutes', 'Ask "anything else?" before closing', 'Send a greeting / welcome message', 'Do not close the chat too early', 'Give the next step when money did not arrive', 'No rude language'];
+  const findings = Array.from({ length: 800 }, (_, i) => {
+    const a = agents[(i * 7) % agents.length]!;
+    return { id: `f${i}`, date: days[i % days.length]!, agentId: a.id, teamId: a.teamId, workspace: a.teamId.includes('inr') ? 'INR' : 'PKR', brand: a.teamId.includes('inr') ? 'Betjili India' : 'Superbaji Pakistan', ruleCode: `SOP-F1-0${10 + (i % rules.length)}`, title: rules[i % rules.length]!, severity: ['minor', 'major', 'critical'][i % 3]!, category: 'sop_violation', categoryLabel: 'SOP violation', reason: `Sample reason ${i}: the agent replied after 4 minutes.`, chatId: `c${i}`, seq: (i % 20) + 1, decision: i % 3 ? 'confirmed' : 'rejected', comment: i % 3 ? null : 'Not a mistake: the player was offline.', reviewer: 'QA Lead' };
+  });
+  return {
+    range: { from: '2026-12-01', to: '2026-12-29' }, prev: { from: '2026-11-02', to: '2026-11-30' }, workspace, generatedAt: new Date().toISOString(),
+    agents: agents.map(({ teamId: _t, ...a }) => a), teams,
+    chats: days.flatMap((d) => agents.map((a, i) => ({ date: d, agentId: a.id, teamId: a.teamId, n: 18 + (i % 9) }))),
+    prevChats: agents.map((a) => ({ agentId: a.id, teamId: a.teamId, n: 600 })), prevFindings: [], pending: agents.map((a) => ({ agentId: a.id, teamId: a.teamId, n: 60 })),
+    findings, truncated: false,
+  };
+}
+
 export function installDemoApi() {
   const { now, DEMO_AGENTS, DATA, chat } = demoData();
   let signedIn = true;
@@ -181,6 +207,7 @@ export function installDemoApi() {
         ],
       });
     if (path === '/people') return json({ people: [] });
+    if (path === '/reports/qa-report') return json(demoQaReport(url.searchParams.get('workspace')));
     if (path === '/sop/documents')
       return json({ documents: [{ id: 'd1', code: 'F1', title: 'Live Chat SOP', category: null, updatedAt: '2026-12-20T02:00:00Z', activeVersionId: 'v1', activeVersionNo: 3, activeFileName: 'Live Chat SOP.xlsx', versionCount: 3, draftVersions: 0, approvedRules: 3, pendingRules: 0 }] });
     if (path === '/sop/rules') {
