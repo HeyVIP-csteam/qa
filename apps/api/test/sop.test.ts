@@ -140,6 +140,28 @@ describe('SOP rules', () => {
     await req(manager, `/api/sop/rules/${refundRule}/approve`, { method: 'POST' });
   });
 
+  it('a rule can be limited to some currencies; it stays approved and other currencies skip it', async () => {
+    const r = await req(manager, `/api/sop/rules/${refundRule}/currencies`, { method: 'PUT', json: { currencies: ['pkr'] } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ currencies: ['PKR'] });
+    const row = await env.DB.prepare(`SELECT status, currencies FROM sop_rules WHERE id = ?1`).bind(refundRule).first<{ status: string; currencies: string }>();
+    expect(row).toMatchObject({ status: 'approved', currencies: '["PKR"]' });
+    const snap = await env.DB.prepare(`SELECT rules_snapshot_json FROM rule_sets ORDER BY version DESC LIMIT 1`).first<{ rules_snapshot_json: string }>();
+    const rules = JSON.parse(snap!.rules_snapshot_json) as { id: string; currencies?: string[] }[];
+    expect(rules.find((x) => x.id === refundRule)?.currencies).toEqual(['PKR']);
+    expect(rules.filter((x) => x.id !== refundRule).every((x) => x.currencies === undefined)).toBe(true);
+    const { evaluateChat, DEFAULT_QA_THRESHOLDS } = await import('@icx/shared');
+    const msgs = [
+      { seq: 1, sender: 'customer', senderName: 'c', content: 'when is my refund?', sentAt: '2026-12-29T01:00:00Z' },
+      { seq: 2, sender: 'agent', senderName: 'a', content: 'Your refund comes in 3 days', sentAt: '2026-12-29T01:01:00Z' },
+    ];
+    const rule = rules.filter((x) => x.id === refundRule) as never;
+    expect(evaluateChat(rule, msgs as never, DEFAULT_QA_THRESHOLDS, { workspace: 'INR' }).findings).toHaveLength(0);
+    expect(evaluateChat(rule, msgs as never, DEFAULT_QA_THRESHOLDS, { workspace: 'PKR' }).findings.length).toBeGreaterThan(0);
+    expect(await (await req(manager, `/api/sop/rules/${refundRule}/currencies`, { method: 'PUT', json: { currencies: [] } })).json()).toMatchObject({ currencies: [] });
+    expect((await req(reviewer, `/api/sop/rules/${refundRule}/currencies`, { method: 'PUT', json: { currencies: ['INR'] } })).status).toBe(403);
+  });
+
   it('a new SOP version carries rules over; rules whose sentence changed must be re-confirmed', async () => {
     const v = (await (await req(admin, `/api/sop/documents/${docId}/versions`, { method: 'POST', json: { fileName: 'Deposit SOP v2.docx', fileType: 'docx', fileSize: 5, sha256: SHA, text: V2_TEXT } })).json()) as { id: string; status: string };
     expect(v.status).toBe('draft');

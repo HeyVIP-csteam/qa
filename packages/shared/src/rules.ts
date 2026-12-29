@@ -142,6 +142,8 @@ export interface ExecutableRule {
   ruleType: RuleType;
   definition: RuleDefinition;
   recommendedReply: string | null;
+  /** Checked only in these ICX currencies (INR, PKR …); missing = every currency. */
+  currencies?: string[];
 }
 
 export interface RuleHit {

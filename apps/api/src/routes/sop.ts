@@ -16,7 +16,7 @@ import type { AppEnv } from '../env';
 import { mustUser, requireAuth, requirePermission } from '../auth/middleware';
 import { auditStatement } from '../lib/audit';
 import { HttpError, body, nowIso } from '../lib/http';
-import { publishRuleSet } from '../sop/publish';
+import { currencyList, publishRuleSet } from '../sop/publish';
 import { UsageGuard } from '../usage/guard';
 import { guardedR2Put } from '../usage/r2';
 
@@ -373,6 +373,7 @@ function ruleView(row: unknown) {
     ruleType: r.rule_type,
     definition,
     recommendedReply: r.recommended_reply,
+    currencies: currencyList(typeof r.currencies === 'string' ? r.currencies : null),
     status: r.status,
     needsReconfirm: r.needs_reconfirm === 1,
     createdBy: r.created_by_name ?? null,
@@ -678,6 +679,21 @@ sopRoutes.put('/rules/:id', requirePermission('sop.manage_rules'), async (c) => 
   ]);
   const rs = r.status === 'approved' ? await publishRuleSet(db, user.id) : null;
   return c.json({ ok: true, status, ruleSet: rs });
+});
+
+/** Which currencies a rule is checked in (empty = all). Its approval stays: only where it applies changes. */
+sopRoutes.put('/rules/:id/currencies', requirePermission('sop.manage_rules', 'sop.approve_rules'), async (c) => {
+  const user = mustUser(c.get('user'));
+  const db = c.env.DB;
+  const r = await getRule(db, c.req.param('id'));
+  const { currencies } = await body(c, z.object({ currencies: z.array(z.string().trim().min(2).max(10).regex(/^[A-Za-z]+$/)).max(10) }));
+  const list = currencyList(JSON.stringify(currencies));
+  await db.batch([
+    db.prepare(`UPDATE sop_rules SET currencies = ?2, updated_by = ?3, updated_at = ?4 WHERE id = ?1`).bind(r.id, list.length ? JSON.stringify(list) : null, user.id, nowIso()),
+    auditStatement(c, 'sop.rule_currencies', 'sop_rule', r.id, { ruleCode: r.rule_code, currencies: list }),
+  ]);
+  const rs = r.status === 'approved' ? await publishRuleSet(db, user.id) : null;
+  return c.json({ ok: true, currencies: list, ruleSet: rs });
 });
 
 sopRoutes.post('/rules/:id/approve', requirePermission('sop.approve_rules'), async (c) => {

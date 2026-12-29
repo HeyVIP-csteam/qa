@@ -114,6 +114,8 @@ return { now, DEMO_AGENTS, DATA, chat };
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 
+const demoRuleCurrencies = new Map<string, string[]>();
+
 export function installDemoApi() {
   const { now, DEMO_AGENTS, DATA, chat } = demoData();
   let signedIn = true;
@@ -134,6 +136,12 @@ export function installDemoApi() {
           { chatId: '-1003374544688', title: 'Team B PKR Monitoring Chat Review Report', topics: [] },
         ],
       });
+    if (path.startsWith('/sop/rules') && method === 'PUT' && path.endsWith('/currencies')) {
+      const id = path.split('/')[3]!;
+      const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { currencies?: string[] };
+      demoRuleCurrencies.set(id, (b.currencies ?? []).map((x) => x.toUpperCase()));
+      return json({ ok: true, currencies: demoRuleCurrencies.get(id) });
+    }
     // Sign out / in works in the preview (any password).
     if (path === '/auth/logout') {
       signedIn = false;
@@ -173,6 +181,17 @@ export function installDemoApi() {
         ],
       });
     if (path === '/people') return json({ people: [] });
+    if (path === '/sop/documents')
+      return json({ documents: [{ id: 'd1', code: 'F1', title: 'Live Chat SOP', category: null, updatedAt: '2026-12-20T02:00:00Z', activeVersionId: 'v1', activeVersionNo: 3, activeFileName: 'Live Chat SOP.xlsx', versionCount: 3, draftVersions: 0, approvedRules: 3, pendingRules: 0 }] });
+    if (path === '/sop/rules') {
+      const base = { versionId: 'v1', versionNo: 3, versionStatus: 'active', documentId: 'd1', documentCode: 'F1', documentTitle: 'Live Chat SOP', sopDefined: true, page: null, clauseId: null, definition: null, recommendedReply: null, status: 'approved', needsReconfirm: false, createdBy: null, approvedBy: null, approvedAt: null, updatedAt: '2026-12-20T02:00:00Z' };
+      const rows = [
+        { id: 'r1', ruleCode: 'SOP-F1-001', title: 'Send a greeting / welcome message', excerpt: 'Agents must send a greeting / welcome message to the player (in any reply, any language). It is a mistake only when the agent never greets the player.', section: 'Greeting and closing', category: 'sop_violation', severity: 'minor', ruleType: 'required_phrase' },
+        { id: 'r2', ruleCode: 'SOP-F1-002', title: 'Ask "anything else?" before closing', excerpt: 'Before closing, the agent must ask if the player needs anything else.', section: 'Greeting and closing', category: 'sop_violation', severity: 'minor', ruleType: 'required_phrase' },
+        { id: 'r3', ruleCode: 'SOP-F1-011', title: 'No rude language', excerpt: 'Agents must respect the customer and must never use rude language.', section: 'Communication', category: 'other', severity: 'critical', ruleType: 'forbidden_phrase' },
+      ];
+      return json({ rules: rows.map((r) => ({ ...base, ...r, currencies: demoRuleCurrencies.get(r.id) ?? [] })) });
+    }
     if (path === '/reports/options') return json({ rules: [], categories: [], currencies: ['INR', 'PKR'] });
     if (path === '/reports/reading') {
       const days = ['2026-12-20', '2026-12-19', '2026-12-18', '2026-12-17', '2026-12-16', '2026-12-15'];

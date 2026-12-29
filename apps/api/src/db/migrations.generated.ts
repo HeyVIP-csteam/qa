@@ -731,5 +731,11 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- When the bot asked for a withdrawal reason (ms): an unanswered question is removed after 30 minutes,\n-- which also clears Telegram's \"reply to\" bar.\nALTER TABLE finding_posts ADD COLUMN ask_at INTEGER;"
     ]
+  },
+  {
+    "name": "0091_rule_currency.sql",
+    "queries": [
+      "-- A rule can be checked in some currencies only (e.g. the greeting rule in PKR: INR sends the welcome in the workflow).\n-- NULL = every currency.\nALTER TABLE sop_rules ADD COLUMN currencies TEXT;"
+    ]
   }
 ];

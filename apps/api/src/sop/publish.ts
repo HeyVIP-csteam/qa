@@ -5,11 +5,22 @@ import { parseRuleDefinition, type ExecutableRule, type RuleType, type Severity 
  * approved general checks (Not Defined in SOP). Each publish is a new numbered snapshot, so every QA
  * result can say exactly which rules it was checked with. Nothing is written if nothing changed.
  */
+/** The stored list of currencies (JSON), cleaned; empty = every currency. */
+export function currencyList(json: string | null): string[] {
+  if (!json) return [];
+  try {
+    const v = JSON.parse(json) as unknown;
+    return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim().toUpperCase()))].sort() : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function publishRuleSet(db: D1Database, userId: string | null): Promise<{ version: number; ruleCount: number; changed: boolean }> {
   await retireOlderDuplicates(db);
   const { results } = await db
     .prepare(
-      `SELECT r.id, r.rule_code, r.title, r.sop_defined, r.category, r.default_severity, r.rule_type, r.definition_json, r.recommended_reply, r.created_at
+      `SELECT r.id, r.rule_code, r.title, r.sop_defined, r.category, r.default_severity, r.rule_type, r.definition_json, r.recommended_reply, r.currencies, r.created_at
          FROM sop_rules r
          LEFT JOIN sop_versions v ON v.id = r.version_id
          LEFT JOIN sop_documents d ON d.id = v.document_id
@@ -27,6 +38,7 @@ export async function publishRuleSet(db: D1Database, userId: string | null): Pro
       rule_type: RuleType;
       definition_json: string;
       recommended_reply: string | null;
+      currencies: string | null;
       created_at: string;
     }>();
 
@@ -55,6 +67,8 @@ export async function publishRuleSet(db: D1Database, userId: string | null): Pro
       ruleType: r.rule_type,
       definition: parsed.value,
       recommendedReply: r.recommended_reply,
+      // Only when set, so the rules of every currency stay exactly as they were.
+      ...(currencyList(r.currencies).length ? { currencies: currencyList(r.currencies) } : {}),
     });
   }
   rules.sort((a, b) => a.ruleCode.localeCompare(b.ruleCode));
@@ -88,7 +102,7 @@ async function queueRecheckOfChangedRules(db: D1Database, before: string | null,
   } catch {
     return;
   }
-  const sig = (r: ExecutableRule) => JSON.stringify([r.title, r.severity, r.category, r.ruleType, r.definition]);
+  const sig = (r: ExecutableRule) => JSON.stringify([r.title, r.severity, r.category, r.ruleType, r.definition, r.currencies ?? []]);
   const now = new Map(after.map((r) => [r.ruleCode, sig(r)]));
   const changed = old.filter((r) => now.get(r.ruleCode) !== sig(r)).map((r) => r.ruleCode);
   if (!changed.length) return;

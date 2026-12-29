@@ -9,6 +9,7 @@ import { fileTypeOf } from '../../lib/sop-extract';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
 import { categoryLabel } from '../monitoring/shared';
+import { Select } from '../../components/Select';
 import { RuleEditor } from './RuleEditor';
 import { STATUS_LABEL, STATUS_TONE, type Rule } from './types';
 import { uploadSopVersion } from './upload';
@@ -361,6 +362,25 @@ function NewSopModal({ docCount, onClose, onDone }: { docCount: number; onClose:
 function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; onOpen: (r: Rule) => void; onChanged: () => Promise<void>; onError: (e: string | null) => void }) {
   const { can } = useAuth();
   const [busy, setBusy] = useState<string | null>(null);
+  const [currencies, setCurrencies] = useState<string[]>(['INR', 'PKR']);
+  useEffect(() => {
+    api<{ currencies?: string[] }>('/reports/options')
+      .then((o) => o.currencies?.length && setCurrencies([...new Set([...o.currencies.map((x) => x.toUpperCase()), 'INR', 'PKR'])].sort()))
+      .catch(() => undefined);
+  }, []);
+  const canEdit = can('sop.manage_rules') || can('sop.approve_rules');
+  async function setCurrency(r: Rule, value: string) {
+    setBusy(r.id);
+    onError(null);
+    try {
+      await api(`/sop/rules/${r.id}/currencies`, { method: 'PUT', json: { currencies: value ? [value] : [] } });
+      await onChanged();
+    } catch (e) {
+      onError(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  }
   if (rules.length === 0)
     return <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">No SOP rules yet. Press “Upload SOP” and choose the Excel file.</p>;
   const groups = new Map<string, Rule[]>();
@@ -397,6 +417,7 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
               <col className="w-12" />
               <col />
               <col className="w-40" />
+              <col className="w-32" />
               <col className="w-28" />
               <col className="w-32" />
               <col className="w-44" />
@@ -406,6 +427,7 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
                 <th className="px-2 py-2 text-center font-medium">#</th>
                 <th className="px-4 py-2 font-medium">Rule</th>
                 <th className="px-4 py-2 font-medium">Check</th>
+                <th className="px-4 py-2 text-center font-medium">Currency</th>
                 <th className="px-4 py-2 text-center font-medium">Severity</th>
                 <th className="px-4 py-2 text-center font-medium">Status</th>
                 <th className="px-4 py-2 text-center font-medium">Actions</th>
@@ -423,6 +445,27 @@ function RulesByTopic({ rules, onOpen, onChanged, onError }: { rules: Rule[]; on
                   </td>
                   <td className="px-4 py-3">
                     <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{r.ruleType ? RULE_TYPE_LABELS[r.ruleType].label : '—'}</span>
+                  </td>
+                  <td className="px-3 py-3 text-center">
+                    {canEdit ? (
+                      <Select
+                        aria-label={`Currency for ${r.title}`}
+                        value={(r.currencies ?? []).length === 1 ? (r.currencies ?? [])[0] : (r.currencies ?? []).length ? (r.currencies ?? []).join(',') : ''}
+                        disabled={busy === r.id}
+                        onChange={(e) => void setCurrency(r, e.target.value)}
+                        className="h-8 w-full text-xs"
+                      >
+                        <option value="">All</option>
+                        {(r.currencies ?? []).length > 1 && <option value={(r.currencies ?? []).join(',')}>{(r.currencies ?? []).join(' + ')}</option>}
+                        {currencies.map((c) => (
+                          <option key={c} value={c}>
+                            {c} only
+                          </option>
+                        ))}
+                      </Select>
+                    ) : (
+                      <span className="text-xs font-medium text-slate-700">{(r.currencies ?? []).length ? `${(r.currencies ?? []).join(' + ')} only` : 'All'}</span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <SeverityPill severity={r.severity} />

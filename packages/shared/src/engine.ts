@@ -48,7 +48,10 @@ export function evaluateChat(rules: readonly ExecutableRule[], messages: readonl
   if (isBotOnlyChat(messages))
     return { status: 'pass', score: 100, findings: [], botOnly: true, explanation: 'Workflow / bot only: no agent replied, so no agent rules were checked. Not counted in agent statistics.' };
   const findings: EngineFinding[] = [];
+  const cur = (ctx.workspace ?? '').toUpperCase();
   for (const rule of rules) {
+    // A rule for some currencies only is not checked in a chat of another currency.
+    if (rule.currencies?.length && !rule.currencies.some((c) => c.toUpperCase() === cur)) continue;
     let hits;
     try {
       hits = evaluateRule(rule, messages, ctx);

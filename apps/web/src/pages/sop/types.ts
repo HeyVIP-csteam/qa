@@ -22,6 +22,8 @@ export interface Rule {
   ruleType: RuleType | null;
   definition: Record<string, unknown> | null;
   recommendedReply: string | null;
+  /** Checked only in these currencies; empty = every currency. */
+  currencies: string[];
   status: RuleStatus;
   needsReconfirm: boolean;
   createdBy: string | null;
