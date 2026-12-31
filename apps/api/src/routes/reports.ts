@@ -763,7 +763,8 @@ async function readingCheck(env: AppEnv['Bindings'], user: AuthUser, q: Q, backg
   // Days before the QA system first read a chat were never meant to be read: not counted as missing.
   const started = (
     await db
-      .prepare(`SELECT MIN(conversation_date) AS d FROM chat_sessions WHERE source = 'icx' AND workspace IN (SELECT value FROM json_each(?1))`)
+      // In date order (index), stopping at the first: a MIN() over the whole table grows with every chat.
+      .prepare(`SELECT conversation_date AS d FROM chat_sessions INDEXED BY idx_chat_sessions_date_agent WHERE source = 'icx' AND workspace IN (SELECT value FROM json_each(?1)) ORDER BY conversation_date LIMIT 1`)
       .bind(JSON.stringify(keys))
       .first<{ d: string | null }>()
   )?.d;

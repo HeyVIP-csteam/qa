@@ -74,7 +74,7 @@ const MESSAGES: Record<string, string> = {
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     const text = MESSAGES[e.code] ?? `${e.code} (${e.status})`;
-    return ['DATABASE_UPDATE_FAILED', 'MEDIA_UNREADABLE', 'MEDIA_READ_FAILED', 'AI_REVIEW_FAILED', 'TELEGRAM_TOKEN_INVALID', 'TELEGRAM_FAILED', 'GOOGLE_KEY_INVALID'].includes(e.code) && typeof e.detail === 'string' ? `${text} (${e.detail})` : text;
+    return ['INTERNAL_ERROR', 'DATABASE_UPDATE_FAILED', 'MEDIA_UNREADABLE', 'MEDIA_READ_FAILED', 'AI_REVIEW_FAILED', 'TELEGRAM_TOKEN_INVALID', 'TELEGRAM_FAILED', 'GOOGLE_KEY_INVALID'].includes(e.code) && typeof e.detail === 'string' ? `${text} (${e.detail})` : text;
   }
   return e instanceof Error ? e.message : String(e);
 }

@@ -160,5 +160,7 @@ app.onError((err, c) => {
   }
   if (err.name === 'ZodError') return c.json({ error: 'VALIDATION_FAILED' }, 422);
   console.error(JSON.stringify({ requestId: c.get('requestId'), error: err.message, stack: err.stack }));
-  return c.json({ error: 'INTERNAL_ERROR', requestId: c.get('requestId') }, 500);
+  // The Owner sees the reason, so a problem can be told and fixed without the server logs.
+  const u = c.get('user') as { role?: string } | undefined;
+  return c.json({ error: 'INTERNAL_ERROR', requestId: c.get('requestId'), ...(u?.role === 'super_admin' ? { detail: String(err.message).slice(0, 300) } : {}) }, 500);
 });
