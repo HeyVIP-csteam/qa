@@ -185,7 +185,7 @@ const L = {
     share: 'Share',
     bySeverity: 'By severity',
     agents: 'Agents',
-    agentsIntro: "Each agent's confirmed mistakes, also per 100 chats so busy and quiet agents compare fairly.",
+    agentsIntro: "Each agent's confirmed mistakes, rejected findings and findings still to review.",
     agentsHint: 'Click an agent to see all of their findings.',
     agentSearch: 'Search agent or team',
     agent: 'Agent',
@@ -293,7 +293,7 @@ const L = {
     share: '占比',
     bySeverity: '按严重程度',
     agents: '客服',
-    agentsIntro: '每位客服的确认错误数，也换算成每 100 个 chat，忙和不忙的客服可以公平比较。',
+    agentsIntro: '每位客服的确认错误、驳回和待审核的数量。',
     agentsHint: '点击客服可看他的所有记录。',
     agentSearch: '搜索客服或团队',
     agent: '客服',
@@ -723,13 +723,12 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
             { t: typeText(a.agentId), v: typeText(a.agentId) },
             { t: fmt(a.chats), v: a.chats },
             { t: fmt(a.conf), v: a.conf },
-            { t: p.toFixed(2), v: p },
             { t: fmt(a.rej), v: a.rej },
             { t: fmt(a.pend), v: a.pend },
           ] as Cell[],
         };
       })
-      .sort((x, y) => y.p - x.p || (y.cells[4]!.v as number) - (x.cells[4]!.v as number));
+      .sort((x, y) => (y.cells[4]!.v as number) - (x.cells[4]!.v as number) || y.p - x.p);
     sections.push({
       id: 'agents',
       title: w.agents,
@@ -748,8 +747,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
             { label: w.team },
             { label: w.teamType },
             { label: w.chats, right: true },
-            { label: w.mistakes, right: true },
-            { label: w.per100Short, right: true },
+            { label: w.confirmed, right: true },
             { label: w.rejected, right: true },
             { label: w.pending, right: true },
           ],
