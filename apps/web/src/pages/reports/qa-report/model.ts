@@ -131,10 +131,22 @@ const L = {
     pending: 'Pending review',
     pendingExplain: 'Findings of this period that nobody has confirmed or rejected yet. They count once confirmed.',
     pendingNote: 'Waiting for a reviewer',
+    totalFound: 'Total found',
+    foundExplain: 'Everything found in the period: confirmed + rejected + pending review (found by the system or added by hand).',
+    inChats: (n: string) => `in ${n} chats checked`,
+    reviewedLabel: 'Reviewed',
+    reviewedExplain: 'Confirmed + rejected.',
+    progress: (v: string) => `Review progress ${v}`,
+    confirmedLabel: 'Confirmed mistakes',
+    sevLine: (c: string, m: string, n: string) => `Critical ${c} · Major ${m} · Minor ${n}`,
+    accuracy: (v: string) => `Accuracy ${v} (confirmed ÷ reviewed)`,
+    ofFound: (v: string) => `${v} of found`,
+    per100Card: 'Mistakes / 100 chats',
+    per100Note: (m: string, c: string) => `${m} in ${c} chats`,
     passRate: 'Pass rate',
     passExplain: 'Chats with no confirmed mistake ÷ chats checked.',
     affected: (n: string) => `${n} chats with a mistake`,
-    f1: (c: string, m: string, p: string, r: string, w: string) => `${c} chats checked, ${m} confirmed mistakes (${p} per 100 chats); ${r} findings rejected, ${w} still to review.`,
+    f1: (c: string, m: string, p: string, r: string, w: string, t: string) => `${t} found in ${c} chats checked: ${m} confirmed mistakes (${p} per 100 chats), ${r} rejected, ${w} pending review.`,
     fPass: (v: string) => `Pass rate ${v}.`,
     fRule: (r: string, n: number) => `Most common mistake: ${r} (${n}).`,
     fAgent: (a: string, n: number) => `Most mistakes: ${a} (${n}).`,
@@ -227,10 +239,22 @@ const L = {
     pending: '待审核',
     pendingExplain: '本期还没人确认或驳回的记录，确认后才计算。',
     pendingNote: '等待审核',
+    totalFound: '找到的总数',
+    foundExplain: '本期找到的全部：已确认 + 已驳回 + 待审核（系统找到的或人手加的）。',
+    inChats: (n: string) => `检查了 ${n} 个 chat`,
+    reviewedLabel: '已审核',
+    reviewedExplain: '已确认 + 已驳回。',
+    progress: (v: string) => `审核进度 ${v}`,
+    confirmedLabel: '确认的错误',
+    sevLine: (c: string, m: string, n: string) => `Critical ${c} · Major ${m} · Minor ${n}`,
+    accuracy: (v: string) => `准确率 ${v}（确认 ÷ 已审核）`,
+    ofFound: (v: string) => `占找到的 ${v}`,
+    per100Card: '每 100 个 chat 的错误',
+    per100Note: (m: string, c: string) => `${c} 个 chat 中 ${m} 个`,
     passRate: '通过率',
     passExplain: '没有确认错误的 chat ÷ 检查的 chat。',
     affected: (n: string) => `${n} 个 chat 有错误`,
-    f1: (c: string, m: string, p: string, r: string, w: string) => `检查 ${c} 个 chat，确认错误 ${m} 个（每 100 个 chat ${p} 个）；驳回 ${r} 个，待审核 ${w} 个。`,
+    f1: (c: string, m: string, p: string, r: string, w: string, t: string) => `检查 ${c} 个 chat，找到 ${t} 个：确认错误 ${m} 个（每 100 个 chat ${p} 个），驳回 ${r} 个，待审核 ${w} 个。`,
     fPass: (v: string) => `通过率 ${v}。`,
     fRule: (r: string, n: number) => `最常见的错误：${r}（${n} 个）。`,
     fAgent: (a: string, n: number) => `错误最多：${a}（${n} 个）。`,
@@ -371,30 +395,32 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
   const pPass = pChats ? 1 - pAff / pChats : 0;
   const pPer100 = pChats ? (pConf / pChats) * 100 : 0;
 
+  const found = conf.length + rej.length + pend;
+  const rev = conf.length + rej.length;
+  const sevN = (x: string) => fmt(conf.filter((f) => f.severity === x).length);
+  const pctOf = (a: number, b: number) => (b ? pct(a / b) : '—');
+  // The same six numbers, names and order as "QA overview" in the system.
   const summary = [
-    { label: w.chatsChecked, value: fmt(nChats), deltas: [delta(nChats, pChats, false, label, w.noPrior)], jump: o.sections.includes('trend') ? 'trend' : undefined, explain: w.chatsExplain },
+    { label: w.totalFound, value: fmt(found), deltas: [], note: w.inChats(fmt(nChats)), jump: o.sections.includes('trend') ? 'trend' : undefined, explain: w.foundExplain },
+    { label: w.pending, value: fmt(pend), deltas: [], note: w.ofFound(pctOf(pend, found)), explain: w.pendingExplain },
+    { label: w.reviewedLabel, value: fmt(rev), deltas: [], note: w.progress(pctOf(rev, found)), jump: o.sections.includes('log') ? 'log' : undefined, explain: w.reviewedExplain },
     {
-      label: w.mistakes,
+      label: w.confirmedLabel,
       value: fmt(conf.length),
       deltas: [delta(conf.length, pConf, true, label, w.noPrior)],
-      note: w.per100(per100.toFixed(1)),
+      note: w.sevLine(sevN('critical'), sevN('major'), sevN('minor')),
       jump: o.sections.includes('rules') ? 'rules' : undefined,
       explain: w.mistakesExplain,
     },
-    { label: `${w.mistakes} · ${w.per100Short}`, value: per100.toFixed(2), deltas: pChats ? [delta(per100, pPer100, true, label, w.noPrior)] : [delta(0, 0, true, label, w.noPrior)], explain: w.per100('…') },
-    { label: w.rejected, value: fmt(rej.length), deltas: [], note: w.rejectedNote, jump: o.sections.includes('log') ? 'log' : undefined, explain: w.rejectedExplain },
-    { label: w.pending, value: fmt(pend), deltas: [], note: w.pendingNote, explain: w.pendingExplain },
+    { label: w.rejected, value: fmt(rej.length), deltas: [], note: w.accuracy(pctOf(conf.length, rev)), jump: o.sections.includes('log') ? 'log' : undefined, explain: w.rejectedExplain },
     {
-      label: w.passRate,
-      value: nChats ? pct(pass) : '—',
-      deltas: pChats && nChats ? [delta(pass, pPass, false, label, w.noPrior, true)] : [delta(0, 0, false, label, w.noPrior)],
-      note: w.affected(fmt(affected)),
-      explain: w.passExplain,
+      label: w.per100Card,
+      value: nChats ? per100.toFixed(2) : '—',
+      deltas: pChats ? [delta(per100, pPer100, true, label, w.noPrior)] : [delta(0, 0, true, label, w.noPrior)],
+      note: w.per100Note(fmt(conf.length), fmt(nChats)),
+      explain: lang === 'zh' ? '确认错误 ÷ 检查的 chat × 100。' : 'Confirmed mistakes ÷ chats checked × 100.',
     },
   ];
-  // The "per 100" card explains itself in the glossary; keep its tooltip short.
-  summary[2]!.explain = lang === 'zh' ? '确认错误 ÷ 检查的 chat × 100。' : 'Confirmed mistakes ÷ chats checked × 100.';
-
   // Per rule / per agent counts.
   const byRule = new Map<string, { title: string; code: string; sev: string; n: number }>();
   for (const f of conf) {
@@ -425,7 +451,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
   for (const p of d.pending) if (inTeam(p.agentId)) ag(p.agentId, p.teamId).pend += p.n;
   const top = [...perAgent.values()].sort((a, b) => b.conf - a.conf)[0];
 
-  const findings: string[] = [w.f1(fmt(nChats), fmt(conf.length), per100.toFixed(1), fmt(rej.length), fmt(pend))];
+  const findings: string[] = [w.f1(fmt(nChats), fmt(conf.length), per100.toFixed(1), fmt(rej.length), fmt(pend), fmt(conf.length + rej.length + pend))];
   if (nChats) findings.push(w.fPass(pct(pass)));
   if (rules[0]) findings.push(w.fRule(rules[0].title, rules[0].n));
   else findings.push(w.fNoMistake);

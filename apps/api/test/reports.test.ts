@@ -175,6 +175,40 @@ describe('QA reports', () => {
     expect((await req(viewer.cookie, `/api/reports/qa-report?${R}`)).status).toBe(403);
   });
 
+  it('QA overview: found = confirmed + rejected + pending, the same in every group, and each number lists its findings', async () => {
+    const m = await loginAs('qa_manager');
+    const o = (await (await req(m.cookie, `/api/reports/overview?${R}`)).json()) as {
+      totals: { chats: number; found: number; pending: number; confirmed: number; rejected: number; critical: number; major: number; minor: number };
+      days: { date: string; found: number }[];
+      groups: Record<string, { key: string; name: string; found: number; pending: number; confirmed: number; rejected: number; chats?: number }[]>;
+    };
+    const t = o.totals;
+    const all = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id WHERE s.conversation_date BETWEEN '2026-10-01' AND '2026-10-31'`).first<{ n: number }>())!.n;
+    expect(t.found).toBe(all);
+    expect(t.confirmed + t.rejected + t.pending).toBe(t.found);
+    expect(t.confirmed).toBe(1); // the earlier test confirmed one, and one was confirmed then rejected
+    expect(t.rejected).toBe(1);
+    expect(t.critical + t.major + t.minor).toBe(t.confirmed);
+    expect(t.chats).toBeGreaterThan(0);
+    expect(o.days).toHaveLength(31);
+    for (const g of ['agent', 'team', 'rule', 'category', 'brand']) expect(o.groups[g]!.reduce((a, r) => a + r.found, 0)).toBe(t.found);
+    expect(o.groups.rule!.some((r) => /^Title SOP-R-/.test(r.name))).toBe(true);
+    const rpa = o.groups.agent!.find((r) => r.key === 'agent-rpa')!;
+    expect(rpa.chats).toBe(3);
+    // The findings behind a number.
+    const list = async (qs: string) => ((await (await req(m.cookie, `/api/reports/overview/findings?${R}&${qs}`)).json()) as { rows: { status: string; title: string }[] }).rows;
+    expect(await list('status=confirmed')).toHaveLength(1);
+    expect((await list('status=rejected'))[0]!.status).toBe('rejected');
+    expect(await list('status=pending')).toHaveLength(t.pending);
+    expect(await list('status=found&group=agent&key=agent-rpa')).toHaveLength(rpa.found);
+    // Team filter: no agent is Internal here.
+    const internal = (await (await req(m.cookie, `/api/reports/overview?${R}&team=internal`)).json()) as { totals: { found: number } };
+    expect(internal.totals.found).toBe((await env.DB.prepare(`SELECT COUNT(*) AS n FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id WHERE s.conversation_date BETWEEN '2026-10-01' AND '2026-10-31' AND a.agent_type = 'internal'`).first<{ n: number }>())!.n);
+    const viewer = await loginAs('viewer');
+    expect((await req(viewer.cookie, `/api/reports/overview?${R}`)).status).toBe(403);
+    expect((await req(m.cookie, `/api/reports/overview?from=2026-10-31&to=2026-10-01`)).status).toBe(422);
+  });
+
   it('Reading check by agent: chats each agent had on one day', async () => {
     await env.DB.batch([
       await insertSessionStatement({ id: 'ra-1', externalId: 'RA-1', agentId: 'agent-rpa', source: 'icx' }),

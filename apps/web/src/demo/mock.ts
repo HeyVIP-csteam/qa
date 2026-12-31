@@ -116,6 +116,88 @@ const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { sta
 
 const demoRuleCurrencies = new Map<string, string[]>();
 
+/** Sample QA overview: findings with a review status, grouped every way the page shows. */
+function demoOverviewSet(ps: URLSearchParams) {
+  const ws = ps.get('workspace');
+  const team = ps.get('team');
+  const from = ps.get('from') ?? '2026-12-01';
+  const to = ps.get('to') ?? '2026-12-31';
+  const agents = [
+    ['Daemon Kane', 'India', 'INR', 'outsource'], ['Deepak Yadav', 'India', 'INR', 'outsource'], ['Darsh Singh', 'India', 'INR', 'outsource'], ['Joan Costa', 'India', 'INR', 'outsource'],
+    ['Sivaraj Krishna Kumar', 'BV INR', 'INR', 'internal'], ['Amareswarapu Maniratnam', 'BV INR', 'INR', 'internal'], ['Manoharan Akilan', 'BV INR', 'INR', 'internal'],
+    ['Faris Khan', 'CX&MP&BJ', 'PKR', 'internal'], ['Abdullah Shafique', 'CX&MP&BJ', 'PKR', 'outsource'], ['Ayesha', 'Mon AI (PKR)', 'PKR', 'internal'], ['Usman Tariq', 'SBJ&KV&SB&HB', 'PKR', 'outsource'],
+  ].map(([name, teamName, cur, type], i) => ({ id: `ag${i}`, name: name!, team: teamName!, cur: cur!, type: type!, chats: 300 + ((i * 377) % 1400) }))
+    .filter((a) => (!ws || a.cur === ws) && (!team || a.type === team));
+  const rules = [
+    ['SOP-F1-008', 'Later replies within 3 minutes', 'minor', 'Response time'], ['SOP-F1-007', 'First reply within 2 minutes', 'minor', 'Response time'],
+    ['SOP-F1-020', 'Do not close the chat too early', 'minor', 'SOP violation'], ['SOP-F1-021', "Share only the chat's own brand", 'major', 'Wrong information'],
+    ['SOP-F2-001', 'Warnings in order: first, second, third, then close', 'major', 'SOP violation'], ['SOP-F1-011', 'No rude language', 'critical', 'Rude / unprofessional'],
+    ['MANUAL-WRONG-INFORMATION', 'Wrong Information (added by hand)', 'major', 'Wrong information'],
+  ];
+  const brand = (cur: string, i: number) => (cur === 'INR' ? ['Crickex India', 'Betjili India', 'Betvisa India', 'Mostplay India'][i % 4]! : ['Crickex Pakistan', 'Superbaji Pakistan', 'Darazplay Pakistan', 'KV8 Pakistan', 'JeetWin Pakistan'][i % 5]!);
+  const days: string[] = [];
+  for (let d = new Date(`${from}T00:00:00Z`); iso10(d) <= to; d = new Date(d.getTime() + 86_400_000)) days.push(iso10(d));
+  const findings = agents.flatMap((a, ai) =>
+    Array.from({ length: Math.round(a.chats / (25 + (ai % 4) * 12)) }, (_, k) => {
+      const r = rules[(ai * 3 + k * 5) % rules.length]!;
+      const n = (ai * 31 + k * 17) % 100;
+      const day = days[(k * 7 + ai) % days.length]!;
+      const recent = day >= days[Math.max(0, days.length - 4)]!;
+      const status = recent && n < 70 ? 'pending' : n < 38 ? 'confirmed' : n < 82 ? 'rejected' : 'pending';
+      return { id: `of-${ai}-${k}`, date: day, agent: a.name, agentId: a.id, team: a.team, brand: brand(a.cur, k), ruleCode: r[0]!, title: r[1]!, severity: r[2]!, category: r[3]!, status: status as 'pending' | 'confirmed' | 'rejected', reason: `Sample: ${r[1]!.toLowerCase()} (message #${(k % 30) + 3}).`, reviewer: status === 'pending' ? null : ws === 'PKR' ? 'PKR Monitoring' : 'INR CS Monitoring', chatId: `c${ai}${k}` };
+    }),
+  );
+  return { agents, findings, days, from, to };
+}
+const iso10 = (d: Date) => d.toISOString().slice(0, 10);
+function demoCounts(list: { status: string; severity: string }[], chats?: number) {
+  const c = { found: list.length, pending: 0, confirmed: 0, rejected: 0, critical: 0, major: 0, minor: 0, ...(chats !== undefined ? { chats } : {}) };
+  for (const f of list) {
+    c[f.status as 'pending']++;
+    if (f.status === 'confirmed' && (f.severity === 'critical' || f.severity === 'major' || f.severity === 'minor')) c[f.severity]++;
+  }
+  return c;
+}
+function demoOverview(ps: URLSearchParams) {
+  const { agents, findings, days, from, to } = demoOverviewSet(ps);
+  const chats = agents.reduce((s, a) => s + a.chats, 0);
+  const by = <K extends string>(key: (f: (typeof findings)[number]) => K) => {
+    const m = new Map<K, typeof findings>();
+    for (const f of findings) m.set(key(f), [...(m.get(key(f)) ?? []), f]);
+    return m;
+  };
+  const len = days.length;
+  const prevTo = iso10(new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000));
+  const prevFrom = iso10(new Date(Date.parse(`${prevTo}T00:00:00Z`) - (len - 1) * 86_400_000));
+  const totals = demoCounts(findings, chats);
+  return {
+    range: { from, to },
+    prev: { from: prevFrom, to: prevTo },
+    totals,
+    prevTotals: { ...totals, found: Math.round(totals.found * 1.12), pending: Math.round(totals.pending * 0.6), confirmed: Math.round(totals.confirmed * 1.18), rejected: Math.round(totals.rejected * 1.05), chats: Math.round(chats * 0.97) },
+    days: days.map((d, i) => ({ date: d, ...demoCounts(findings.filter((f) => f.date === d), Math.round(chats / days.length) + ((i * 37) % 60) - 30) })),
+    groups: {
+      agent: agents.map((a) => ({ key: a.id, name: a.name, sub: `${a.team} · ${a.cur} · ${a.type === 'internal' ? 'Internal' : 'Outsource'}`, ...demoCounts(findings.filter((f) => f.agentId === a.id), a.chats) })),
+      team: [...new Set(agents.map((a) => a.team))].map((tn) => ({ key: tn, name: tn, sub: agents.find((a) => a.team === tn)!.cur, ...demoCounts(findings.filter((f) => f.team === tn), agents.filter((a) => a.team === tn).reduce((s, a) => s + a.chats, 0)) })),
+      rule: [...by((f) => f.ruleCode)].map(([k, l]) => ({ key: k, name: l[0]!.title, sub: k, ...demoCounts(l) })),
+      category: [...by((f) => f.category)].map(([k, l]) => ({ key: k, name: k, ...demoCounts(l) })),
+      brand: [...by((f) => f.brand)].map(([k, l]) => ({ key: k, name: k, ...demoCounts(l) })),
+      severity: (['critical', 'major', 'minor'] as const).map((s) => ({ key: s, name: s[0]!.toUpperCase() + s.slice(1), ...demoCounts(findings.filter((f) => f.severity === s)) })),
+    },
+  };
+}
+function demoOverviewFindings(ps: URLSearchParams) {
+  const { findings } = demoOverviewSet(ps);
+  const status = ps.get('status') ?? 'found';
+  const group = ps.get('group');
+  const key = ps.get('key');
+  return findings
+    .filter((f) => (status === 'found' ? true : ['critical', 'major', 'minor'].includes(status) ? f.status === 'confirmed' && f.severity === status : f.status === status))
+    .filter((f) => !group || (group === 'day' ? f.date : group === 'agent' ? f.agentId : group === 'team' ? f.team : group === 'rule' ? f.ruleCode : group === 'category' ? f.category : group === 'brand' ? f.brand : f.severity) === key)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 300);
+}
+
 /** Sample QA mistake report data (sizes like a real month). */
 function demoQaReport(workspace: string | null) {
   const names = ['Darsh', 'Ayush', 'Faris Khan', 'Lavanya', 'Rohan Sharma', 'Gautam Sharma', 'Sana Ali', 'Usman Tariq', 'Priya Nair', 'Hamza Iqbal', 'Neha Gupta', 'Bilal Ahmed'];
@@ -208,6 +290,8 @@ export function installDemoApi() {
       });
     if (path === '/people') return json({ people: [] });
     if (path === '/reports/qa-report') return json(demoQaReport(url.searchParams.get('workspace')));
+    if (path === '/reports/overview') return json(demoOverview(url.searchParams));
+    if (path === '/reports/overview/findings') return json({ rows: demoOverviewFindings(url.searchParams) });
     if (path === '/sop/documents')
       return json({ documents: [{ id: 'd1', code: 'F1', title: 'Live Chat SOP', category: null, updatedAt: '2026-12-20T02:00:00Z', activeVersionId: 'v1', activeVersionNo: 3, activeFileName: 'Live Chat SOP.xlsx', versionCount: 3, draftVersions: 0, approvedRules: 3, pendingRules: 0 }] });
     if (path === '/sop/rules') {

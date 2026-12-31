@@ -201,6 +201,15 @@ export function Reports() {
         <div className="px-2 pb-2 text-xs font-semibold text-slate-500">Reports</div>
         {can('chats.view') && (
           <Link
+            to="/reports/overview"
+            className="block w-full rounded-lg border border-brand-500 bg-brand-600 px-3 py-2 text-left text-white transition-colors hover:bg-brand-700"
+          >
+            <div className="text-sm font-medium">QA overview</div>
+            <div className="text-xs text-white/80">Found, pending, reviewed, confirmed and rejected, by agent, team, rule and brand</div>
+          </Link>
+        )}
+        {can('chats.view') && (
+          <Link
             to="/reports/qa-report"
             className="block w-full rounded-lg border border-slate-200 bg-slate-900 px-3 py-2 text-left text-white transition-colors hover:bg-slate-800"
           >
