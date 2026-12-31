@@ -737,5 +737,13 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "queries": [
       "-- A rule can be checked in some currencies only (e.g. the greeting rule in PKR: INR sends the welcome in the workflow).\n-- NULL = every currency.\nALTER TABLE sop_rules ADD COLUMN currencies TEXT;"
     ]
+  },
+  {
+    "name": "0092_agent_team_by_hand.sql",
+    "queries": [
+      "-- An agent moved to a team by hand stays there: \"Sync teams from ICX\" no longer moves them\n-- (an agent in teams of both currencies, e.g. \"Mon AI\" in INR and PKR, was put by name order).\nALTER TABLE agents ADD COLUMN team_by_hand INTEGER NOT NULL DEFAULT 0",
+      "-- Every ICX team an agent is in (refreshed by \"Sync teams from ICX\"): an agent in teams of INR and PKR\n-- shows both currencies and is found under either.\nCREATE TABLE IF NOT EXISTS agent_icx_teams (\n  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,\n  team_id  TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,\n  PRIMARY KEY (agent_id, team_id)\n)",
+      "CREATE INDEX IF NOT EXISTS idx_agent_icx_teams_team ON agent_icx_teams (team_id)"
+    ]
   }
 ];

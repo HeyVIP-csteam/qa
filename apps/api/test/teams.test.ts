@@ -99,6 +99,27 @@ describe('Sync teams from ICX', () => {
     // A second sync changes nothing.
     const again = await syncTeams({ ...env, PASSWORD_PEPPER: PEPPER }, { fetch: fakeIcx().fetch });
     expect(again.result).toMatchObject({ teamsCreated: 0, agentsAdded: 0, agentsAssigned: 0, agentsRenamed: 0 });
+
+    // Every ICX team of an agent is kept: in teams of two currencies, the agent shows both and is found under either.
+    const multi = await env.DB.prepare(`SELECT agent_id AS id, MIN(team_id) AS t1, MAX(team_id) AS t2 FROM agent_icx_teams GROUP BY agent_id HAVING COUNT(*) > 1`).first<{ id: string; t1: string; t2: string }>();
+    expect(multi).toBeTruthy();
+    const other = (await env.DB.prepare(`SELECT CASE WHEN team_id = ?2 THEN ?3 ELSE ?2 END AS t FROM agents WHERE id = ?1`).bind(multi!.id, multi!.t1, multi!.t2).first<{ t: string }>())!.t;
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE teams SET workspace = 'INR' WHERE icx_team_id IS NOT NULL`),
+      env.DB.prepare(`UPDATE teams SET workspace = 'PKR' WHERE id = ?1`).bind(other),
+    ]);
+    const boss = await loginAs('super_admin');
+    const both = (await (await req(boss.cookie, '/api/agents?workspace=PKR')).json()) as { agents: { id: string; currencies: string }[] };
+    expect(both.agents.find((a) => a.id === multi!.id)?.currencies).toBe('INR + PKR');
+    const inr = (await (await req(boss.cookie, '/api/agents?workspace=INR')).json()) as { agents: { id: string }[] };
+    expect(inr.agents.some((a) => a.id === multi!.id)).toBe(true);
+
+    // Moved to another team by hand: the next sync keeps that team.
+    const admin = await loginAs('super_admin');
+    const pyt = (await env.DB.prepare(`SELECT id FROM teams WHERE name = 'PYT'`).first<{ id: string }>())!.id;
+    expect((await req(admin.cookie, '/api/agents/A', { method: 'PATCH', json: { teamId: pyt } })).status).toBe(200);
+    await env.DB.batch((await syncTeams({ ...env, PASSWORD_PEPPER: PEPPER }, { fetch: fakeIcx().fetch })).statements);
+    expect(await env.DB.prepare(`SELECT t.name FROM agents a JOIN teams t ON t.id = a.team_id WHERE a.id = 'A'`).first()).toEqual({ name: 'PYT' });
   });
 
   it('deletes a team (agents keep no team) and an agent without chats only', async () => {

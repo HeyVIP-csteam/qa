@@ -22,6 +22,8 @@ interface Agent {
   supervisorName: string | null;
   status: 'active' | 'inactive';
   workspace?: string | null;
+  /** Every currency of the agent's ICX teams ("INR + PKR"). */
+  currencies?: string | null;
   /** From ICX Genie (refreshed every 15 minutes). */
   online?: number | null;
   lastActive?: string | null;
@@ -372,7 +374,7 @@ export function Agents() {
                       'Agent'
                     )}
                   </td>
-                  <td className="px-4 py-2.5">{a.workspace ?? '—'}</td>
+                  <td className="px-4 py-2.5">{a.currencies || a.workspace || '—'}</td>
                   <td className="px-4 py-2.5">{a.teamName ?? '—'}</td>
                   <td className="px-4 py-2">
                     {a.kind === 'bot' ? (

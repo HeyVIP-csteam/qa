@@ -122,8 +122,8 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
 
   // Agents by their ICX ID; team members who are not agents yet are added.
   const { results: agents } = await db
-    .prepare(`SELECT id, agent_code AS code, name, team_id AS teamId, email FROM agents`)
-    .all<{ id: string; code: string; name: string; teamId: string | null; email: string | null }>();
+    .prepare(`SELECT id, agent_code AS code, name, team_id AS teamId, email, team_by_hand AS byHand FROM agents`)
+    .all<{ id: string; code: string; name: string; teamId: string | null; email: string | null; byHand: number }>();
   const agentByCode = new Map(agents.map((a) => [a.code, a]));
   const teamsOfAgent = new Map<string, { icxTeamId: string; name: string; email: string }[]>();
   for (const { team } of read) {
@@ -159,7 +159,8 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
       const chats = new Map(counts.map((r) => [r.t, r.n]));
       pick = [...list].sort((a, b) => (chats.get(b.icxTeamId) ?? 0) - (chats.get(a.icxTeamId) ?? 0) || (teamNameOf.get(a.icxTeamId) ?? '').localeCompare(teamNameOf.get(b.icxTeamId) ?? ''))[0]!;
     }
-    const teamId = teamIdOf.get(pick.icxTeamId)!;
+    // Moved to a team by hand in the QA system: that choice stays.
+    const teamId = agent.byHand && agent.teamId ? agent.teamId : teamIdOf.get(pick.icxTeamId)!;
     const name = (pick.name || agent.name).slice(0, 100);
     if (teamId !== agent.teamId) result.agentsAssigned++;
     if (name !== agent.name) result.agentsRenamed++;
@@ -175,6 +176,16 @@ export async function syncTeams(env: Env, opts: { fetch?: FetchFn } = {}): Promi
       statements.push(db.prepare(`UPDATE agents SET team_id = ?2, name = ?3, email = ?4, updated_at = ?5 WHERE id = ?1`).bind(agent.id, teamId, name, email, now));
     }
 
+  }
+
+  // Every ICX team of every agent (all currencies), for the Agents page.
+  if (read.length && result.workspaces.every((w) => w.ok)) {
+    statements.push(db.prepare(`DELETE FROM agent_icx_teams`));
+    for (const [code, list] of teamsOfAgent)
+      for (const x of list) {
+        const tid = teamIdOf.get(x.icxTeamId);
+        if (tid) statements.push(db.prepare(`INSERT OR IGNORE INTO agent_icx_teams (agent_id, team_id) SELECT id, ?2 FROM agents WHERE agent_code = ?1`).bind(code.slice(0, 64), tid));
+      }
   }
 
   // Results stay with the team the agent was in at the time. Only results that had no team yet

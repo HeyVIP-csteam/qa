@@ -163,10 +163,12 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
   };
   if (!scope.all) add('a.team_id = ?', scope.teamId ?? '');
   const cur = currencyScope(user);
-  if (cur) add('t.workspace IN (SELECT value FROM json_each(?))', JSON.stringify(cur));
+  // An agent's currencies: their team's, and those of every other ICX team they are in.
+  const curOf = `(SELECT x.workspace FROM teams x WHERE x.id = a.team_id UNION SELECT x.workspace FROM agent_icx_teams m JOIN teams x ON x.id = m.team_id WHERE m.agent_id = a.id)`;
+  if (cur) add(`EXISTS (SELECT 1 FROM ${curOf} c WHERE c.workspace IN (SELECT value FROM json_each(?)))`, JSON.stringify(cur));
   if (q.teamId) add('a.team_id = ?', q.teamId);
   if (q.status) add('a.status = ?', q.status);
-  if (q.workspace) add('t.workspace = ?', q.workspace);
+  if (q.workspace) add(`EXISTS (SELECT 1 FROM ${curOf} c WHERE c.workspace = ?)`, q.workspace);
   if (q.kind) add('a.kind = ?', q.kind);
   if (q.q) {
     args.push(`%${q.q}%`);
@@ -175,6 +177,7 @@ orgRoutes.get('/agents', requirePermission(...READERS), async (c) => {
 
   const { results } = await c.env.DB.prepare(
     `SELECT a.id, a.agent_code AS agentCode, a.name, a.real_name AS realName, a.agent_type AS agentType, a.email, a.kind, a.team_id AS teamId, t.name AS teamName, t.workspace,
+            (SELECT group_concat(workspace, ' + ') FROM (SELECT c.workspace FROM ${curOf} c WHERE c.workspace IS NOT NULL ORDER BY c.workspace)) AS currencies,
             a.icx_online AS online, a.icx_last_active AS lastActive,
             a.supervisor_user_id AS supervisorUserId, s.name AS supervisorName, a.status
        FROM agents a
@@ -237,7 +240,8 @@ orgRoutes.patch('/agents/:id', requirePermission('agents.manage'), async (c) => 
   const newTeamId = input.teamId === undefined ? a.team_id : input.teamId;
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE agents SET name = ?2, team_id = ?3, supervisor_user_id = ?4, status = ?5, updated_at = ?6, kind = ?7, real_name = ?8, agent_type = ?9 WHERE id = ?1`,
+      `UPDATE agents SET name = ?2, team_id = ?3, supervisor_user_id = ?4, status = ?5, updated_at = ?6, kind = ?7, real_name = ?8, agent_type = ?9,
+              team_by_hand = CASE WHEN ?10 = 1 THEN 1 ELSE team_by_hand END WHERE id = ?1`,
     ).bind(
       id,
       input.name ?? a.name,
@@ -248,6 +252,8 @@ orgRoutes.patch('/agents/:id', requirePermission('agents.manage'), async (c) => 
       input.kind ?? a.kind,
       input.realName === undefined ? a.real_name : input.realName || null,
       input.agentType === undefined ? a.agent_type : input.agentType,
+      // Moved by hand: "Sync teams from ICX" keeps this team from now on.
+      newTeamId !== a.team_id ? 1 : 0,
     ),
     // Past results stay with the team at the time; only results without a team get the new one.
     c.env.DB.prepare(`UPDATE chat_sessions SET team_id = ?2 WHERE agent_id = ?1 AND team_id IS NULL`).bind(id, newTeamId),
