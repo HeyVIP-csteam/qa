@@ -154,6 +154,21 @@ describe('mistake notifications', () => {
     expect(await env.DB.prepare(`SELECT state FROM finding_posts WHERE finding_id = 'nf-1'`).first()).toMatchObject({ state: 'withdrawn' });
   });
 
+  it('switching the Sheet on writes the mistakes the group already got without a Sheet row', async () => {
+    const admin = await loginAs('super_admin');
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE notify_targets SET sheet_enabled = 0 WHERE id = 'INR:internal'`),
+      env.DB.prepare(`INSERT INTO finding_posts (finding_id, session_id, target_id, state, next_at, attempts, updated_at) VALUES ('bf-1', 'nt-x', 'INR:internal', 'posted', 0, 0, ?1)`).bind(new Date().toISOString()),
+      env.DB.prepare(`INSERT INTO finding_posts (finding_id, session_id, target_id, state, sheet_row, next_at, attempts, updated_at) VALUES ('bf-2', 'nt-x', 'INR:internal', 'posted', 7, 0, 0, ?1)`).bind(new Date().toISOString()),
+    ]);
+    const r = await req(admin.cookie, '/api/notify/targets/INR:internal', { method: 'PUT', json: { sheetEnabled: true } });
+    expect(await r.json()).toMatchObject({ backfill: 1 });
+    const rows = (await env.DB.prepare(`SELECT finding_id, next_at FROM finding_posts WHERE finding_id IN ('bf-1','bf-2') ORDER BY finding_id`).all<{ finding_id: string; next_at: number }>()).results;
+    expect(rows[0]!.next_at).toBeGreaterThan(0);
+    expect(rows[1]!.next_at).toBe(0);
+    await env.DB.prepare(`DELETE FROM finding_posts WHERE finding_id IN ('bf-1','bf-2')`).run();
+  });
+
   it('settings page needs integrations.manage; an agent without a type is not sent', async () => {
     const admin = await loginAs('super_admin');
     const r = await req(admin.cookie, '/api/notify');

@@ -964,7 +964,7 @@ function RecentCard({ d, onChanged }: { d: Data; onChanged: () => Promise<void> 
                     </td>
                     <td className="max-w-xs px-3 py-2 text-xs text-slate-600">{r.note ?? ''}</td>
                     <td className="px-3 py-2 text-right">
-                      {(r.state === 'failed' || r.state === 'skipped') && (
+                      {(r.state === 'failed' || r.state === 'skipped' || (r.state === 'posted' && !r.sheet)) && (
                         <Button
                           variant="ghost"
                           onClick={async () => {

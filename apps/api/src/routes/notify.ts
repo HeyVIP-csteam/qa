@@ -258,7 +258,21 @@ notifyRoutes.put('/targets/:id', async (c) => {
   }
   stmts.push(auditStatement(c, 'notify.target_updated', 'notify_target', id, { ...input, sheet: sheetId }));
   await c.env.DB.batch(stmts);
-  return c.json({ ok: true, sheetId });
+  // Sheet switched on (or its Sheets changed): mistakes this group already sent without a Sheet row
+  // (last 60 days) are written now. Each is found again by its note, so nothing is written twice.
+  let backfill = 0;
+  const now = await c.env.DB.prepare(`SELECT sheet_enabled FROM notify_targets WHERE id = ?1`).bind(id).first<{ sheet_enabled: number }>();
+  if (now?.sheet_enabled && (input.sheetEnabled || input.sheets)) {
+    const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    const r = await c.env.DB.prepare(
+      `UPDATE finding_posts SET next_at = ?2, attempts = 0
+        WHERE target_id = ?1 AND state = 'posted' AND sheet_row IS NULL AND next_at = 0 AND updated_at >= ?3`,
+    )
+      .bind(id, Date.now(), since)
+      .run();
+    backfill = r.meta.changes ?? 0;
+  }
+  return c.json({ ok: true, sheetId, backfill });
 });
 
 /** Sends a test message (to the group, and to each brand topic when asked) and checks the Sheet. */

@@ -382,6 +382,7 @@ async function syncOne(env: Env, s: NotifySettings, post: Post, opts: { fetch?: 
     await save({ target_id: target.id, sheet_id: sheetId, sheet_tab: tab, sheet_row: row });
     did = true;
   } else if (target.sheet_enabled) notes.push(!s.googleKey ? 'Sheet: no Google key' : `Sheet: no Sheet for ${year}`);
+  else if (sheetId) notes.push(`Sheet: off for ${ws ?? ''} ${d.teamType} (tick "Write to the Google Sheet")`);
 
   return { state: did ? 'posted' : 'skipped', note: notes.join(' · ') || null };
 }
