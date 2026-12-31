@@ -57,12 +57,12 @@ describe('QA reports', () => {
     await env.DB.prepare(`UPDATE teams SET workspace = 'PKR' WHERE id = 'team-rpb'`).run();
     await env.DB.prepare(`UPDATE daily_stats SET team_id = (SELECT team_id FROM agents a WHERE a.id = daily_stats.agent_id)`).run();
     const pkr = await get(cookie, `daily?${R}&workspace=PKR`);
-    expect(pkr.totals).toMatchObject({ chats: 2, findings: 0 });
+    expect(pkr.totals).toMatchObject({ chats: 2, found: 0 });
     const names = await get(cookie, `agent?${R}&q=rpa`);
     expect(names.rows.map((r) => r.code)).toEqual(['Arpa']);
     // Finding filters: the SOP report counts only minor findings.
     const minor = await get(cookie, `sop?${R}&severity=minor`);
-    expect(minor.rows.map((r) => [r.ruleCode, r.n])).toEqual([['SOP-R-002', 3]]);
+    expect(minor.rows.map((r) => [r.ruleCode, r.found])).toEqual([['SOP-R-002', 3]]);
     const notReviewed = await get(cookie, `critical?${R}&review=not_reviewed&workspace=INR`);
     expect(notReviewed.rows).toHaveLength(1);
     const confirmedOnly = await get(cookie, `critical?${R}&review=confirmed`);
@@ -96,13 +96,15 @@ describe('QA reports', () => {
     const { cookie } = await loginAs('qa_manager');
     const agents = await get(cookie, `agent?${R}`);
     const a = agents.rows.find((r) => r.name === 'Agent rpa')!;
-    expect(a).toMatchObject({ chats: 3, fail: 1, critical: 1, minor: 3, drill: { agentId: 'agent-rpa' } });
+    // Nothing reviewed yet: everything found is pending; Critical / Major / Minor count confirmed mistakes.
+    expect(a).toMatchObject({ chats: 3, fail: 1, found: 4, pending: 4, reviewed: 0, confirmed: 0, rejected: 0, critical: 0, minor: 0, per100: 0, drill: { agentId: 'agent-rpa' } });
+    expect(agents.totals).toMatchObject({ found: agents.rows.reduce((t, r) => t + Number(r.found), 0) });
     const teams = await get(cookie, `team?${R}`);
     expect(teams.rows.find((r) => r.name === 'Team rpb')).toMatchObject({ chats: 2, passRate: 1, agents: 1 });
     const cat = await get(cookie, `category?${R}`);
-    expect(cat.rows.map((r) => [r.label, r.n])).toEqual([['Poor Customer Handling', 3], ['SOP Violation', 1]]);
+    expect(cat.rows.map((r) => [r.label, r.found, r.pending])).toEqual([['Poor Customer Handling', 3, 3], ['SOP Violation', 1, 1]]);
     const sop = await get(cookie, `sop?${R}`);
-    expect(sop.rows.map((r) => [r.ruleCode, r.title, r.n, r.agents])).toEqual([['SOP-R-002', 'Title SOP-R-002', 3, 1], ['SOP-R-001', 'Title SOP-R-001', 1, 1]]);
+    expect(sop.rows.map((r) => [r.ruleCode, r.title, r.found, r.agents])).toEqual([['SOP-R-002', 'Title SOP-R-002', 3, 1], ['SOP-R-001', 'Title SOP-R-001', 1, 1]]);
     expect(sop.note).toContain('40.0%'); // 2 of the 5 chats had no SOP violation
   });
 
@@ -110,9 +112,10 @@ describe('QA reports', () => {
     const { cookie } = await loginAs('qa_manager');
     const crit = await get(cookie, `critical?${R}`);
     expect(crit.rows).toHaveLength(1);
-    expect(crit.rows[0]).toMatchObject({ ruleCode: 'SOP-R-001', chat: { chatId: 'rp-3', seq: 2 }, matchedText: 'free bonus', human: '—' });
+    expect(crit.rows[0]).toMatchObject({ ruleCode: 'SOP-R-001', chat: { chatId: 'rp-3', seq: 2 }, matchedText: 'free bonus', human: 'Pending' });
+    expect(crit.totals).toMatchObject({ found: 1, pending: 1, confirmed: 0 });
     const rep = await get(cookie, `repeat?${R}`);
-    expect(rep.rows.map((r) => [r.agent, r.ruleCode, r.n])).toEqual([['Agent rpa', 'SOP-R-002', 3]]);
+    expect(rep.rows.map((r) => [r.agent, r.ruleCode, r.found])).toEqual([['Agent rpa', 'SOP-R-002', 3]]);
     // drill-down from the repeat row
     const d = (await (await req(cookie, `/api/reports/findings?${R}&agentId=agent-rpa&ruleCode=SOP-R-002`)).json()) as { rows: { chat: { chatId: string } }[] };
     expect(d.rows.map((r) => r.chat.chatId).sort()).toEqual(['rp-1', 'rp-2', 'rp-3']);
@@ -170,43 +173,19 @@ describe('QA reports', () => {
     expect(r.chats.filter((c) => c.agentId === 'agent-rpa').reduce((a, c) => a + c.n, 0)).toBe(3);
     expect(r.pending.find((p) => p.agentId === 'agent-rpa')?.n).toBeGreaterThan(0);
     expect(r.prev).toEqual({ from: '2026-08-31', to: '2026-09-30' });
+    // The same review numbers in the reports: one confirmed, one rejected (latest decision), the rest pending.
+    const ag = (await (await req(m.cookie, `/api/reports/agent?${R}`)).json()) as { totals: Record<'found' | 'pending' | 'reviewed' | 'confirmed' | 'rejected' | 'accuracy' | 'critical' | 'major' | 'minor', number> };
+    const t = ag.totals;
+    expect([t.confirmed, t.rejected]).toEqual([1, 1]);
+    expect(t.found).toBe(t.confirmed + t.rejected + t.pending);
+    expect(t.reviewed).toBe(2);
+    expect(t.accuracy).toBe(0.5);
+    expect(t.critical + t.major + t.minor).toBe(1);
+    const drill = (await (await req(m.cookie, `/api/reports/findings?${R}&review=reviewed`)).json()) as { rows: unknown[] };
+    expect(drill.rows).toHaveLength(2);
     expect(Array.isArray((r as unknown as { brandChats: unknown[] }).brandChats)).toBe(true);
     const viewer = await loginAs('viewer');
     expect((await req(viewer.cookie, `/api/reports/qa-report?${R}`)).status).toBe(403);
-  });
-
-  it('QA overview: found = confirmed + rejected + pending, the same in every group, and each number lists its findings', async () => {
-    const m = await loginAs('qa_manager');
-    const o = (await (await req(m.cookie, `/api/reports/overview?${R}`)).json()) as {
-      totals: { chats: number; found: number; pending: number; confirmed: number; rejected: number; critical: number; major: number; minor: number };
-      days: { date: string; found: number }[];
-      groups: Record<string, { key: string; name: string; found: number; pending: number; confirmed: number; rejected: number; chats?: number }[]>;
-    };
-    const t = o.totals;
-    const all = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id WHERE s.conversation_date BETWEEN '2026-10-01' AND '2026-10-31'`).first<{ n: number }>())!.n;
-    expect(t.found).toBe(all);
-    expect(t.confirmed + t.rejected + t.pending).toBe(t.found);
-    expect(t.confirmed).toBe(1); // the earlier test confirmed one, and one was confirmed then rejected
-    expect(t.rejected).toBe(1);
-    expect(t.critical + t.major + t.minor).toBe(t.confirmed);
-    expect(t.chats).toBeGreaterThan(0);
-    expect(o.days).toHaveLength(31);
-    for (const g of ['agent', 'team', 'rule', 'category', 'brand']) expect(o.groups[g]!.reduce((a, r) => a + r.found, 0)).toBe(t.found);
-    expect(o.groups.rule!.some((r) => /^Title SOP-R-/.test(r.name))).toBe(true);
-    const rpa = o.groups.agent!.find((r) => r.key === 'agent-rpa')!;
-    expect(rpa.chats).toBe(3);
-    // The findings behind a number.
-    const list = async (qs: string) => ((await (await req(m.cookie, `/api/reports/overview/findings?${R}&${qs}`)).json()) as { rows: { status: string; title: string }[] }).rows;
-    expect(await list('status=confirmed')).toHaveLength(1);
-    expect((await list('status=rejected'))[0]!.status).toBe('rejected');
-    expect(await list('status=pending')).toHaveLength(t.pending);
-    expect(await list('status=found&group=agent&key=agent-rpa')).toHaveLength(rpa.found);
-    // Team filter: no agent is Internal here.
-    const internal = (await (await req(m.cookie, `/api/reports/overview?${R}&team=internal`)).json()) as { totals: { found: number } };
-    expect(internal.totals.found).toBe((await env.DB.prepare(`SELECT COUNT(*) AS n FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id WHERE s.conversation_date BETWEEN '2026-10-01' AND '2026-10-31' AND a.agent_type = 'internal'`).first<{ n: number }>())!.n);
-    const viewer = await loginAs('viewer');
-    expect((await req(viewer.cookie, `/api/reports/overview?${R}`)).status).toBe(403);
-    expect((await req(m.cookie, `/api/reports/overview?from=2026-10-31&to=2026-10-01`)).status).toBe(422);
   });
 
   it('Reading check by agent: chats each agent had on one day', async () => {

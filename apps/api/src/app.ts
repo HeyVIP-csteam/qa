@@ -18,7 +18,6 @@ import { qaRoutes } from './routes/qa';
 import { notifyRoutes } from './routes/notify';
 import { tgHookRoutes } from './routes/tg-hook';
 import { reportRoutes } from './routes/reports';
-import { overviewRoutes } from './routes/overview';
 import { translateRoutes } from './routes/translate';
 import { UsageGuard } from './usage/guard';
 
@@ -126,7 +125,6 @@ app.route('/chats', translateRoutes);
 app.route('/chats', chatRoutes);
 app.route('/sop', sopRoutes);
 app.route('/qa', qaRoutes);
-app.route('/reports/overview', overviewRoutes);
 app.route('/reports', reportRoutes);
 app.route('/notify', notifyRoutes);
 app.route('/tg', tgHookRoutes);

@@ -12,7 +12,7 @@ import { cn } from '../../lib/cn';
 import { exportExcel, printReport } from './export';
 import { ChatReviewModal } from '../monitoring/ChatReview';
 
-export type Kind = 'text' | 'int' | 'pct' | 'score' | 'date' | 'chat';
+export type Kind = 'text' | 'int' | 'pct' | 'score' | 'dec2' | 'date' | 'chat';
 export interface Column {
   key: string;
   label: string;
@@ -74,6 +74,7 @@ export function formatCell(v: unknown, kind: Kind): string {
   if (v === null || v === undefined || v === '') return '—';
   if (kind === 'pct') return `${(Number(v) * 100).toFixed(1)}%`;
   if (kind === 'score') return Number(v).toFixed(1);
+  if (kind === 'dec2') return Number(v).toFixed(2);
   if (kind === 'int') return fmtInt(Number(v));
   if (kind === 'chat') return (v as ChatRef).label;
   return String(v);
@@ -86,11 +87,11 @@ type Filters = Record<FilterKey, string>;
 const ONLY_FOR: Partial<Record<FilterKey, string[]>> = {
   severity: ['category', 'sop', 'repeat'],
   category: ['critical', 'sop', 'repeat'],
-  review: ['critical', 'category', 'sop', 'repeat'],
+  review: ['critical'],
   ruleCode: ['critical', 'category', 'repeat'],
 };
 const SEVERITY_TEXT: Record<string, string> = { critical: 'Critical', major: 'Major', minor: 'Minor', opportunity_for_improvement: 'Opportunity' };
-const REVIEW_TEXT: Record<string, string> = { not_reviewed: 'Not reviewed', confirmed: 'Confirmed', rejected: 'Rejected' };
+const REVIEW_TEXT: Record<string, string> = { not_reviewed: 'Pending review', reviewed: 'Reviewed', confirmed: 'Confirmed', rejected: 'Rejected' };
 
 export function Reports() {
   const { can } = useAuth();
@@ -172,7 +173,7 @@ export function Reports() {
         agentId && filters.agentId && `Agent: ${agents.find((a) => a.id === agentId)?.name}`,
         filters.severity && `Severity: ${SEVERITY_TEXT[filters.severity]}`,
         filters.category && `Category: ${options.categories.find((x) => x.id === filters.category)?.label ?? filters.category}`,
-        filters.review && `Human review: ${REVIEW_TEXT[filters.review]}`,
+        filters.review && `Status: ${REVIEW_TEXT[filters.review]}`,
         filters.ruleCode && `Rule: ${filters.ruleCode}`,
       ]
         .filter(Boolean)
@@ -197,17 +198,8 @@ export function Reports() {
 
   return (
     <div className="flex h-full min-h-0">
-      <nav className="relative w-60 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Report types">
+      <nav className="relative w-52 shrink-0 space-y-1.5 overflow-y-auto border-r border-slate-200 bg-white p-3" aria-label="Report types">
         <div className="px-2 pb-2 text-xs font-semibold text-slate-500">Reports</div>
-        {can('chats.view') && (
-          <Link
-            to="/reports/overview"
-            className="block w-full rounded-lg border border-brand-500 bg-brand-600 px-3 py-2 text-left text-white transition-colors hover:bg-brand-700"
-          >
-            <div className="text-sm font-medium">QA overview</div>
-            <div className="text-xs text-white/80">Found, pending, reviewed, confirmed and rejected, by agent, team, rule and brand</div>
-          </Link>
-        )}
         {can('chats.view') && (
           <Link
             to="/reports/qa-report"
@@ -233,7 +225,7 @@ export function Reports() {
         ))}
       </nav>
 
-      <div className="relative min-w-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6 xl:p-8">
+      <div className="relative min-w-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-5 xl:p-6">
         <PageHeader
           title={data?.title ?? 'QA Reports'}
           description={DESCRIPTIONS[type]}
@@ -310,7 +302,7 @@ export function Reports() {
             </FilterField>
           )}
           {shown('review') && (
-            <FilterField label="Human review">
+            <FilterField label="Status">
               <Select value={draft.review} onChange={(e) => pick({ review: e.target.value })}>
                 <option value="">All</option>
                 {Object.entries(REVIEW_TEXT).map(([v, l]) => (
@@ -340,7 +332,20 @@ export function Reports() {
         {error && <Alert>{error}</Alert>}
         {data?.type === 'reading' && data.rows.length > 0 && <ReadingOverview data={data} />}
         {data?.note && <p className="text-sm text-slate-600">{data.note}</p>}
-        {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see its findings, or click a number (Failed, Pending review, Reviewed, Mistakes, Critical, Major, Minor) to see only those. One chat opens straight away for review.</p>}
+        {data?.totals && data.totals.found !== undefined && (
+          <ReviewCards
+            t={data.totals}
+            onOpen={
+              canDrill
+                ? (cell) => {
+                    const { extra, what } = drillOf(cell);
+                    setDrill({ title: `${data.title}${what}`, filters: { ...activeFilters, ...(data.type === 'critical' ? { severity: 'critical' } : {}), ...extra } });
+                  }
+                : undefined
+            }
+          />
+        )}
+        {data && canDrill && data.rows.some((r) => r.drill) && <p className="text-xs text-slate-500">Click a row to see its findings, or click a number (Total found, Pending review, Reviewed, Confirmed, Rejected, Critical, Major, Minor) to see only those. One chat opens straight away for review. Critical / Major / Minor count confirmed mistakes; columns marked (auto) are the rule engine's verdict before any review.</p>}
         {data && (
           <ReportTable
             data={data}
@@ -349,8 +354,7 @@ export function Reports() {
               canDrill
                 ? (row, cell) => {
                     const label = String(row.name ?? row.label ?? row.ruleCode ?? row.period ?? row.agent ?? '');
-                    const extra: Record<string, string> = cell === 'pendingReview' ? { result: 'review', reviewState: 'pending' } : cell === 'reviewedReview' ? { reviewState: 'done' } : cell === 'fail' || cell === 'review' ? { result: cell } : cell === 'critical' || cell === 'major' || cell === 'minor' ? { severity: cell } : {};
-                    const what = cell === 'fail' ? ' · Failed' : cell === 'review' ? ' · Review' : cell === 'pendingReview' ? ' · Pending review' : cell === 'reviewedReview' ? ' · Reviewed' : cell && cell !== 'findings' ? ` · ${cell[0]!.toUpperCase()}${cell.slice(1)}` : '';
+                    const { extra, what } = drillOf(cell);
                     setDrill({ title: `${data.title}: ${label}${what}`, filters: { ...activeFilters, ...row.drill, ...extra } });
                   }
                 : undefined
@@ -366,28 +370,116 @@ export function Reports() {
   );
 }
 
-/** Numbers that open only their chats / findings. */
+/** Numbers that open only their findings. */
 const CLICK_CELLS: Record<string, string> = {
+  found: 'Show everything found',
+  pending: 'Show the findings nobody has reviewed yet',
+  reviewed: 'Show the reviewed findings',
+  confirmed: 'Show the confirmed mistakes',
+  rejected: 'Show the rejected findings',
+  critical: 'Show the confirmed Critical mistakes',
+  major: 'Show the confirmed Major mistakes',
+  minor: 'Show the confirmed Minor mistakes',
   fail: 'Show the failed chats',
-  review: 'Show the chats to review',
-  pendingReview: 'Show the chats nobody has reviewed yet',
-  reviewedReview: 'Show every chat a person has reviewed',
-  findings: 'Show every finding',
-  critical: 'Show the Critical findings',
-  major: 'Show the Major findings',
-  minor: 'Show the Minor findings',
 };
+/** The filters a clicked number opens with, and its name in the window title. */
+function drillOf(cell?: string): { extra: Record<string, string>; what: string } {
+  const sev = cell === 'critical' || cell === 'major' || cell === 'minor';
+  const extra: Record<string, string> =
+    cell === 'pending' ? { review: 'not_reviewed' } : cell === 'reviewed' ? { review: 'reviewed' } : cell === 'confirmed' || cell === 'rejected' ? { review: cell } : sev ? { review: 'confirmed', severity: cell } : cell === 'fail' ? { result: 'fail' } : {};
+  const names: Record<string, string> = { found: 'Total found', pending: 'Pending review', reviewed: 'Reviewed', confirmed: 'Confirmed', rejected: 'Rejected', critical: 'Confirmed Critical', major: 'Confirmed Major', minor: 'Confirmed Minor', fail: 'Failed chats' };
+  return { extra, what: cell && names[cell] ? ` · ${names[cell]}` : '' };
+}
+
+/** The review numbers of the whole report, as cards; each opens its findings. */
+function ReviewCards({ t, onOpen }: { t: Record<string, unknown>; onOpen?: (cell: string) => void }) {
+  const n = (k: string) => Number(t[k] ?? 0);
+  const pctOf = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : '—');
+  const cards: { key: string; label: string; value: string; note: React.ReactNode; dot?: string; click?: string }[] = [
+    { key: 'found', label: 'Total found', value: fmtInt(n('found')), note: t.chats !== undefined ? `in ${fmtInt(n('chats'))} chats checked` : 'confirmed + rejected + pending', dot: '#2563eb', click: 'found' },
+    { key: 'pending', label: 'Pending review', value: fmtInt(n('pending')), note: `${pctOf(n('pending'), n('found'))} of found`, dot: '#f5b041', click: 'pending' },
+    {
+      key: 'reviewed',
+      label: 'Reviewed',
+      value: fmtInt(n('reviewed')),
+      note: (
+        <>
+          <span className="mb-1 block h-1.5 overflow-hidden rounded-full bg-slate-100">
+            <span className="block h-full rounded-full bg-emerald-500" style={{ width: n('found') ? `${(n('reviewed') / n('found')) * 100}%` : 0 }} />
+          </span>
+          Review progress {pctOf(n('reviewed'), n('found'))}
+        </>
+      ),
+      click: 'reviewed',
+    },
+    { key: 'confirmed', label: 'Confirmed mistakes', value: fmtInt(n('confirmed')), note: `Critical ${fmtInt(n('critical'))} · Major ${fmtInt(n('major'))} · Minor ${fmtInt(n('minor'))}`, dot: '#dc3c3d', click: 'confirmed' },
+    { key: 'rejected', label: 'Rejected', value: fmtInt(n('rejected')), note: `Accuracy ${pctOf(n('confirmed'), n('reviewed'))} (confirmed ÷ reviewed)`, dot: '#94a3b8', click: 'rejected' },
+    ...(t.per100 !== undefined ? [{ key: 'per100', label: 'Mistakes / 100 chats', value: t.per100 == null ? '—' : Number(t.per100).toFixed(2), note: `${fmtInt(n('confirmed'))} confirmed in ${fmtInt(n('chats'))} chats` }] : []),
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {cards.map((c) => {
+        const can = onOpen && c.click && Number(t[c.key] ?? 0) > 0;
+        const Tag = can ? 'button' : 'div';
+        return (
+          <Tag
+            key={c.key}
+            type={can ? 'button' : undefined}
+            onClick={can ? () => onOpen!(c.click!) : undefined}
+            className={cn('flex min-w-0 flex-col gap-1 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm', can && 'transition-colors hover:border-brand-400 hover:bg-brand-50/40')}
+          >
+            <span className="flex items-center gap-2 text-sm font-medium text-slate-600">
+              {c.dot && <span className="h-2.5 w-2.5 rounded-full" style={{ background: c.dot }} aria-hidden />}
+              {c.label}
+            </span>
+            <span className="text-3xl font-semibold tracking-tight text-slate-900 tabular-nums">{c.value}</span>
+            <span className="text-xs text-slate-500">{c.note}</span>
+          </Tag>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Short headers so the table fits the page; the full name is the header's tooltip (and in Excel / PDF). */
+const SHORT: Record<string, string> = { chats: 'Chats', found: 'Found', pending: 'Pending', reviewed: 'Reviewed', confirmed: 'Confirmed', rejected: 'Rejected', accuracy: 'Accuracy', per100: 'Per 100 chats', perHundred: 'Per 100 chats', share: 'Share', agents: 'Agents', lastDate: 'Last time' };
 
 function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: boolean; onDrill?: (r: Row, result?: string) => void }) {
-  const numeric = (k: Kind) => k === 'int' || k === 'pct' || k === 'score';
+  const numeric = (k: Kind) => k === 'int' || k === 'pct' || k === 'score' || k === 'dec2';
+  // The rule engine's own verdict (auto) is shown on request, so the review numbers fit the page.
+  const hasAuto = data.columns.some((c) => c.label.endsWith('(auto)'));
+  const [showAuto, setShowAuto] = useState(false);
+  // Second lines instead of extra columns, so the whole table fits without scrolling sideways
+  // (Excel / PDF keep every column).
+  const keys = new Set(data.columns.map((c) => c.key));
+  const nameKey = keys.has('name') ? 'name' : keys.has('agent') ? 'agent' : null;
+  const subOf: Record<string, string[]> = {};
+  if (nameKey) subOf[nameKey] = ['code', 'team'].filter((k) => keys.has(k));
+  if (keys.has('title')) subOf.title = ['ruleCode', 'doc'].filter((k) => keys.has(k));
+  const folded = new Set(Object.values(subOf).flat());
+  const shownData = { ...data, columns: data.columns.filter((c) => (showAuto || !c.label.endsWith('(auto)')) && !folded.has(c.key)) };
+  return (
+    <div className="space-y-2">
+      {hasAuto && (
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-slate-600">
+          <input type="checkbox" checked={showAuto} onChange={(e) => setShowAuto(e.target.checked)} className="h-3.5 w-3.5" />
+          Also show the rule engine's verdict before review (Pass rate, Failed chats, Avg score, SOP compliance)
+        </label>
+      )}
+      <ReportTableBody data={shownData} loading={loading} onDrill={onDrill} numeric={numeric} subOf={subOf} />
+    </div>
+  );
+}
+
+function ReportTableBody({ data, loading, onDrill, numeric, subOf }: { data: ReportData; loading: boolean; onDrill?: (r: Row, result?: string) => void; numeric: (k: Kind) => boolean; subOf: Record<string, string[]> }) {
   return (
     <div className={cn('overflow-x-auto rounded-xl border border-slate-200 bg-white', loading && 'opacity-60')}>
-      <table className="w-full text-sm">
+      <table className="w-full text-[13px]">
         <thead className="bg-slate-50 text-left text-xs text-slate-500">
           <tr>
             {data.columns.map((c) => (
-              <th key={c.key} className={cn('whitespace-nowrap px-3 py-2.5 font-medium', numeric(c.kind) && 'text-right')}>
-                {c.label}
+              <th key={c.key} title={c.label} className={cn('px-2 py-2.5 align-bottom font-medium leading-tight', numeric(c.kind) ? 'text-right' : 'whitespace-nowrap')}>
+                {SHORT[c.key] ?? c.label}
               </th>
             ))}
             {onDrill && data.rows.some((r) => r.drill) && <th className="w-6 px-2 py-2.5"><span className="sr-only">Details</span></th>}
@@ -399,7 +491,7 @@ function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: bo
               {data.columns.map((c) => (
                 <td
                   key={c.key}
-                  className={cn('px-3 py-2', numeric(c.kind) ? 'whitespace-nowrap text-right tabular-nums' : ['reason', 'matchedText', 'title'].includes(c.key) ? 'min-w-56 max-w-md' : 'whitespace-nowrap')}
+                  className={cn('px-2 py-2', numeric(c.kind) ? 'whitespace-nowrap text-right tabular-nums' : ['reason', 'title'].includes(c.key) ? 'min-w-44 max-w-md' : ['matchedText', 'categoryLabel', 'human', 'severityLabel', 'label'].includes(c.key) ? 'min-w-20' : c.kind === 'text' && subOf[c.key]?.length ? 'min-w-32' : 'whitespace-nowrap')}
                 >
                   {c.kind === 'chat' ? (
                     <Link to={`/monitoring/${(r[c.key] as ChatRef).chatId}?seq=${(r[c.key] as ChatRef).seq}`} className="whitespace-nowrap font-mono text-xs text-brand-700 hover:underline" onClick={(e) => e.stopPropagation()}>
@@ -419,6 +511,13 @@ function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: bo
                     </button>
                   ) : c.key === 'result' && data.type === 'reading' ? (
                     <ResultTag text={String(r[c.key] ?? '')} />
+                  ) : subOf[c.key]?.length ? (
+                    <>
+                      <span className="font-medium text-slate-900">{formatCell(r[c.key], c.kind)}</span>
+                      {subOf[c.key]!.some((k) => r[k] && r[k] !== '—') && (
+                        <span className="block text-xs text-slate-500">{subOf[c.key]!.map((k) => r[k]).filter((v) => v && v !== '—').join(' · ')}</span>
+                      )}
+                    </>
                   ) : (
                     formatCell(r[c.key], c.kind)
                   )}
@@ -436,7 +535,7 @@ function ReportTable({ data, loading, onDrill }: { data: ReportData; loading: bo
           <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-medium">
             <tr>
               {data.columns.map((c) => (
-                <td key={c.key} className={cn('px-3 py-2', numeric(c.kind) && 'text-right tabular-nums')}>
+                <td key={c.key} className={cn('px-2 py-2', numeric(c.kind) && 'text-right tabular-nums')}>
                   {data.totals![c.key] === undefined ? '' : formatCell(data.totals![c.key], c.kind)}
                 </td>
               ))}
@@ -556,7 +655,7 @@ function DrillModal({ title, filters, onClose }: { title: string; filters: Recor
             <table className="sheet w-full min-w-[820px] border-collapse text-sm">
               <thead className="sticky top-0 z-10">
                 <tr>
-                  {['#', 'Date', 'Agent', 'Chat / message', 'Rule', 'Severity', 'Category', 'Detail', 'Human review'].map((h, i) => (
+                  {['#', 'Date', 'Agent', 'Chat / message', 'Rule', 'Severity', 'Category', 'Detail', 'Status'].map((h, i) => (
                     <th
                       key={h}
                       className={cn(

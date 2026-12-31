@@ -18,6 +18,7 @@ export async function exportExcel(d: ReportData, filterText: string): Promise<vo
     if (kind === 'int') return { value: Number(v), type: Number, format: '#,##0', ...b };
     if (kind === 'pct') return { value: Number(v), type: Number, format: '0.0%', ...b };
     if (kind === 'score') return { value: Number(v), type: Number, format: '0.0', ...b };
+    if (kind === 'dec2') return { value: Number(v), type: Number, format: '0.00', ...b };
     if (kind === 'chat') return { value: `${(v as ChatRef).label}`, type: String, ...b };
     return { value: String(v), type: String, wrap: String(v).length > 60, ...b };
   };
@@ -50,7 +51,7 @@ export async function exportExcel(d: ReportData, filterText: string): Promise<vo
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export function printReport(d: ReportData, filterText: string): void {
-  const num = (k: Kind) => k === 'int' || k === 'pct' || k === 'score';
+  const num = (k: Kind) => k === 'int' || k === 'pct' || k === 'score' || k === 'dec2';
   const head = d.columns.map((c) => `<th class="${num(c.kind) ? 'n' : ''}">${esc(c.label)}</th>`).join('');
   const body = d.rows
     .map((r) => `<tr>${d.columns.map((c) => `<td class="${num(c.kind) ? 'n' : ''}">${esc(formatCell(r[c.key], c.kind))}</td>`).join('')}</tr>`)

@@ -34,7 +34,7 @@ export function canSee(user: AuthUser, type: ReportType): boolean {
   return !need || need.some((p) => user.permissions.includes(p));
 }
 
-type Kind = 'text' | 'int' | 'pct' | 'score' | 'date' | 'chat';
+type Kind = 'text' | 'int' | 'pct' | 'score' | 'dec2' | 'date' | 'chat';
 interface Column {
   key: string;
   label: string;
@@ -52,7 +52,7 @@ interface Drill {
 const hasFindingFilters = (q: { severity?: string; category?: string; review?: string; ruleCode?: string }) => !!(q.severity || q.category || q.review || q.ruleCode);
 const AGENT_MATCH = `SELECT id FROM agents WHERE name LIKE ? OR email LIKE ? OR agent_code LIKE ?`;
 
-const REVIEW_FILTERS = ['not_reviewed', 'confirmed', 'rejected'] as const;
+const REVIEW_FILTERS = ['not_reviewed', 'confirmed', 'rejected', 'reviewed'] as const;
 const query = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -107,6 +107,7 @@ const SUMS = `SUM(d.chats) AS chats, SUM(d.pass) AS pass, SUM(d.fail) AS fail, S
   SUM(d.critical) AS critical, SUM(d.major) AS major, SUM(d.minor) AS minor, SUM(d.ofi) AS ofi, SUM(d.score_sum) AS scoreSum,
   SUM(d.sop_checks) AS sopChecks, SUM(d.sop_violations) AS sopViolations`;
 
+const n0 = (v: number | null | undefined) => Number(v) || 0;
 type Sums = Record<'chats' | 'pass' | 'fail' | 'review' | 'findings' | 'critical' | 'major' | 'minor' | 'ofi' | 'scoreSum' | 'sopChecks' | 'sopViolations', number | null>;
 function derive(r: Sums) {
   const n = (v: number | null) => v ?? 0;
@@ -126,19 +127,43 @@ function derive(r: Sums) {
     sopCompliance: n(r.sopChecks) ? 1 - n(r.sopViolations) / n(r.sopChecks) : null,
   };
 }
-const METRIC_COLUMNS: Column[] = [
-  { key: 'chats', label: 'Chats checked', kind: 'int' },
-  { key: 'passRate', label: 'Pass rate', kind: 'pct' },
-  { key: 'fail', label: 'Failed', kind: 'int' },
-  { key: 'pendingReview', label: 'Pending review', kind: 'int' },
-  { key: 'reviewedReview', label: 'Reviewed', kind: 'int' },
-  { key: 'avgScore', label: 'Avg score', kind: 'score' },
-  { key: 'findings', label: 'Mistakes', kind: 'int' },
+/**
+ * The review numbers, the same in every report: Total found = Pending review + Confirmed + Rejected
+ * (Reviewed = Confirmed + Rejected). Critical / Major / Minor count confirmed mistakes.
+ */
+const REVIEW_COLUMNS: Column[] = [
+  { key: 'found', label: 'Total found', kind: 'int' },
+  { key: 'pending', label: 'Pending review', kind: 'int' },
+  { key: 'reviewed', label: 'Reviewed', kind: 'int' },
+  { key: 'confirmed', label: 'Confirmed', kind: 'int' },
+  { key: 'rejected', label: 'Rejected', kind: 'int' },
+  { key: 'accuracy', label: 'Accuracy', kind: 'pct' },
   { key: 'critical', label: 'Critical', kind: 'int' },
   { key: 'major', label: 'Major', kind: 'int' },
   { key: 'minor', label: 'Minor', kind: 'int' },
-  { key: 'sopCompliance', label: 'SOP compliance', kind: 'pct' },
 ];
+const METRIC_COLUMNS: Column[] = [
+  { key: 'chats', label: 'Chats checked', kind: 'int' },
+  ...REVIEW_COLUMNS,
+  { key: 'per100', label: 'Mistakes / 100 chats', kind: 'dec2' },
+  // The rule engine's own verdict (before any review), kept at the end.
+  { key: 'passRate', label: 'Pass rate (auto)', kind: 'pct' },
+  { key: 'fail', label: 'Failed chats (auto)', kind: 'int' },
+  { key: 'avgScore', label: 'Avg score (auto)', kind: 'score' },
+  { key: 'sopCompliance', label: 'SOP compliance (auto)', kind: 'pct' },
+];
+interface ReviewCounts {
+  found: number;
+  pending: number;
+  reviewed: number;
+  confirmed: number;
+  rejected: number;
+  accuracy: number | null;
+  critical: number;
+  major: number;
+  minor: number;
+}
+const noCounts = (): ReviewCounts => ({ found: 0, pending: 0, reviewed: 0, confirmed: 0, rejected: 0, accuracy: null, critical: 0, major: 0, minor: 0 });
 
 const TITLES: Record<ReportType, string> = {
   daily: 'QA summary',
@@ -181,7 +206,9 @@ async function ruleTitles(db: D1Database, codes: string[]): Promise<Map<string, 
 
 // The team is the one the agent was in when the chat was checked (s.team_id), else the current one.
 const FINDINGS_FROM = `qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = COALESCE(s.team_id, a.team_id)`;
-const LATEST_DECISION = `(SELECT r.decision FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision IN ('confirmed','rejected') ORDER BY r.created_at DESC LIMIT 1)`;
+const LATEST_DECISION = `(SELECT r.decision FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision IN ('confirmed','rejected') ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`;
+/** The severity a reviewer set last, else the rule engine's. */
+const SEVERITY_NOW = `COALESCE((SELECT r.new_severity FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision = 'severity_changed' ORDER BY r.created_at DESC LIMIT 1), f.severity)`;
 
 /** WHERE over FINDINGS_FROM: period, team scope and every report filter. */
 function findingsWhere(user: AuthUser, q: Q & Drill) {
@@ -206,7 +233,7 @@ function findingsWhere(user: AuthUser, q: Q & Drill) {
   }
   if (q.ruleCode) add('f.rule_code = ?', q.ruleCode);
   if (q.category) add('f.category = ?', q.category);
-  if (q.severity) add('f.severity = ?', q.severity);
+  if (q.severity) add(`${SEVERITY_NOW} = ?`, q.severity);
   const result = (q as { result?: string }).result;
   if (result) add('s.qa_status = ?', result);
   const rs = (q as { reviewState?: string }).reviewState;
@@ -214,6 +241,7 @@ function findingsWhere(user: AuthUser, q: Q & Drill) {
   else if (rs === 'done') where.push(`(s.reviewed_at IS NOT NULL OR s.human_status IS NOT NULL)`);
   const review = (q as { review?: string }).review;
   if (review === 'not_reviewed') where.push(`${LATEST_DECISION} IS NULL`);
+  else if (review === 'reviewed') where.push(`${LATEST_DECISION} IS NOT NULL`);
   else if (review) add(`${LATEST_DECISION} = ?`, review);
   return { where: where.join(' AND '), args };
 }
@@ -247,7 +275,7 @@ const FINDING_COLUMNS: Column[] = [
   { key: 'categoryLabel', label: 'Category', kind: 'text' },
   { key: 'reason', label: 'What was found', kind: 'text' },
   { key: 'matchedText', label: 'Quoted text', kind: 'text' },
-  { key: 'human', label: 'Human review', kind: 'text' },
+  { key: 'human', label: 'Status', kind: 'text' },
 ];
 const SEV_LABEL: Record<string, string> = { critical: 'Critical', major: 'Major', minor: 'Minor', opportunity_for_improvement: 'Opportunity' };
 function findingRow(f: Record<string, unknown>) {
@@ -257,7 +285,7 @@ function findingRow(f: Record<string, unknown>) {
     chat: { chatId: f.chatId, seq: f.seq, label: `${String(f.externalChatId).slice(0, 14)} #${f.seq}` },
     severityLabel: `${SEV_LABEL[String(f.severity)] ?? f.severity}${hs}`,
     categoryLabel: CATEGORY_LABELS[String(f.category)] ?? f.category,
-    human: f.humanDecision === 'rejected' ? 'Rejected' : f.humanDecision === 'confirmed' ? `Confirmed${hs}` : hs ? `Severity changed${hs}` : '—',
+    human: f.humanDecision === 'rejected' ? 'Rejected' : f.humanDecision === 'confirmed' ? `Confirmed${hs}` : hs ? `Pending · severity changed${hs}` : 'Pending',
     sopDefined: f.sopDefined === 1,
   };
 }
@@ -499,39 +527,44 @@ reportRoutes.get('/:type', async (c) => {
   let search: unknown = null;
 
   const totalRow = async () => derive((await db.prepare(`SELECT ${SUMS} FROM daily_stats d WHERE ${where}`).bind(...args).first<Sums>())!);
-  /**
-   * Pending review: Review chats nobody has reviewed yet. Reviewed: every chat a person reviewed (any result,
-   * Minor-only chats included).
-   * Counted from the chats themselves, grouped like the report rows.
-   */
-  const reviewSplit = async (groupBy: string) => {
-    const sw = findingsWhere(user, { ...q, ruleCode: undefined, category: undefined, severity: undefined, review: undefined, result: undefined, reviewState: undefined } as never);
+  /** Total found / pending / confirmed / rejected (and confirmed by severity) of the findings, grouped like the rows. */
+  const reviewCounts = async (groupBy: string) => {
+    const fw = findingsWhere(user, { ...q, review: undefined } as never);
     const { results } = await db
       .prepare(
-        `SELECT ${groupBy} AS k,
-                SUM(CASE WHEN s.qa_status = 'review' AND s.reviewed_at IS NULL AND s.human_status IS NULL THEN 1 ELSE 0 END) AS pending,
-                SUM(CASE WHEN s.reviewed_at IS NOT NULL OR s.human_status IS NOT NULL THEN 1 ELSE 0 END) AS done
-           FROM chat_sessions s JOIN agents a ON a.id = s.agent_id LEFT JOIN teams t ON t.id = COALESCE(s.team_id, a.team_id)
-          WHERE ${sw.where} AND (s.qa_status = 'review' OR s.reviewed_at IS NOT NULL OR s.human_status IS NOT NULL) GROUP BY 1`,
+        `SELECT k, st, sv, COUNT(*) AS n FROM (
+           SELECT ${groupBy} AS k, COALESCE(${LATEST_DECISION}, 'pending') AS st, ${SEVERITY_NOW} AS sv FROM ${FINDINGS_FROM} WHERE ${fw.where}
+         ) GROUP BY k, st, sv`,
       )
-      .bind(...sw.args)
-      .all<{ k: string | null; pending: number; done: number }>();
-    const m = new Map<string, { pendingReview: number; reviewedReview: number }>();
-    let pending = 0;
-    let done = 0;
+      .bind(...fw.args)
+      .all<{ k: string | null; st: string; sv: string; n: number }>();
+    const m = new Map<string, ReviewCounts>();
+    const total = noCounts();
+    const addTo = (c: ReviewCounts, r: { st: string; sv: string; n: number }) => {
+      c.found += r.n;
+      if (r.st === 'confirmed') {
+        c.confirmed += r.n;
+        if (r.sv === 'critical' || r.sv === 'major' || r.sv === 'minor') c[r.sv] += r.n;
+      } else if (r.st === 'rejected') c.rejected += r.n;
+      else c.pending += r.n;
+      c.reviewed = c.confirmed + c.rejected;
+      c.accuracy = c.reviewed ? c.confirmed / c.reviewed : null;
+    };
     for (const r of results) {
-      m.set(String(r.k), { pendingReview: r.pending, reviewedReview: r.done });
-      pending += r.pending;
-      done += r.done;
+      const key = String(r.k);
+      if (!m.has(key)) m.set(key, noCounts());
+      addTo(m.get(key)!, r);
+      addTo(total, r);
     }
-    return { get: (k: unknown) => m.get(String(k)) ?? { pendingReview: 0, reviewedReview: 0 }, total: { pendingReview: pending, reviewedReview: done } };
+    return { get: (k: unknown) => m.get(String(k)) ?? noCounts(), total, keys: () => [...m.keys()] };
   };
+  const per100 = (c: ReviewCounts, chats: number) => (chats ? (c.confirmed / chats) * 100 : null);
 
   if (type === 'daily' || type === 'weekly' || type === 'monthly') {
     const period = type === 'daily' ? 'd.date' : type === 'weekly' ? `date(d.date, '-6 days', 'weekday 1')` : 'substr(d.date, 1, 7)';
     const { results } = await db.prepare(`SELECT ${period} AS period, ${SUMS} FROM daily_stats d WHERE ${where} GROUP BY 1 ORDER BY 1 DESC`).bind(...args).all<Sums & { period: string }>();
     columns = [{ key: 'period', label: type === 'daily' ? 'Date' : type === 'weekly' ? 'Week of (Mon)' : 'Month', kind: 'text' }, ...METRIC_COLUMNS];
-    const split = await reviewSplit(
+    const split = await reviewCounts(
       type === 'daily' ? 's.conversation_date' : type === 'weekly' ? `date(s.conversation_date, '-6 days', 'weekday 1')` : 'substr(s.conversation_date, 1, 7)',
     );
     rows = results.map((r) => {
@@ -541,9 +574,11 @@ reportRoutes.get('/:type', async (c) => {
           : type === 'weekly'
             ? { from: r.period, to: new Date(Date.parse(r.period) + 6 * 86_400_000).toISOString().slice(0, 10) }
             : { from: `${r.period}-01`, to: new Date(Date.UTC(Number(r.period.slice(0, 4)), Number(r.period.slice(5, 7)), 0)).toISOString().slice(0, 10) };
-      return { period: r.period, ...derive(r), ...split.get(r.period), drill: { from: range.from < q.from ? q.from : range.from, to: range.to > q.to ? q.to : range.to } };
+      const rc = split.get(r.period);
+      return { period: r.period, ...derive(r), ...rc, per100: per100(rc, n0(r.chats)), drill: { from: range.from < q.from ? q.from : range.from, to: range.to > q.to ? q.to : range.to } };
     });
-    totals = { period: 'Total', ...(await totalRow()), ...split.total };
+    const t = await totalRow();
+    totals = { period: 'Total', ...t, ...split.total, per100: per100(split.total, t.chats) };
   } else if (type === 'agent' || type === 'team') {
     const sql =
       type === 'agent'
@@ -556,7 +591,7 @@ reportRoutes.get('/:type', async (c) => {
       type === 'agent'
         ? [{ key: 'name', label: 'Agent', kind: 'text' }, { key: 'code', label: 'Agent ID', kind: 'text' }, { key: 'team', label: 'Team', kind: 'text' }, ...METRIC_COLUMNS]
         : [{ key: 'name', label: 'Team', kind: 'text' }, { key: 'agents', label: 'Agents', kind: 'int' }, ...METRIC_COLUMNS];
-    const split = await reviewSplit(type === 'agent' ? 's.agent_id' : 'COALESCE(s.team_id, a.team_id)');
+    const split = await reviewCounts(type === 'agent' ? 's.agent_id' : 'COALESCE(s.team_id, a.team_id)');
     rows = results.map((r) => ({
       name: r.name,
       code: r.code,
@@ -564,104 +599,128 @@ reportRoutes.get('/:type', async (c) => {
       agents: r.agents,
       ...derive(r),
       ...split.get(r.id),
+      per100: per100(split.get(r.id), n0(r.chats)),
       drill: type === 'agent' ? { agentId: r.id } : r.id ? { teamId: r.id } : undefined,
     }));
-    totals = { name: 'Total', ...(await totalRow()), ...split.total };
+    const t = await totalRow();
+    totals = { name: 'Total', ...t, ...split.total, per100: per100(split.total, t.chats) };
   } else if (type === 'category') {
-    // With finding filters (severity, review, rule) the counts come from the findings themselves.
-    const fw = findingsWhere(user, q);
-    const { results } = hasFindingFilters(q)
-      ? await db
-          .prepare(`SELECT f.category, COUNT(*) AS n, COUNT(DISTINCT s.agent_id) AS agents FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY f.category ORDER BY n DESC`)
-          .bind(...fw.args)
-          .all<{ category: string; n: number; agents: number }>()
-      : await db
-          .prepare(`SELECT j.key AS category, SUM(j.value) AS n, COUNT(DISTINCT d.agent_id) AS agents FROM daily_stats d, json_each(d.by_category_json) j WHERE ${where} GROUP BY j.key HAVING SUM(j.value) > 0 ORDER BY n DESC`)
-          .bind(...args)
-          .all<{ category: string; n: number; agents: number }>();
-    const total = results.reduce((s, r) => s + r.n, 0);
+    const fw = findingsWhere(user, { ...q, review: undefined } as never);
+    const [rc, { results: ag }] = await Promise.all([
+      reviewCounts('f.category'),
+      db.prepare(`SELECT f.category, COUNT(DISTINCT s.agent_id) AS agents FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY f.category`).bind(...fw.args).all<{ category: string; agents: number }>(),
+    ]);
+    const agentsOf = new Map(ag.map((r) => [r.category, r.agents]));
+    const conf = rc.total.confirmed;
     columns = [
       { key: 'label', label: 'Category', kind: 'text' },
-      { key: 'n', label: 'Mistakes', kind: 'int' },
-      { key: 'share', label: 'Share', kind: 'pct' },
+      ...REVIEW_COLUMNS,
+      { key: 'share', label: 'Share of confirmed', kind: 'pct' },
       { key: 'agents', label: 'Agents involved', kind: 'int' },
     ];
-    rows = results.map((r) => ({ label: CATEGORY_LABELS[r.category] ?? r.category, n: r.n, share: total ? r.n / total : null, agents: r.agents, drill: { category: r.category } }));
-    totals = { label: 'Total', n: total, share: total ? 1 : null };
+    rows = rc
+      .keys()
+      .map((k) => ({ label: CATEGORY_LABELS[k] ?? k, ...rc.get(k), share: conf ? rc.get(k).confirmed / conf : null, agents: agentsOf.get(k) ?? 0, drill: { category: k } }))
+      .sort((x, y) => y.confirmed - x.confirmed || y.found - x.found);
+    totals = { label: 'Total', ...rc.total, share: conf ? 1 : null };
   } else if (type === 'sop') {
-    const fw = findingsWhere(user, q);
-    const { results } = hasFindingFilters(q)
-      ? await db
-          .prepare(`SELECT f.rule_code AS ruleCode, COUNT(*) AS n, COUNT(DISTINCT s.agent_id) AS agents FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY f.rule_code ORDER BY n DESC`)
-          .bind(...fw.args)
-          .all<{ ruleCode: string; n: number; agents: number }>()
-      : await db
-          .prepare(`SELECT j.key AS ruleCode, SUM(j.value) AS n, COUNT(DISTINCT d.agent_id) AS agents FROM daily_stats d, json_each(d.rule_hits_json) j WHERE ${where} GROUP BY j.key HAVING SUM(j.value) > 0 ORDER BY n DESC`)
-          .bind(...args)
-          .all<{ ruleCode: string; n: number; agents: number }>();
-    const titles = await ruleTitles(db, results.map((r) => r.ruleCode));
+    const fw = findingsWhere(user, { ...q, review: undefined } as never);
+    const [rc, { results: ag }] = await Promise.all([
+      reviewCounts('f.rule_code'),
+      db.prepare(`SELECT f.rule_code AS ruleCode, COUNT(DISTINCT s.agent_id) AS agents FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY f.rule_code`).bind(...fw.args).all<{ ruleCode: string; agents: number }>(),
+    ]);
+    const agentsOf = new Map(ag.map((r) => [r.ruleCode, r.agents]));
+    const titles = await ruleTitles(db, rc.keys());
     const t = await totalRow();
     columns = [
       { key: 'ruleCode', label: 'Rule', kind: 'text' },
       { key: 'title', label: 'Title', kind: 'text' },
       { key: 'doc', label: 'SOP', kind: 'text' },
       { key: 'severityLabel', label: 'Severity', kind: 'text' },
-      { key: 'n', label: 'Times broken', kind: 'int' },
+      // One rule has one severity: no Critical / Major / Minor split here.
+      ...REVIEW_COLUMNS.filter((x) => !['critical', 'major', 'minor'].includes(x.key)),
       { key: 'agents', label: 'Agents', kind: 'int' },
-      { key: 'perHundred', label: 'Per 100 chats', kind: 'score' },
+      { key: 'per100', label: 'Mistakes / 100 chats', kind: 'dec2' },
     ];
-    rows = results.map((r) => {
-      const info = titles.get(r.ruleCode);
-      return {
-        ruleCode: r.ruleCode,
-        title: info?.title ?? '—',
-        doc: info?.doc ?? (r.ruleCode.startsWith('GEN-') ? 'Not Defined in SOP' : '—'),
-        severityLabel: info ? SEV_LABEL[info.severity] : '—',
-        n: r.n,
-        agents: r.agents,
-        perHundred: t.chats ? (r.n / t.chats) * 100 : null,
-        drill: { ruleCode: r.ruleCode },
-      };
-    });
-    totals = { ruleCode: 'Total', n: rows.reduce((s, r) => s + Number(r.n), 0) };
-    note = `SOP compliance for the period: ${t.sopCompliance == null ? '—' : `${(t.sopCompliance * 100).toFixed(1)}%`} of ${t.chats} checked chats had no SOP violation.`;
+    rows = rc
+      .keys()
+      .map((k) => {
+        const info = titles.get(k);
+        return {
+          ruleCode: k,
+          title: info?.title ?? '—',
+          doc: info?.doc ?? (k.startsWith('GEN-') ? 'Not Defined in SOP' : k.startsWith('MANUAL-') ? 'Added by hand' : '—'),
+          severityLabel: info ? SEV_LABEL[info.severity] : '—',
+          ...rc.get(k),
+          agents: agentsOf.get(k) ?? 0,
+          per100: per100(rc.get(k), t.chats),
+          drill: { ruleCode: k },
+        };
+      })
+      .sort((x, y) => y.confirmed - x.confirmed || y.found - x.found);
+    totals = { ruleCode: 'Total', ...rc.total, per100: per100(rc.total, t.chats) };
+    note = `SOP compliance (auto, before review) for the period: ${t.sopCompliance == null ? '—' : `${(t.sopCompliance * 100).toFixed(1)}%`} of ${t.chats} checked chats had no SOP violation.`;
   } else if (type === 'critical') {
     const r = await findings(db, user, { ...q, severity: 'critical' });
     columns = FINDING_COLUMNS;
     rows = r.rows.map(findingRow);
     truncated = r.truncated;
-    note = 'Severity as found by the rule engine; the Human review column shows reviewers’ decisions.';
+    const fw = findingsWhere(user, { ...q, severity: 'critical', review: undefined } as never);
+    const { results: cr } = await db
+      .prepare(`SELECT COALESCE(${LATEST_DECISION}, 'pending') AS st, COUNT(*) AS n FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY st`)
+      .bind(...fw.args)
+      .all<{ st: string; n: number }>();
+    const cnt = (st: string) => cr.find((x) => x.st === st)?.n ?? 0;
+    const conf = cnt('confirmed');
+    const rej = cnt('rejected');
+    totals = { summaryOnly: true, found: conf + rej + cnt('pending'), pending: cnt('pending'), reviewed: conf + rej, confirmed: conf, rejected: rej, accuracy: conf + rej ? conf / (conf + rej) : null, critical: conf, major: 0, minor: 0 };
+    note = 'Critical findings (severity now: a reviewer’s change counts). Status: Pending until a reviewer confirms or rejects.';
   } else if (type === 'repeat') {
     const threshold = (await getQaThresholds(db)).repeatMistakeThreshold;
-    type RepeatRow = { agentId: string; agent: string; code: string; team: string | null; ruleCode: string; n: number; lastDate: string };
-    const fw = findingsWhere(user, q);
-    const { results } = hasFindingFilters(q)
+    const fw = findingsWhere(user, { ...q, review: undefined } as never);
+    const rc = await reviewCounts(`s.agent_id || '|' || f.rule_code`);
+    const keys = rc.keys().filter((k) => rc.get(k).found >= threshold);
+    const ids = [...new Set(keys.map((k) => k.split('|')[0]!))];
+    const { results: who } = ids.length
       ? await db
           .prepare(
-            `SELECT s.agent_id AS agentId, a.name AS agent, a.agent_code AS code, t.name AS team, f.rule_code AS ruleCode, COUNT(*) AS n, MAX(s.conversation_date) AS lastDate
-               FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY s.agent_id, f.rule_code HAVING COUNT(*) >= ${threshold} ORDER BY n DESC LIMIT 1000`,
+            `SELECT a.id, a.name, a.agent_code AS code, t.name AS team FROM agents a LEFT JOIN teams t ON t.id = a.team_id WHERE a.id IN (SELECT value FROM json_each(?1))`,
           )
-          .bind(...fw.args)
-          .all<RepeatRow>()
-      : await db
-          .prepare(
-            `SELECT d.agent_id AS agentId, a.name AS agent, a.agent_code AS code, t.name AS team, j.key AS ruleCode, SUM(j.value) AS n, MAX(d.date) AS lastDate
-               FROM daily_stats d JOIN agents a ON a.id = d.agent_id LEFT JOIN teams t ON t.id = a.team_id, json_each(d.rule_hits_json) j
-              WHERE ${where} GROUP BY d.agent_id, j.key HAVING SUM(j.value) >= ${threshold} ORDER BY n DESC LIMIT 1000`,
-          )
-          .bind(...args)
-          .all<RepeatRow>();
-    const titles = await ruleTitles(db, [...new Set(results.map((r) => r.ruleCode))]);
+          .bind(JSON.stringify(ids))
+          .all<{ id: string; name: string; code: string; team: string | null }>()
+      : { results: [] };
+    const { results: last } = await db
+      .prepare(`SELECT s.agent_id || '|' || f.rule_code AS k, MAX(s.conversation_date) AS d FROM ${FINDINGS_FROM} WHERE ${fw.where} GROUP BY 1`)
+      .bind(...fw.args)
+      .all<{ k: string; d: string }>();
+    const lastOf = new Map(last.map((r) => [r.k, r.d]));
+    const whoOf = new Map(who.map((r) => [r.id, r]));
+    const titles = await ruleTitles(db, [...new Set(keys.map((k) => k.split('|').slice(1).join('|')))]);
     columns = [
       { key: 'agent', label: 'Agent', kind: 'text' },
       { key: 'team', label: 'Team', kind: 'text' },
       { key: 'ruleCode', label: 'Rule', kind: 'text' },
       { key: 'title', label: 'Title', kind: 'text' },
-      { key: 'n', label: 'Times', kind: 'int' },
+      ...REVIEW_COLUMNS.filter((x) => !['critical', 'major', 'minor'].includes(x.key)),
       { key: 'lastDate', label: 'Last time', kind: 'date' },
     ];
-    rows = results.map((r) => ({ ...r, team: r.team ?? '—', title: titles.get(r.ruleCode)?.title ?? '—', drill: { agentId: r.agentId, ruleCode: r.ruleCode } }));
-    note = `Same agent broke the same rule at least ${threshold} times in the period (threshold in Settings > QA thresholds).`;
+    rows = keys
+      .map((k) => {
+        const [agentId, ...rest] = k.split('|');
+        const ruleCode = rest.join('|');
+        const a = whoOf.get(agentId!);
+        return { agent: a?.name ?? agentId, code: a?.code, team: a?.team ?? '—', ruleCode, title: titles.get(ruleCode)?.title ?? '—', ...rc.get(k), lastDate: lastOf.get(k), drill: { agentId, ruleCode } };
+      })
+      .sort((x, y) => y.confirmed - x.confirmed || y.found - x.found)
+      .slice(0, 1000);
+    const sum = rows.reduce<ReviewCounts>((t, r) => {
+      for (const key of ['found', 'pending', 'confirmed', 'rejected'] as const) t[key] += Number(r[key]);
+      t.reviewed = t.confirmed + t.rejected;
+      t.accuracy = t.reviewed ? t.confirmed / t.reviewed : null;
+      return t;
+    }, noCounts());
+    totals = { agent: 'Total', ...sum };
+    note = `The same agent with the same rule found at least ${threshold} times in the period (threshold in Settings > QA thresholds).`;
   } else if (type === 'reading') {
     const r = await readingCheck(c.env, user, q, (p) => {
       try {
