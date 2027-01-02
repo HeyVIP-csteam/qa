@@ -436,11 +436,13 @@ reportRoutes.get('/qa-report', requirePermission('chats.view'), async (c) => {
   // Findings nobody has confirmed or rejected yet.
   const pendingStmt = db
     .prepare(
-      `SELECT s.agent_id AS agentId, COALESCE(s.team_id, a.team_id) AS teamId, COUNT(*) AS n
+      // Pending findings by day, agent, rule, brand and severity: every table of the report shows them.
+      `SELECT s.conversation_date AS date, s.agent_id AS agentId, COALESCE(s.team_id, a.team_id) AS teamId, f.rule_code AS ruleCode,
+              s.brand, ${SEVERITY_NOW} AS severity, COUNT(*) AS n
          FROM qa_findings f JOIN chat_sessions s ON s.id = f.session_id JOIN agents a ON a.id = s.agent_id
         WHERE s.conversation_date BETWEEN ?1 AND ?2 AND a.kind <> 'bot'${fScope.sql}
           AND NOT EXISTS (SELECT 1 FROM qa_reviews r WHERE r.finding_id = f.id AND r.decision IN ('confirmed','rejected'))
-        GROUP BY s.agent_id, COALESCE(s.team_id, a.team_id)`,
+        GROUP BY date, agentId, teamId, ruleCode, s.brand, severity`,
     )
     .bind(q.from, q.to, ...fScope.args);
 
@@ -469,7 +471,7 @@ reportRoutes.get('/qa-report', requirePermission('chats.view'), async (c) => {
     console.error(JSON.stringify({ where: 'qa-report brand chats', error: (e as Error).message }));
   }
   const rows = (found!.results ?? []).slice(0, QA_REPORT_MAX_FINDINGS);
-  const titles = await ruleTitles(db, [...new Set(rows.map((r) => String(r.ruleCode)))]);
+  const titles = await ruleTitles(db, [...new Set([...rows.map((r) => String(r.ruleCode)), ...(pending!.results as { ruleCode?: string }[]).map((r) => String(r.ruleCode))])]);
 
   const agentIds = new Set<string>();
   const teamIds = new Set<string>();
@@ -502,6 +504,7 @@ reportRoutes.get('/qa-report', requirePermission('chats.view'), async (c) => {
     prevChats: prevChats!.results,
     prevFindings: prevFound!.results,
     pending: pending!.results,
+    ruleTitles: Object.fromEntries([...titles].map(([k, v]) => [k, v.title])),
     ...(brandChats?.results ? { brandChats: brandChats.results } : {}),
     findings: rows.map((r) => {
       const t = titles.get(String(r.ruleCode));

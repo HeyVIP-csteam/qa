@@ -11,7 +11,10 @@ export interface QaReportData {
   chats: { date: string; agentId: string; teamId: string | null; n: number }[];
   prevChats: { agentId: string; teamId: string | null; n: number }[];
   prevFindings: { agentId: string; teamId: string | null; confirmed: number; rejected: number; chatsWithMistake: number }[];
-  pending: { agentId: string; teamId: string | null; n: number }[];
+  /** Titles of the rules (also of rules with pending findings only). */
+  ruleTitles?: Record<string, string>;
+  /** Findings nobody has reviewed yet; older servers send only agentId / teamId / n. */
+  pending: { agentId: string; teamId: string | null; n: number; date?: string; ruleCode?: string; brand?: string | null; severity?: string }[];
   /** Chats per agent and brand in the period (older servers: missing). */
   brandChats?: { agentId: string; brand: string; n: number }[];
   findings: {
@@ -132,6 +135,7 @@ const L = {
     pendingExplain: 'Findings of this period that nobody has confirmed or rejected yet. They count once confirmed.',
     pendingNote: 'Waiting for a reviewer',
     totalFound: 'Total found',
+    accuracyCol: 'Accuracy',
     foundExplain: 'Everything found in the period: confirmed + rejected + pending review (found by the system or added by hand).',
     inChats: (n: string) => `in ${n} chats checked`,
     reviewedLabel: 'Reviewed',
@@ -155,7 +159,7 @@ const L = {
     fUnset: (n: number) => `${n} agent${n === 1 ? ' has' : 's have'} no Internal / Outsource type yet (Agents & Teams → Edit): ${n === 1 ? 'it shows' : 'they show'} under All only.`,
     fTrunc: 'Only the latest 5,000 reviewed findings are listed; choose a shorter period for the full log.',
     trend: 'Mistakes per day',
-    trendIntro: 'Confirmed mistakes and rejected findings each day (by chat date).',
+    trendIntro: 'Findings of each day (by chat date). Total found = pending + confirmed + rejected; Accuracy = confirmed ÷ reviewed; Critical / Major / Minor count confirmed mistakes.',
     trendBusiest: (d: string, n: number) => `Most mistakes on ${d} (${n}).`,
     seriesMistakes: 'Mistakes',
     seriesRejected: 'Rejected',
@@ -167,11 +171,11 @@ const L = {
     notSet: 'Not set',
     chats: 'Chats',
     rules: 'Mistakes by rule',
-    rulesIntro: 'Which SOP rules were broken most. Confirmed = mistakes; Rejected = findings a reviewer said were not mistakes (a high rejected rate means the rule may need fixing). Share counts confirmed mistakes only.',
+    rulesIntro: 'Which SOP rules were broken most. Confirmed = mistakes; Rejected = findings a reviewer said were not mistakes (low accuracy means the rule may need fixing). Share counts confirmed mistakes only.',
     rejectRate: 'Rejected rate',
     rulesTop: (r: string, p: string) => `${r} is ${p} of all mistakes.`,
     brands: 'Mistakes by brand',
-    brandsIntro: 'Confirmed mistakes and rejected findings per brand, and the confirmed mistakes of each brand day by day.',
+    brandsIntro: 'The findings of each brand, and the confirmed mistakes of each brand day by day.',
     byBrand: 'By brand',
     brandPerDay: 'Mistakes per day by brand (confirmed)',
     brand_: 'Brand',
@@ -185,7 +189,7 @@ const L = {
     share: 'Share',
     bySeverity: 'By severity',
     agents: 'Agents',
-    agentsIntro: "Each agent's confirmed mistakes, rejected findings and findings still to review.",
+    agentsIntro: "Each agent's findings: total found, still to review, confirmed and rejected.",
     agentsHint: 'Click an agent to see all of their findings.',
     agentSearch: 'Search agent or team',
     agent: 'Agent',
@@ -240,6 +244,7 @@ const L = {
     pendingExplain: '本期还没人确认或驳回的记录，确认后才计算。',
     pendingNote: '等待审核',
     totalFound: '找到的总数',
+    accuracyCol: '准确率',
     foundExplain: '本期找到的全部：已确认 + 已驳回 + 待审核（系统找到的或人手加的）。',
     inChats: (n: string) => `检查了 ${n} 个 chat`,
     reviewedLabel: '已审核',
@@ -263,7 +268,7 @@ const L = {
     fUnset: (n: number) => `有 ${n} 位客服还没设定内部 / 外包（Agents & Teams → Edit），只会出现在「全部」。`,
     fTrunc: '只列出最近 5,000 条已审核记录；要看完整记录请选较短的期间。',
     trend: '每日错误',
-    trendIntro: '每天的确认错误和驳回数（按 chat 日期）。',
+    trendIntro: '每天的发现数（按 chat 日期）。找到的总数 = 待审核 + 已确认 + 已驳回；准确率 = 已确认 ÷ 已审核；Critical / Major / Minor 只算已确认的错误。',
     trendBusiest: (d: string, n: number) => `错误最多的一天：${d}（${n} 个）。`,
     seriesMistakes: '错误',
     seriesRejected: '驳回',
@@ -275,11 +280,11 @@ const L = {
     notSet: '未设定',
     chats: 'Chat 数',
     rules: '按规则',
-    rulesIntro: '哪些 SOP 规则最常被违反。已确认 = 错误；已驳回 = 审核人员判定不是错误（驳回率高表示这条规则可能需要调整）。占比只算已确认的错误。',
+    rulesIntro: '哪些 SOP 规则最常被违反。已确认 = 错误；已驳回 = 审核人员判定不是错误（准确率低表示这条规则可能需要调整）。占比只算已确认的错误。',
     rejectRate: '驳回率',
     rulesTop: (r: string, p: string) => `${r} 占全部错误的 ${p}。`,
     brands: '按品牌',
-    brandsIntro: '每个品牌的确认错误和驳回数量，以及每个品牌每天的确认错误。',
+    brandsIntro: '每个品牌的发现数，以及每个品牌每天的确认错误。',
     byBrand: '按品牌',
     brandPerDay: '每天各品牌的错误（已确认）',
     brand_: '品牌',
@@ -293,7 +298,7 @@ const L = {
     share: '占比',
     bySeverity: '按严重程度',
     agents: '客服',
-    agentsIntro: '每位客服的确认错误、驳回和待审核的数量。',
+    agentsIntro: '每位客服的发现数：找到的总数、待审核、已确认和已驳回。',
     agentsHint: '点击客服可看他的所有记录。',
     agentSearch: '搜索客服或团队',
     agent: '客服',
@@ -396,6 +401,58 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
   const pPer100 = pChats ? (pConf / pChats) * 100 : 0;
 
   const found = conf.length + rej.length + pend;
+  // The same review numbers for every table: found = pending + confirmed + rejected;
+  // Critical / Major / Minor count confirmed mistakes.
+  const pendRows = d.pending.filter((p) => inTeam(p.agentId));
+  type Tally = { found: number; pending: number; confirmed: number; rejected: number; critical: number; major: number; minor: number };
+  const tally = (keyF: (x: { date: string; agentId: string; teamId: string | null; ruleCode: string; brand: string | null; severity: string }) => string | undefined) => {
+    const m = new Map<string, Tally>();
+    const at = (k: string) => {
+      let v = m.get(k);
+      if (!v) m.set(k, (v = { found: 0, pending: 0, confirmed: 0, rejected: 0, critical: 0, major: 0, minor: 0 }));
+      return v;
+    };
+    for (const f of [...conf, ...rej]) {
+      const k = keyF({ date: f.date, agentId: f.agentId, teamId: f.teamId, ruleCode: f.ruleCode, brand: f.brand, severity: f.severity });
+      if (k === undefined) continue;
+      const v = at(k);
+      v.found++;
+      if (f.decision === 'confirmed') {
+        v.confirmed++;
+        if (f.severity === 'critical' || f.severity === 'major' || f.severity === 'minor') v[f.severity]++;
+      } else v.rejected++;
+    }
+    for (const p of pendRows) {
+      const k = keyF({ date: p.date ?? '', agentId: p.agentId, teamId: p.teamId, ruleCode: p.ruleCode ?? '', brand: p.brand ?? null, severity: p.severity ?? '' });
+      if (k === undefined) continue;
+      const v = at(k);
+      v.found += p.n;
+      v.pending += p.n;
+    }
+    return m;
+  };
+  const accOf = (v: Tally) => (v.confirmed + v.rejected ? v.confirmed / (v.confirmed + v.rejected) : null);
+  /** Columns and cells of the review numbers, in one order everywhere. */
+  const reviewCols = (sev: boolean) => [
+    { label: w.totalFound, right: true },
+    { label: w.pending, right: true },
+    { label: w.confirmed, right: true },
+    { label: w.rejectedPill, right: true },
+    { label: w.accuracyCol, right: true },
+    ...(sev ? [{ label: w.sev.critical ?? 'Critical', right: true }, { label: w.sev.major ?? 'Major', right: true }, { label: w.sev.minor ?? 'Minor', right: true }] : []),
+  ];
+  const reviewCells = (v: Tally, sev: boolean): Cell[] => {
+    const a = accOf(v);
+    const n = (x: number) => ({ t: x ? fmt(x) : '0', v: x, c: x ? '' : 'muted' });
+    return [
+      { t: fmt(v.found), v: v.found, c: 'strong' },
+      n(v.pending),
+      n(v.confirmed),
+      n(v.rejected),
+      { t: a == null ? '–' : `${Math.round(a * 100)}%`, v: a ?? -1 },
+      ...(sev ? [n(v.critical), n(v.major), n(v.minor)] : []),
+    ];
+  };
   const rev = conf.length + rej.length;
   const sevN = (x: string) => fmt(conf.filter((f) => f.severity === x).length);
   const pctOf = (a: number, b: number) => (b ? pct(a / b) : '—');
@@ -489,9 +546,20 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
         series: [
           { name: w.seriesMistakes, color: '#2563eb', values: m },
           { name: w.seriesRejected, color: '#9ca3af', values: perDay('rejected') },
+          { name: w.pending, color: '#f5b041', values: days.map((day) => pendRows.filter((p) => p.date === day).reduce((a, p) => a + p.n, 0)) },
         ],
       },
-      tables: [],
+      tables: [
+        {
+          id: 'perday',
+          title: w.trend,
+          cols: [{ label: w.date }, ...reviewCols(true)],
+          rows: (() => {
+            const t = tally((x) => x.date);
+            return days.map((day) => ({ cells: [{ t: dayShort(day, lang), v: day }, ...reviewCells(t.get(day) ?? { found: 0, pending: 0, confirmed: 0, rejected: 0, critical: 0, major: 0, minor: 0 }, true)] }));
+          })(),
+        },
+      ],
     });
   }
   if (o.sections.includes('types') && o.team === 'all') {
@@ -546,34 +614,37 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
           id: 'byrule',
           title: w.byRule,
           search: undefined,
-          cols: [
-            { label: w.rule },
-            { label: w.code },
-            { label: w.severity },
-            { label: w.confirmed, right: true },
-            { label: w.rejectedPill, right: true },
-            { label: w.share, right: true },
-            { label: w.rejectRate, right: true },
-          ],
-          rows: rulesAll.map((r) => ({
-            cells: [
-              { t: r.title, v: r.title, c: 'strong' },
-              { t: r.code, v: r.code, c: 'mono' },
-              { t: w.sev[r.sev] ?? r.sev, v: SEV_ORDER.indexOf(r.sev), c: SEV_PILL[r.sev] },
-              { t: fmt(r.n), v: r.n },
-              { t: fmt(r.rj), v: r.rj },
-              { t: `${Math.round((r.n / total) * 100)}%`, v: r.n / total },
-              { t: `${Math.round((r.rj / (r.n + r.rj)) * 100)}%`, v: r.rj / (r.n + r.rj) },
-            ],
-          })),
+          // One rule has one severity: no Critical / Major / Minor split here.
+          cols: [{ label: w.rule }, { label: w.code }, { label: w.severity }, ...reviewCols(false), { label: w.share, right: true }],
+          rows: (() => {
+            const t = tally((x) => x.ruleCode);
+            const info = new Map(rulesAll.map((r) => [r.code, r]));
+            for (const p of pendRows) if (p.ruleCode && !info.has(p.ruleCode)) info.set(p.ruleCode, { title: d.ruleTitles?.[p.ruleCode] ?? p.ruleCode, code: p.ruleCode, sev: p.severity ?? 'minor', n: 0, rj: 0 });
+            return [...t.entries()]
+              .sort((a, b) => b[1].confirmed - a[1].confirmed || b[1].found - a[1].found)
+              .map(([code, v]) => {
+                const r = info.get(code) ?? { title: code, code, sev: 'minor', n: 0, rj: 0 };
+                return {
+                  cells: [
+                    { t: r.title, v: r.title, c: 'strong' },
+                    { t: r.code, v: r.code, c: 'mono' },
+                    { t: w.sev[r.sev] ?? r.sev, v: SEV_ORDER.indexOf(r.sev), c: SEV_PILL[r.sev] },
+                    ...reviewCells(v, false),
+                    { t: `${Math.round((v.confirmed / total) * 100)}%`, v: v.confirmed / total },
+                  ],
+                };
+              });
+          })(),
         },
         {
           id: 'bysev',
           title: w.bySeverity,
-          cols: [{ label: w.severity }, { label: w.confirmed, right: true }, { label: w.rejectedPill, right: true }],
-          rows: SEV_ORDER.map((s) => ({ s, n: conf.filter((f) => f.severity === s).length, rj: rej.filter((f) => f.severity === s).length }))
-            .filter((x) => x.n || x.rj || x.s !== 'opportunity_for_improvement')
-            .map((x) => ({ cells: [{ t: w.sev[x.s] ?? x.s, v: SEV_ORDER.indexOf(x.s), c: SEV_PILL[x.s] }, { t: fmt(x.n), v: x.n }, { t: fmt(x.rj), v: x.rj }] })),
+          cols: [{ label: w.severity }, ...reviewCols(false)],
+          rows: (() => {
+            const t = tally((x) => x.severity);
+            const zero = { found: 0, pending: 0, confirmed: 0, rejected: 0, critical: 0, major: 0, minor: 0 };
+            return SEV_ORDER.filter((x) => t.get(x)?.found || x !== 'opportunity_for_improvement').map((x) => ({ cells: [{ t: w.sev[x] ?? x, v: SEV_ORDER.indexOf(x), c: SEV_PILL[x] }, ...reviewCells(t.get(x) ?? zero, false)] }));
+          })(),
         },
       ],
     });
@@ -613,6 +684,9 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
       } else r.rj++;
       byBrand.set(k, r);
     }
+    for (const p of pendRows) if (p.brand !== undefined) entry(name(p.brand));
+    const bt = tally((x) => name(x.brand));
+    const zeroT = { found: 0, pending: 0, confirmed: 0, rejected: 0, critical: 0, major: 0, minor: 0 };
     const brands = [...byBrand.entries()].sort((a, b) => b[1].n - a[1].n || b[1].rj - a[1].rj || b[1].chats - a[1].chats || a[0].localeCompare(b[0]));
     const shown = brands;
     const top = shown[0];
@@ -626,24 +700,13 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
         {
           id: 'bybrand',
           title: w.byBrand,
-          cols: [
-            { label: w.brand_ },
-            ...(d.brandChats ? [{ label: w.chats, right: true }] : []),
-            { label: w.confirmed, right: true },
-            ...(d.brandChats ? [{ label: w.per100Short, right: true }] : []),
-            { label: w.rejectedPill, right: true },
-            { label: w.share, right: true },
-            { label: w.rejectRate, right: true },
-          ],
+          cols: [{ label: w.brand_ }, ...(d.brandChats ? [{ label: w.chats, right: true }] : []), ...reviewCols(true), { label: w.share, right: true }],
           rows: brands.map(([b, r]) => ({
             cells: [
               { t: b, v: b, c: 'strong' },
               ...(d.brandChats ? [{ t: fmt(r.chats), v: r.chats }] : []),
-              { t: fmt(r.n), v: r.n },
-              ...(d.brandChats ? [{ t: r.chats ? ((r.n / r.chats) * 100).toFixed(2) : '–', v: r.chats ? r.n / r.chats : -1 }] : []),
-              { t: fmt(r.rj), v: r.rj },
+              ...reviewCells(bt.get(b) ?? zeroT, true),
               { t: `${Math.round((r.n / total) * 100)}%`, v: r.n / total },
-              { t: r.n + r.rj ? `${Math.round((r.rj / (r.n + r.rj)) * 100)}%` : '–', v: r.n + r.rj ? r.rj / (r.n + r.rj) : -1 },
             ],
           })),
         },
@@ -671,7 +734,9 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
     });
   }
   if (o.sections.includes('agents')) {
-    const list = [...perAgent.values()].filter((a) => a.chats || a.conf || a.rej);
+    const list = [...perAgent.values()].filter((a) => a.chats || a.conf || a.rej || a.pend);
+    const at = tally((x) => akey(x.agentId, x.teamId));
+    const zeroA = { found: 0, pending: 0, confirmed: 0, rejected: 0, critical: 0, major: 0, minor: 0 };
     const rows = list
       .map((a) => {
         const p = a.chats ? (a.conf / a.chats) * 100 : 0;
@@ -722,13 +787,13 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
             { t: teamName(a.teamId), v: teamName(a.teamId) },
             { t: typeText(a.agentId), v: typeText(a.agentId) },
             { t: fmt(a.chats), v: a.chats },
-            { t: fmt(a.conf), v: a.conf },
-            { t: fmt(a.rej), v: a.rej },
-            { t: fmt(a.pend), v: a.pend },
+            ...reviewCells(at.get(k) ?? zeroA, true),
           ] as Cell[],
+          conf: (at.get(k) ?? zeroA).confirmed,
+          found: (at.get(k) ?? zeroA).found,
         };
       })
-      .sort((x, y) => (y.cells[4]!.v as number) - (x.cells[4]!.v as number) || y.p - x.p);
+      .sort((x, y) => y.conf - x.conf || y.found - x.found || y.p - x.p);
     sections.push({
       id: 'agents',
       title: w.agents,
@@ -747,9 +812,7 @@ function teamModel(d: QaReportData, o: ReportOptions, lang: Lang, key: TeamKey) 
             { label: w.team },
             { label: w.teamType },
             { label: w.chats, right: true },
-            { label: w.confirmed, right: true },
-            { label: w.rejected, right: true },
-            { label: w.pending, right: true },
+            ...reviewCols(true),
           ],
           rows: rows.map(({ agent, cells }) => ({ agent, cells })),
         },
@@ -894,7 +957,7 @@ export function buildHtml(d: QaReportData, o: ReportOptions): string {
 <style>${REPORT_CSS}
 .lang{margin-top:18px}
 .th .qs{width:150px;margin-left:auto;background:#fff}.th .qs+.q{margin-left:0}
-.drawer{width:min(1180px,96vw)}.drawer .wrap{min-width:320px}.drawer td{vertical-align:top}
+#s-agents td,#s-agents th button,#s-agents .thx,#s-trend td,#s-trend th button,#s-brands td,#s-brands th button{padding-left:7px;padding-right:7px}.drawer{width:min(1180px,96vw)}.drawer .wrap{min-width:320px}.drawer td{vertical-align:top}
 .tw table:has(#tb-bybrand) td.r,.tw table:has(#tb-brandday) td.r,.tw table:has(#tb-bybrand) th,.tw table:has(#tb-brandday) th{text-align:center}
 .pill-minor{background:#fef9c3;color:#854d0e}.pill-ofi{background:#eef2f7;color:#475569}
 .tw table:has(#tb-bysev){table-layout:fixed}.tw table:has(#tb-bysev) th,#tb-bysev td,#tb-bysev td.r{text-align:center;vertical-align:middle}</style>
